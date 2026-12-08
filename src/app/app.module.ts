@@ -45,7 +45,6 @@ import { NetworkIndicatorComponent } from 'component/network-indicator/network-i
 import { NgSelectModule } from '@ng-select/ng-select';
 import { OverviewPanelComponent } from 'component/overview-panel/overview-panel.component';
 import { PasswordCheckComponent } from 'component/password-check/password-check.component';
-import { FaceListComponent } from 'component/face-list/face-list.component';
 import { FaceWindowComponent } from 'component/face-window/face-window.component';
 import { ModelSelectorComponent } from 'component/model-selector/model-selector.component';
 import { VrmFigureComponent } from 'component/vrm-figure/vrm-figure.component';
@@ -165,7 +164,6 @@ import { AppComponent } from './app.component';
     ModalComponent,
     OverviewPanelComponent,
     PasswordCheckComponent,
-    FaceListComponent,
     FaceWindowComponent,
     ModelSelectorComponent,
     VrmFigureComponent,

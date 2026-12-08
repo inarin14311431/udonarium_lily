@@ -16,7 +16,8 @@ const BACKGROUND_STORAGE = 'udonarium-face-background';
 const FRAME_MS = 1000 / 30;
 const MAX_CANVAS = 1024;
 
-// キャラクター1人分の顔ウィンドウ。開く・閉じる・大きさ・ズーム・背景は各自の画面だけの設定
+// 顔ウィンドウ。1人1枚で、中で表示するキャラクターを切り替える。
+// 開閉・大きさ・表示するキャラクター・ズーム・背景は各自の画面だけの設定
 @Component({
   selector: 'face-window',
   templateUrl: './face-window.component.html',
@@ -35,8 +36,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     { group: 'mouth', label: '口' }, { group: 'prop', label: '小物' },
   ];
 
-  private static opened: Map<string, FaceWindowComponent> = new Map();
-  private static windows: Set<FaceWindowComponent> = new Set();
+  private static current: FaceWindowComponent = null;
   private static engine: FaceEngine = null;
   private static frame = 0;
   private static lastTime = 0;
@@ -45,18 +45,36 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   private idle = new IdleMotion();
   private expressionCache: { record: ModelRecord, list: ExpressionInfo[] } = { record: null, list: [] };
 
-  // 同じキャラクターの窓は1枚だけ。開き直すと今の位置に出る
+  // すでに開いていれば、その窓の表示を切り替える。最小化されているときは開き直す
   static open(panelService: PanelService, character: GameCharacter, position: { x: number, y: number }) {
-    FaceWindowComponent.opened.get(character.identifier)?.panelService.close();
+    let current = FaceWindowComponent.current;
+    if (current) {
+      if (current.host.nativeElement.offsetParent) {
+        if (character) current.show(character.identifier);
+        return;
+      }
+      current.panelService.close();
+    }
     let option: PanelOption = {
-      title: `顔 - ${character.name}`,
       left: Math.max(110, Math.min(position.x, window.innerWidth - 340)),
       top: Math.max(10, Math.min(position.y - 230, window.innerHeight - 530)),
       width: 320, height: 520,
     };
     let component = panelService.open<FaceWindowComponent>(FaceWindowComponent, option);
-    component.characterIdentifier = character.identifier;
-    FaceWindowComponent.opened.set(character.identifier, component);
+    FaceWindowComponent.current = component;
+    component.show((character || component.characters[0])?.identifier || '');
+  }
+
+  // 盤面にいるVRMのキャラクター
+  get characters(): GameCharacter[] {
+    return ObjectStore.instance.getObjects<GameCharacter>(GameCharacter)
+      .filter(character => character.modelIdentifier && character.location.name === 'table');
+  }
+
+  show(identifier: string) {
+    this.characterIdentifier = identifier;
+    let name = this.character?.name;
+    Promise.resolve().then(() => this.panelService.title = name ? `顔 - ${name}` : '顔ウィンドウ');
   }
 
   constructor(
@@ -75,7 +93,10 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
 
   get status(): string {
     let character = this.character;
-    if (!character) return 'このキャラクターは削除されました';
+    if (!character) {
+      return this.characterIdentifier ? 'このキャラクターは削除されました'
+        : '盤面にVRMのキャラクターがいません。キャラクターシートの「VRMフィギュア」欄で割り当ててください';
+    }
     if (!character.modelIdentifier) return 'VRMが割り当てられていません';
     let catalog = ModelCatalog.instance;
     if (!catalog.isEnabled) return 'VRMの配信先が設定されていません';
@@ -126,29 +147,24 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
       .on('MODEL_CATALOG_UPDATED', () => this.ngZone.run(() => { }))
       .on('MODEL_STATE_CHANGED', () => this.ngZone.run(() => { }))
       .on('UPDATE_GAME_OBJECT', event => {
-        if (event.data.identifier === this.characterIdentifier) this.ngZone.run(() => { });
-      });
+        if (event.data.aliasName !== GameCharacter.aliasName) return;
+        // 表示する相手がまだいなければ、最初に現れたキャラクターを表示する
+        if (!this.characterIdentifier && this.characters.length) this.show(this.characters[0].identifier);
+        this.ngZone.run(() => { });
+      })
+      .on('DELETE_GAME_OBJECT', () => this.ngZone.run(() => { }));
   }
 
   ngAfterViewInit() {
-    FaceWindowComponent.windows.add(this);
-    if (!FaceWindowComponent.frame) {
-      this.ngZone.runOutsideAngular(() => FaceWindowComponent.frame = requestAnimationFrame(FaceWindowComponent.tick));
-    }
+    this.ngZone.runOutsideAngular(() => FaceWindowComponent.frame = requestAnimationFrame(FaceWindowComponent.tick));
   }
 
   ngOnDestroy() {
     EventSystem.unregister(this);
-    FaceWindowComponent.windows.delete(this);
-    if (FaceWindowComponent.opened.get(this.characterIdentifier) === this) {
-      FaceWindowComponent.opened.delete(this.characterIdentifier);
-    }
     this.useModel('');
-    if (!FaceWindowComponent.windows.size) {
-      cancelAnimationFrame(FaceWindowComponent.frame);
-      FaceWindowComponent.frame = 0;
-      FaceWindowComponent.engine?.releaseFaceRenderer();
-    }
+    cancelAnimationFrame(FaceWindowComponent.frame);
+    FaceWindowComponent.current = null;
+    FaceWindowComponent.engine?.releaseFaceRenderer();
   }
 
   private useModel(id: string) {
@@ -158,13 +174,13 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (id) ModelStore.instance.retain(id);
   }
 
-  // 全ウィンドウをまとめて約30fpsで描く。裏のタブでは requestAnimationFrame が止まる
+  // 約30fpsで描く。裏のタブでは requestAnimationFrame が止まる
   private static tick = (now: number) => {
     FaceWindowComponent.frame = requestAnimationFrame(FaceWindowComponent.tick);
     let delta = now - FaceWindowComponent.lastTime;
     if (delta < FRAME_MS - 2) return;
     FaceWindowComponent.lastTime = now;
-    FaceWindowComponent.windows.forEach(window => window.draw(now / 1000, Math.min(delta / 1000, 0.1)));
+    FaceWindowComponent.current?.draw(now / 1000, Math.min(delta / 1000, 0.1));
   }
 
   private draw(time: number, delta: number) {
@@ -203,7 +219,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
 
     FaceWindowComponent.engine.renderFace(record.model, {
       time: time, delta: delta, expressions: expressions, motion: motion,
-      zoom: this.zoom / 100, simulateHair: ModelStore.instance.userCount(this.modelId) === 1,
+      zoom: this.zoom / 100,
     }, canvas);
   }
 }

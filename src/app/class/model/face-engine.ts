@@ -1,4 +1,4 @@
-// 顔ウィンドウの描画。WebGL の描画器は全ウィンドウで1つで、最後のウィンドウを閉じると捨てる。
+// 顔ウィンドウの描画。WebGL の描画器はウィンドウを閉じると捨てる。
 import * as THREE from 'three';
 import { FaceMotion } from './face-motion';
 import type { LoadedModel } from './model-engine';
@@ -9,7 +9,6 @@ export interface FaceFrame {
   expressions: { [name: string]: number }; // 手動で選んだ表情
   motion: FaceMotion;
   zoom: number;     // 0: 顔だけ 〜 1: 胸まで
-  simulateHair: boolean; // 同じモデルを複数の窓で使うときは揺れものを動かさない
 }
 
 const FOV = 18;
@@ -46,8 +45,6 @@ export function releaseFaceRenderer() {
 export function faceRendererMemory(): { geometries: number, textures: number } {
   return renderer ? { ...renderer.info.memory } : null;
 }
-
-const hairStopped = new WeakSet<object>();
 
 function pose(model: LoadedModel, frame: FaceFrame) {
   let vrm = model.vrm;
@@ -86,13 +83,7 @@ function pose(model: LoadedModel, frame: FaceFrame) {
   vrm.lookAt?.update(frame.delta);
   manager?.update();
   vrm.nodeConstraintManager?.update();
-  if (frame.simulateHair) {
-    hairStopped.delete(vrm);
-    vrm.springBoneManager?.update(Math.min(frame.delta, 1 / 20));
-  } else if (!hairStopped.has(vrm)) {
-    hairStopped.add(vrm);
-    vrm.springBoneManager?.reset();
-  }
+  vrm.springBoneManager?.update(Math.min(frame.delta, 1 / 20));
   vrm.materials?.forEach((material: any) => material.update?.(frame.delta));
 }
 

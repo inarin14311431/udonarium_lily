@@ -63,7 +63,7 @@ export class ModelStore {
     }
   }
 
-  userCount(id: string): number {
+  private userCount(id: string): number {
     return this.users.get(id) || 0;
   }
 

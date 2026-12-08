@@ -1,3 +1,7 @@
+<select class="character" *ngIf="characters.length" [ngModel]="characterIdentifier" (ngModelChange)="show($event)" title="表示するキャラクター(自分の画面だけ)">
+  <option *ngFor="let item of characters" [ngValue]="item.identifier">{{ item.name }}</option>
+</select>
+
 <div class="stage" [style.background]="background || null">
   <canvas #canvas></canvas>
   <div class="status" *ngIf="status">{{ status }}</div>

@@ -23,6 +23,7 @@
     "@angular/platform-browser-dynamic": "^13.3.0",
     "@angular/router": "^13.3.0",
     "@angular/youtube-player": "^13.3.0",
+    "@mediapipe/tasks-vision": "0.10.35",
     "@ng-select/ng-select": "^8.1.1",
     "@pixiv/three-vrm": "3.6.1",
     "@skyway-sdk/core": "1.9.2",

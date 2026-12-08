@@ -42,6 +42,8 @@ import { JukeboxComponent } from 'component/jukebox/jukebox.component';
 import { ModalComponent } from 'component/modal/modal.component';
 import { PeerMenuComponent } from 'component/peer-menu/peer-menu.component';
 import { FaceWindowComponent } from 'component/face-window/face-window.component';
+import { FaceLink } from '@udonarium/model/face-link';
+import { myPlayerId } from '@udonarium/model/face-owner';
 import { TextViewComponent } from 'component/text-view/text-view.component';
 import { UIPanelComponent } from 'component/ui-panel/ui-panel.component';
 import { AppConfig, AppConfigService } from 'service/app-config.service';
@@ -183,6 +185,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
     PeerCursor.createMyCursor();
     PeerCursor.myCursor.name = 'プレイヤー';
+    PeerCursor.myCursor.playerId = myPlayerId();
+    FaceLink.listen();
     PeerCursor.myCursor.imageIdentifier = noneIconImage.identifier;
 
     EventSystem.register(this)

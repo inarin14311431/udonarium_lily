@@ -1,5 +1,6 @@
 // 顔ウィンドウの描画。WebGL の描画器はウィンドウを閉じると捨てる。
 import * as THREE from 'three';
+import { Blocking, mixTracked } from './face-mix';
 import { FaceMotion } from './face-motion';
 import type { LoadedModel } from './model-engine';
 
@@ -9,6 +10,7 @@ export interface FaceFrame {
   expressions: { [name: string]: number }; // 手動で選んだ表情
   motion: FaceMotion;
   zoom: number;     // 0: 顔だけ 〜 1: 胸まで
+  tracked: boolean; // motion がカメラの値かどうか
 }
 
 const FOV = 18;
@@ -46,9 +48,33 @@ export function faceRendererMemory(): { geometries: number, textures: number } {
   return renderer ? { ...renderer.info.memory } : null;
 }
 
+// モデル側の「この表情の間はまばたき・口・目線を止める」設定。元の値を覚えておく
+const originalOverrides = new WeakMap<object, [any, any, any]>();
+
+// カメラで動かす間はこの設定を外して、mixTracked の規則で弱める(VRM ファイルは変えない)
+function setOverrides(expression: any, tracked: boolean) {
+  if (!originalOverrides.has(expression)) {
+    originalOverrides.set(expression, [expression.overrideBlink, expression.overrideMouth, expression.overrideLookAt]);
+  }
+  let [blink, mouth, lookAt] = tracked ? ['none', 'none', 'none'] : originalOverrides.get(expression);
+  expression.overrideBlink = blink;
+  expression.overrideMouth = mouth;
+  expression.overrideLookAt = lookAt;
+}
+
 function pose(model: LoadedModel, frame: FaceFrame) {
   let vrm = model.vrm;
   let motion = frame.motion;
+  let manual = frame.expressions;
+  vrm.expressionManager?.expressions.forEach(expression => setOverrides(expression, frame.tracked));
+  if (frame.tracked && vrm.expressionManager) {
+    let manager = vrm.expressionManager;
+    let blocking = (name: string): Blocking => {
+      let original = originalOverrides.get(manager.getExpression(name) as object);
+      return { blink: !!original && original[0] !== 'none', mouth: !!original && original[1] !== 'none' };
+    };
+    ({ manual, motion } = mixTracked(manual, motion, name => !!manager.getExpression(name), blocking));
+  }
   let sign = vrm.meta.metaVersion === '0' ? -1 : 1; // VRM 0.x は骨の x・z の向きが逆
 
   let breath = Math.sin(frame.time * 1.7);
@@ -65,7 +91,7 @@ function pose(model: LoadedModel, frame: FaceFrame) {
     let add = (name: string, weight: number) => {
       if (0 < weight) manager.setValue(name, Math.min(1, (manager.getValue(name) || 0) + weight));
     };
-    for (let name of Object.keys(frame.expressions)) add(name, frame.expressions[name]);
+    for (let name of Object.keys(manual)) add(name, manual[name]);
     for (let name of Object.keys(motion.expressions)) add(name, motion.expressions[name]);
     if (motion.blinkLeft === motion.blinkRight) {
       add('blink', motion.blinkLeft);

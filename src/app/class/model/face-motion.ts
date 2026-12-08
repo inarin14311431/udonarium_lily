@@ -1,5 +1,5 @@
 // 顔の動き(数値)。手動で選ぶ表情とは別の入力として顔ウィンドウに渡す。
-// 段階3では、Webカメラの認識結果を受け取った側が FaceMotionSource.set() を呼ぶだけで顔ウィンドウが動く。
+// Webカメラの認識結果は、受け取った側が FaceMotionSource.set() に渡す(face-link.ts)。
 
 export interface FaceMotion {
   blinkLeft: number;  // 0〜1
@@ -13,19 +13,46 @@ export interface FaceMotion {
 }
 
 const FRESH_MS = 1000;
+const FOLLOW_MS = 40; // 届いた値に近づく速さ
 
 // 外から届いた顔の動き(キャラクターごと)。途切れたら待機の動きに戻る
 export class FaceMotionSource {
-  private static motions: Map<string, { motion: FaceMotion, time: number }> = new Map();
+  private static motions: Map<string, { motion: FaceMotion, time: number, shown: FaceMotion, shownAt: number }> = new Map();
 
   static set(characterIdentifier: string, motion: FaceMotion) {
-    FaceMotionSource.motions.set(characterIdentifier, { motion: motion, time: performance.now() });
+    let previous = FaceMotionSource.motions.get(characterIdentifier);
+    let now = performance.now();
+    let fresh = previous && now - previous.time < FRESH_MS;
+    FaceMotionSource.motions.set(characterIdentifier, {
+      motion: motion, time: now, shown: fresh ? previous.shown : motion, shownAt: fresh ? previous.shownAt : now,
+    });
   }
 
+  // 届く間隔より細かく描けるように、届いた値へなめらかに近づけた値を返す
   static get(characterIdentifier: string): FaceMotion {
     let received = FaceMotionSource.motions.get(characterIdentifier);
-    return received && performance.now() - received.time < FRESH_MS ? received.motion : null;
+    let now = performance.now();
+    if (!received || FRESH_MS <= now - received.time) return null;
+    received.shown = approach(received.shown, received.motion, 1 - Math.exp(-(now - received.shownAt) / FOLLOW_MS));
+    received.shownAt = now;
+    return received.shown;
   }
+}
+
+function approach(from: FaceMotion, to: FaceMotion, rate: number): FaceMotion {
+  let mix = (a: number, b: number) => (a || 0) + (b - (a || 0)) * rate;
+  let expressions: { [name: string]: number } = {};
+  for (let name of Object.keys(to.expressions)) expressions[name] = mix(from.expressions[name], to.expressions[name]);
+  return {
+    blinkLeft: mix(from.blinkLeft, to.blinkLeft),
+    blinkRight: mix(from.blinkRight, to.blinkRight),
+    expressions: expressions,
+    eyeYaw: mix(from.eyeYaw, to.eyeYaw),
+    eyePitch: mix(from.eyePitch, to.eyePitch),
+    headYaw: mix(from.headYaw, to.headYaw),
+    headPitch: mix(from.headPitch, to.headPitch),
+    headRoll: mix(from.headRoll, to.headRoll),
+  };
 }
 
 // 外からの入力がないときの、自動まばたきとわずかな首の揺れ

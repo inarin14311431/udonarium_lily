@@ -20,6 +20,7 @@ import { EventSystem, Network } from '@udonarium/core/system';
 import { GameCharacter } from '@udonarium/game-character';
 import { PresetSound, SoundEffect } from '@udonarium/sound-effect';
 import { computeFigureView, computeFootAnchor, FRAME_SCALE, tableView } from '@udonarium/model/figure-view';
+import { claimCharacter, isMyCharacter, ownerNameOf, releaseCharacter } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
 import { ChatPaletteComponent } from 'component/chat-palette/chat-palette.component';
@@ -282,6 +283,32 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
   }
 
 
+  // 持ち主の表示と、引き受ける・解除する操作
+  private ownerMenu() {
+    let character = this.gameCharacter;
+    let mine = isMyCharacter(character);
+    let name = ownerNameOf(character);
+    let menu: { name: string, action: () => void }[] = [];
+    if (character.ownerId) menu.push({ name: `持ち主: ${name}${mine ? '(自分)' : ''}`, action: () => { } });
+    if (!mine) {
+      menu.push({
+        name: '自分のコマにする', action: () => {
+          if (character.ownerId && !window.confirm(`このコマの持ち主は「${name}」です。自分のコマにしますか?`)) return;
+          claimCharacter(character);
+        }
+      });
+    }
+    if (character.ownerId) {
+      menu.push({
+        name: '持ち主を解除する', action: () => {
+          if (!mine && !window.confirm(`持ち主「${name}」を解除しますか?`)) return;
+          releaseCharacter(character);
+        }
+      });
+    }
+    return menu;
+  }
+
   @HostListener('contextmenu', ['$event'])
   onContextMenu(e: Event) {
     e.stopPropagation();
@@ -337,6 +364,7 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
       ...(this.gameCharacter.modelIdentifier && ModelCatalog.instance.isEnabled
         ? [{ name: '顔ウィンドウを開く', action: () => { FaceWindowComponent.open(this.panelService, this.gameCharacter, position); } }]
         : []),
+      ...this.ownerMenu(),
       { name: 'チャットパレットを表示', action: () => { this.showChatPalette(this.gameCharacter) } },
       { name: 'リモコンを表示', action: () => { this.showRemoteController(this.gameCharacter) } },
       { name: 'バフ編集', action: () => { this.showBuffEdit(this.gameCharacter) } },

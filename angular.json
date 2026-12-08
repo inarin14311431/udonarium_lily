@@ -21,7 +21,8 @@
             "aot": true,
             "assets": [
               "src/favicon.ico",
-              "src/assets"
+              "src/assets",
+              { "glob": "vision_wasm_{internal,nosimd_internal}.{js,wasm}", "input": "node_modules/@mediapipe/tasks-vision/wasm", "output": "assets/mediapipe/wasm" }
             ],
             "styles": [
               "src/styles.css"
@@ -105,7 +106,8 @@
             "karmaConfig": "karma.conf.js",
             "assets": [
               "src/favicon.ico",
-              "src/assets"
+              "src/assets",
+              { "glob": "vision_wasm_{internal,nosimd_internal}.{js,wasm}", "input": "node_modules/@mediapipe/tasks-vision/wasm", "output": "assets/mediapipe/wasm" }
             ],
             "styles": [
               "src/styles.css"

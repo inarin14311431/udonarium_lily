@@ -16,6 +16,7 @@ export class PeerCursor extends GameObject {
   @SyncVar() peerId: PeerId = '';
   @SyncVar() name = '';
   @SyncVar() imageIdentifier = '';
+  @SyncVar() playerId = ''; // キャラクターの持ち主を見分けるID
 
   @SyncVar() lastControlImageIdentifier = '';
   @SyncVar() lastControlCharacterName = '';

@@ -28,6 +28,9 @@ export class GameCharacter extends TabletopObject {
   // 顔ウィンドウの表情(名前をカンマ区切り)と強さ(%)。部屋の全員で共有する
   @SyncVar() faceExpression: string = '';
   @SyncVar() faceExpressionWeight: number = 100;
+  // 持ち主(ブラウザごとのID)と、そのときのニックネーム。空なら持ち主なし
+  @SyncVar() ownerId: string = '';
+  @SyncVar() ownerName: string = '';
 
   @SyncVar() hideInventory: boolean = false;
   @SyncVar() nonTalkFlag: boolean = false;

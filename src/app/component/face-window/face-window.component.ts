@@ -3,8 +3,10 @@ import { AfterViewInit, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewCh
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { EventSystem } from '@udonarium/core/system';
 import { GameCharacter } from '@udonarium/game-character';
+import { FaceCamera } from '@udonarium/model/face-camera';
 import { closesEyes, ExpressionGroup, ExpressionInfo, listExpressions, parseSelection, toggleExpression } from '@udonarium/model/face-expression';
 import { FaceMotionSource, IdleMotion } from '@udonarium/model/face-motion';
+import { canControlFace, isMyCharacter, ownerNameOf } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
 import { PanelOption, PanelService } from 'service/panel.service';
@@ -30,6 +32,9 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   zoom = Number(readStorage(ZOOM_STORAGE, '40'));
   background = readStorage(BACKGROUND_STORAGE, '');
   showExpressions = true;
+  showPreview = true;
+  calibratedNote = '';
+  readonly camera = FaceCamera.instance;
 
   readonly groups: { group: ExpressionGroup, label: string }[] = [
     { group: 'face', label: '表情' }, { group: 'eye', label: '目' }, { group: 'brow', label: '眉' },
@@ -71,8 +76,29 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
       .filter(character => character.modelIdentifier && character.location.name === 'table');
   }
 
+  get isMine(): boolean { return isMyCharacter(this.character); }
+  get canControl(): boolean { return canControlFace(this.character); }
+  get ownerName(): string { return ownerNameOf(this.character); }
+  // このウィンドウで表示しているキャラクターをカメラで動かしているか
+  get isCameraOn(): boolean { return this.camera.state !== 'off' && this.camera.characterIdentifier === this.characterIdentifier; }
+
+  toggleCamera() {
+    this.calibratedNote = '';
+    if (this.isCameraOn) this.camera.stop();
+    else if (this.isMine) this.camera.start(this.characterIdentifier);
+  }
+
+  calibrate() {
+    this.calibratedNote = this.camera.calibrate() ? '基準の顔を登録しました' : '顔が映っていません';
+  }
+
   show(identifier: string) {
     this.characterIdentifier = identifier;
+    // 自分のキャラクターへの切り替えは連動先を移し、それ以外ならカメラを止める
+    if (this.camera.state !== 'off') {
+      if (isMyCharacter(this.character)) this.camera.characterIdentifier = identifier;
+      else this.camera.stop();
+    }
     let name = this.character?.name;
     Promise.resolve().then(() => this.panelService.title = name ? `顔 - ${name}` : '顔ウィンドウ');
   }
@@ -124,15 +150,18 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   select(name: string) {
+    if (!this.canControl) return;
     let character = this.character;
     character.faceExpression = toggleExpression(parseSelection(character.faceExpression), this.expressions, name).join(',');
   }
 
   clearExpression() {
+    if (!this.canControl) return;
     this.character.faceExpression = '';
   }
 
   setWeight(value: string) {
+    if (!this.canControl) return;
     this.character.faceExpressionWeight = Number(value);
   }
 
@@ -145,6 +174,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     // 状態や同期された表情が変わったら画面を更新する
     EventSystem.register(this)
       .on('MODEL_CATALOG_UPDATED', () => this.ngZone.run(() => { }))
+      .on('FACE_CAMERA_CHANGED', () => this.ngZone.run(() => { }))
       .on('MODEL_STATE_CHANGED', () => this.ngZone.run(() => { }))
       .on('UPDATE_GAME_OBJECT', event => {
         if (event.data.aliasName !== GameCharacter.aliasName) return;
@@ -161,6 +191,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy() {
     EventSystem.unregister(this);
+    this.camera.stop();
     this.useModel('');
     cancelAnimationFrame(FaceWindowComponent.frame);
     FaceWindowComponent.current = null;
@@ -215,11 +246,12 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     let expressions: { [name: string]: number } = {};
     // 小物はオン・オフなので、強さの指定を受けない
     for (let name of selected) expressions[name] = this.expressions.some(info => info.name === name && info.group === 'prop') ? 1 : weight;
-    let motion = FaceMotionSource.get(character.identifier) || this.idle.next(time, !closesEyes(selected));
+    let received = FaceMotionSource.get(character.identifier);
+    let motion = received || this.idle.next(time, !closesEyes(selected));
 
     FaceWindowComponent.engine.renderFace(record.model, {
       time: time, delta: delta, expressions: expressions, motion: motion,
-      zoom: this.zoom / 100,
+      zoom: this.zoom / 100, tracked: !!received,
     }, canvas);
   }
 }

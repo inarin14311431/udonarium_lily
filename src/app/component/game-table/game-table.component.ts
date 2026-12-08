@@ -318,7 +318,7 @@ export class GameTableComponent implements OnInit, OnDestroy, AfterViewInit {
     this.viewPotisonY += transformY;
     this.viewPotisonZ += transformZ;
 
-    if ( rotateX != 0 || rotateY != 0 || rotateX != 0) {
+    if ( rotateX != 0 || rotateY != 0 || rotateZ != 0) {
       this.ngZone.run(() => {
         EventSystem.trigger('TABLE_VIEW_ROTATE', {
           x: this.viewRotateX,

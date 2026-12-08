@@ -1,8 +1,9 @@
 <!-- 下2行なぜこれで クロームver102 の重さが軽減できるのか検証が終わっていないが保留にして入れておく -->
-<div class="dummy-will-change" appMovable [movable.option]="movableOption">
+<div class="dummy-will-change" appMovable [movable.option]="movableOption" [movable.noTransition]="isFigureReady">
 </div>
 <div class="component is-3d is-grab is-pointer-events-none" [style.width.px]="size * gridSize"
-  [style.height.px]="size * gridSize" appMovable [movable.option]="movableOption" (movable.ondragstart)="onMove()"
+  [style.height.px]="size * gridSize" appMovable [movable.option]="movableOption" [movable.noTransition]="isFigureReady"
+  (movable.onposition)="onPiecePosition($event)" (movable.ondragstart)="onMove()"
   (movable.ondragend)="onMoved()" (mousedown)="checkKey($event)" #root>
   <div class="component-content is-3d" [@bounceInOut]="'in'">
     <div class="component-content is-3d is-pointer-events-auto" appRotable [rotable.option]="rotableOption"
@@ -17,8 +18,7 @@
           <div class="material-icons of-back">autorenew</div>
         </div>
       </div>
-<!--影-->
-      <div class="figure-shadow is-pointer-events-none" *ngIf="isFigureReady"></div>
+<!--画像の影-->
       <img class="image is-pointer-events-none chrome-smooth-image-trick" [ngStyle]="{'height':+ this.gameCharacter.komaImageHeignt + 'px','transform': 'translateX(-50%) translateX(' + size * gridSize / 2 +'px) scaleY(0.5) translateY(-150%) translateY(' + size * gridSize +'px)'}" *ngIf="isDropShadow && !isFigureReady && (0 < imageFile.url.length) && this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'" 
       style="filter: brightness(0) opacity(0.7) blur(1px);">
       <img class="image is-pointer-events-none chrome-smooth-image-trick" [ngStyle]="{'width':'100%','transform': 'translateX(-50%) translateX(' + size * gridSize / 2 +'px) scaleY(0.5) translateY(-150%) translateY(' + size * gridSize +'px)'}" *ngIf="isDropShadow && !isFigureReady && (0 < imageFile.url.length) && !this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'"
@@ -151,9 +151,12 @@
         </div>
       </div>
     </div>
-    <div class="figure-billboard is-pointer-events-none" *ngIf="isFigureReady" [ngStyle]="figureStyle">
+    <!--フィギュアの影と絵。移動中は台座を追いかける-->
+    <div class="figure-shadow is-pointer-events-none" *ngIf="isFigureReady" [style.transform]="shadowTransform" #shadow></div>
+    <div class="figure-billboard is-pointer-events-none" *ngIf="isFigureReady" [ngStyle]="figureStyle" #billboard>
       <vrm-figure [modelId]="gameCharacter.modelIdentifier" [heightPx]="figureHeight" [rotate]="rotate" [roll]="roll"
-        [viewX]="viewRotateX" [viewY]="viewRotateY" [viewZ]="viewRotateZ"></vrm-figure>
+        [viewX]="viewRotateX" [viewY]="viewRotateY" [viewZ]="viewRotateZ"
+        [gridPx]="gridSize" [motion]="motion" [onStep]="applyMotion"></vrm-figure>
     </div>
     <div class="is-3d" *ngIf="isAltitudeIndicate && (altitude <= -0.5 || 0.5 <= altitude)"
       style="display: flex; flex-flow: column nowrap; justify-content: space-between; border-left: 2px dashed black; transform-origin: top left"

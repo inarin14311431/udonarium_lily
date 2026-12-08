@@ -23,6 +23,8 @@ import { computeFigureView, computeFootAnchor, FRAME_SCALE, tableView } from '@u
 import { claimCharacter, isMyCharacter, ownerNameOf, releaseCharacter } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
+import { PieceMotion, Point } from '@udonarium/model/piece-motion';
+import { VrmFigureComponent } from 'component/vrm-figure/vrm-figure.component';
 import { ChatPaletteComponent } from 'component/chat-palette/chat-palette.component';
 import { FaceWindowComponent } from 'component/face-window/face-window.component';
 import { GameCharacterSheetComponent } from 'component/game-character-sheet/game-character-sheet.component';
@@ -61,6 +63,35 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
   @Input() gameCharacter: GameCharacter = null;
   @Input() is3D: boolean = false;
   @ViewChild('root') rootElementRef: ElementRef<HTMLElement>;
+  @ViewChild(VrmFigureComponent) figureComponent: VrmFigureComponent;
+  @ViewChild('billboard') billboardRef: ElementRef<HTMLElement>;
+  @ViewChild('shadow') shadowRef: ElementRef<HTMLElement>;
+
+  // フィギュアの歩き・走り。この画面だけの状態で、同期しない
+  readonly motion = new PieceMotion();
+
+  // 台座の位置が変わった(自分のドラッグも、他の人の移動も)
+  onPiecePosition(position: Point) {
+    this.motion.setTarget(position, this.gridSize, this.rotate, !this.isFigureReady);
+    if (this.motion.active) this.figureComponent?.wake();
+    else if (this.isFigureReady) this.applyMotion();
+  }
+
+  // 毎フレームの更新は、変更検知を通さずに要素へ直接反映する
+  readonly applyMotion = () => {
+    let board = this.billboardRef?.nativeElement.style;
+    if (board) {
+      let style = this.figureStyle;
+      for (let name of Object.keys(style)) board.setProperty(name, style[name]);
+    }
+    let shadow = this.shadowRef?.nativeElement.style;
+    if (shadow) shadow.setProperty('transform', this.shadowTransform);
+  }
+
+  get shadowTransform(): string {
+    let offset = this.motion.offset;
+    return `translate3d(${offset.x}px, ${offset.y}px, ${offset.z + 1}px)`;
+  }
 
   get isLock(): boolean { return this.gameCharacter.isLock; }
   set isLock(isLock: boolean) { this.gameCharacter.isLock = isLock; }
@@ -113,8 +144,10 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
     let height = this.figureHeight;
     let side = height * FRAME_SCALE;
     let grid = this.size * this.gridSize;
+    let facing = this.motion.active ? this.motion.heading : this.rotate;
+    let offset = this.motion.offset; // 台座に追いつくまでの差
     let anchor = computeFootAnchor(computeFigureView(
-      { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ }, this.rotate, this.roll));
+      { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ }, facing, this.roll));
     // 傾き(roll)は画像のコマと同じく、台座の半マス上の点を中心にする
     let roll = this.roll * Math.PI / 180;
     let rotate = this.rotate * Math.PI / 180;
@@ -126,9 +159,9 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
     };
     let pull = Math.min(0.2, Math.max(0.04, height / 1500));
     // 足元の盤面上の座標
-    let location = this.gameCharacter.location;
-    let world = { x: location.x + grid / 2 + foot.x, y: location.y + grid / 2 + foot.y, z: this.gameCharacter.posZ + foot.z };
-    let move = (axis: 'x' | 'y' | 'z') => `calc(${foot[axis]}px + (var(--table-eye-${axis}, ${world[axis]}px) - ${world[axis]}px) * ${pull})`;
+    let location = this.motion.position || { ...this.gameCharacter.location, z: this.gameCharacter.posZ };
+    let world = { x: location.x + grid / 2 + foot.x, y: location.y + grid / 2 + foot.y, z: location.z + foot.z };
+    let move = (axis: 'x' | 'y' | 'z') => `calc(${foot[axis] + offset[axis]}px + (var(--table-eye-${axis}, ${world[axis]}px) - ${world[axis]}px) * ${pull})`;
     return {
       'left': (grid / 2 - anchor.x * side) + 'px',
       'top': (grid / 2 - anchor.y * side) + 'px',

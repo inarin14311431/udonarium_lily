@@ -3,6 +3,7 @@ import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
 import { FigureView, FRAME_SCALE } from './figure-view';
+import { Gait, MOTION_TUNE } from './piece-motion';
 
 export interface LoadedModel {
   vrm: VRM;
@@ -11,6 +12,8 @@ export interface LoadedModel {
   light: THREE.DirectionalLight;
   height: number;          // 立ち姿の身長(m)
   headY: number;           // 頭の骨の高さ(体の中心が 0)。顔の構図に使う
+  legRatio: number;        // 脚の長さ / 身長。歩幅に使う
+  hipsY: number;           // 立ち姿の腰の高さ(骨の座標)
 }
 
 export async function parseModel(data: ArrayBuffer, maxTextureSize: number): Promise<LoadedModel> {
@@ -41,7 +44,12 @@ export async function parseModel(data: ArrayBuffer, maxTextureSize: number): Pro
   let head = vrm.humanoid.getRawBoneNode('head');
   let headY = head ? head.getWorldPosition(new THREE.Vector3()).y : height * 0.35;
 
-  return { vrm: vrm, scene: scene, pivot: pivot, light: light, height: height, headY: headY };
+  let boneY = (name: 'leftUpperLeg' | 'leftFoot') => vrm.humanoid.getRawBoneNode(name)?.getWorldPosition(new THREE.Vector3()).y;
+  let leg = boneY('leftUpperLeg') - boneY('leftFoot');
+  let legRatio = 0 < leg ? leg / height : 0.48;
+  let hipsY = vrm.humanoid.getNormalizedBoneNode('hips')?.position.y || 0;
+
+  return { vrm: vrm, scene: scene, pivot: pivot, light: light, height: height, headY: headY, legRatio: legRatio, hipsY: hipsY };
 }
 
 // GPU と画像のメモリを解放する(MToon の画像は uniforms にあるので自分で集めて捨てる)
@@ -65,6 +73,37 @@ function applyStandingPose(vrm: VRM) {
   vrm.update(0);
   // 揺れもの(髪など)が落ち着くまで進めておく
   for (let i = 0; i < 90; i++) vrm.update(1 / 30);
+}
+
+// 歩く・走る姿勢。モデルは同じ種類のコマで共有するので、描くたびに当て直す。
+// 揺れもの(髪など)は計算せず、体に付いたまま動かす
+function applyGait(model: LoadedModel, gait: Gait) {
+  let humanoid = model.vrm.humanoid;
+  let flip = model.vrm.meta.metaVersion === '0' ? -1 : 1; // 0.x は前後が逆
+  let { phase, move, run } = gait;
+  let value = (key: keyof typeof MOTION_TUNE.walk) => MOTION_TUNE.walk[key] + (MOTION_TUNE.run[key] - MOTION_TUNE.walk[key]) * run;
+  let bone = (name: Parameters<typeof humanoid.getNormalizedBoneNode>[0]) => humanoid.getNormalizedBoneNode(name);
+  let turnX = (name: Parameters<typeof bone>[0], angle: number) => { let node = bone(name); if (node) node.rotation.x = flip * angle; };
+
+  for (let [side, p, mirror] of [['left', phase, 1], ['right', phase + Math.PI, -1]] as const) {
+    let upper = -value('swing') * Math.sin(p) * move;
+    let knee = (0.08 + value('knee') * Math.max(0, Math.cos(p))) * move;
+    turnX(`${side}UpperLeg`, upper - value('lean') * 0.3 * move);
+    turnX(`${side}LowerLeg`, knee);
+    turnX(`${side}Foot`, -(upper + knee) * 0.6);
+    turnX(`${side}UpperArm`, value('arm') * Math.sin(p) * move);
+    let elbow = bone(`${side}LowerArm`);
+    if (elbow) elbow.rotation.y = -mirror * value('elbow') * move;
+  }
+  turnX('spine', value('lean') * move);
+  let spine = bone('spine');
+  if (spine) spine.rotation.y = -0.1 * Math.sin(phase) * move;
+  let hips = bone('hips');
+  if (hips) {
+    hips.rotation.y = 0.07 * Math.sin(phase) * move;
+    hips.position.y = model.hipsY + (value('bob') * Math.cos(2 * phase) - 0.03 * run) * model.height * 0.6 * move;
+  }
+  humanoid.update();
 }
 
 function measure(root: THREE.Object3D): THREE.Box3 {
@@ -143,8 +182,9 @@ function getRenderer(size: number): THREE.WebGLRenderer {
   return renderer;
 }
 
-export function renderFigure(model: LoadedModel, view: FigureView, target: HTMLCanvasElement, size: number) {
+export function renderFigure(model: LoadedModel, view: FigureView, target: HTMLCanvasElement, size: number, gait: Gait) {
   let webgl = getRenderer(size);
+  applyGait(model, gait);
   let half = model.height * FRAME_SCALE / 2;
   camera.left = camera.bottom = -half;
   camera.right = camera.top = half;

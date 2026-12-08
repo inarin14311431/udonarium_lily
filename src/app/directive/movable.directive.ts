@@ -34,12 +34,14 @@ export class MovableDirective implements AfterViewInit, OnDestroy {
   }
   @Input('movable.disable') isDisable: boolean = false;
   @Input('movable.scratch_owner') isScratcOwner: boolean = false;
+  @Input('movable.noTransition') noTransition: boolean = false;
 
   @Output('movable.onstart') onstart: EventEmitter<PointerEvent> = new EventEmitter();
   @Output('movable.ondragstart') ondragstart: EventEmitter<PointerEvent> = new EventEmitter();
   @Output('movable.ondrag') ondrag: EventEmitter<PointerEvent> = new EventEmitter();
   @Output('movable.ondragend') ondragend: EventEmitter<PointerEvent> = new EventEmitter();
   @Output('movable.onend') onend: EventEmitter<PointerEvent> = new EventEmitter();
+  @Output('movable.onposition') onposition: EventEmitter<{ x: number, y: number, z: number }> = new EventEmitter();
 
   private get nativeElement(): HTMLElement { return this.elementRef.nativeElement; }
 
@@ -356,7 +358,7 @@ export class MovableDirective implements AfterViewInit, OnDestroy {
   }
 
   private setAnimatedTransition(isEnable: boolean) {
-    this.nativeElement.style.transition = isEnable ? 'transform 132ms linear' : '';
+    this.nativeElement.style.transition = isEnable && !this.noTransition ? 'transform 132ms linear' : '';
   }
 
   private shouldTransition(object: TabletopObject): boolean {
@@ -376,6 +378,7 @@ export class MovableDirective implements AfterViewInit, OnDestroy {
 //    let css = 'translate3d(' + this.posX + 'px,' + this.posY + 'px,' + (this.posZ +100 )+ 'px) ';
 //    console.log(css);
     this.nativeElement.style.transform = css;
+    this.onposition.emit({ x: this.posX, y: this.posY, z: this.posZ });
   }
 
   private setCollidableLayer(isCollidable: boolean) {

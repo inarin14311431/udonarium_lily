@@ -3,11 +3,15 @@ import {
 } from '@angular/core';
 
 import { EventSystem } from '@udonarium/core/system';
+import { FaceMotionSource } from '@udonarium/model/face-motion';
 import { computeFigureView, FRAME_SCALE } from '@udonarium/model/figure-view';
 import { ModelStore } from '@udonarium/model/model-store';
 import { PieceMotion } from '@udonarium/model/piece-motion';
+import { PoseSource } from '@udonarium/model/pose';
 
 const ANIMATION_MS = 1000 / 30;
+const GESTURE_MS = 1000 / 15; // 首振り・ポーズだけのコマはこの間隔で描く
+const HEAD_FOLLOW_MS = 120;
 const STILL = { phase: 0, move: 0, run: 0 };
 
 // コマ1体分の 2D canvas。描画そのものは共有の描画器(model-engine)で行う
@@ -18,6 +22,7 @@ const STILL = { phase: 0, move: 0, run: 0 };
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
+  @Input() characterId = '';
   @Input() modelId = '';
   @Input() heightPx = 100;
   @Input() rotate = 0;
@@ -36,20 +41,35 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
   private static frame = 0;
   private static readonly drawsPerFrame = 3;
 
-  // 歩いている・走っているコマだけを、約30fpsで描き直す
+  // 歩いている・走っているコマは約30fps、首振り・ポーズだけのコマは約15fpsで描き直す。ほかは描かない
   private static animating: Set<VrmFigureComponent> = new Set();
   private static animationFrame = 0;
   private static animatedAt = 0;
   private static engine: typeof import('@udonarium/model/model-engine') = null;
 
   private drawn = '';
+  private head = { yaw: 0, pitch: 0, roll: 0 }; // いま表示している首の向き
+  private headAt = 0;
+  private walking = false;
+
+  private get isTurned(): boolean {
+    return 0.3 < Math.abs(this.head.yaw) + Math.abs(this.head.pitch) + Math.abs(this.head.roll);
+  }
+
+  // 描き続ける必要があるか
+  private get isLive(): boolean {
+    return !!this.motion?.active || this.isTurned
+      || !!FaceMotionSource.get(this.characterId) || 0 < PoseSource.layers(this.characterId).length;
+  }
 
   constructor(private ngZone: NgZone) { }
 
   ngOnChanges() { this.schedule(); }
 
   ngAfterViewInit() {
-    EventSystem.register(this).on('MODEL_STATE_CHANGED', () => this.schedule());
+    EventSystem.register(this)
+      .on('MODEL_STATE_CHANGED', () => this.schedule())
+      .on<{ id: string }>('FIGURE_LIVE', event => { if (event.data.id === this.characterId) this.wake(); });
     this.schedule();
   }
 
@@ -59,9 +79,9 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
     VrmFigureComponent.animating.delete(this);
   }
 
-  // コマが動き始めた
+  // コマが動き始めた、首の向きやポーズが届いた
   wake() {
-    if (!this.motion?.active) return;
+    if (!this.motion?.active && !this.modelId) return;
     VrmFigureComponent.animating.add(this);
     if (VrmFigureComponent.animationFrame) return;
     VrmFigureComponent.animatedAt = performance.now();
@@ -75,8 +95,10 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
     if (ANIMATION_MS - 2 <= elapsed * 1000) {
       VrmFigureComponent.animatedAt = now;
       for (let figure of Array.from(VrmFigureComponent.animating)) {
+        // 首振り・ポーズだけのコマは間引く
+        if (!figure.motion?.active && now - figure.headAt < GESTURE_MS - 4) continue;
         figure.advance(elapsed);
-        if (!figure.motion.active) VrmFigureComponent.animating.delete(figure);
+        if (!figure.isLive) VrmFigureComponent.animating.delete(figure);
       }
     }
     VrmFigureComponent.animationFrame = VrmFigureComponent.animating.size
@@ -85,18 +107,38 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
   }
 
   private advance(elapsed: number) {
-    let record = this.modelId ? ModelStore.instance.request(this.modelId) : null;
-    // 裏のタブから戻ったときなどは、歩かせずに今の位置に出す
-    if (record?.state !== 'ready' || 1 < elapsed) {
-      this.motion.finish(this.rotate);
-    } else {
-      this.motion.step(Math.min(elapsed, 0.1), {
-        grid: this.gridPx, height: this.heightPx, legRatio: record.model.legRatio,
-        rotate: this.rotate, canWalk: this.roll % 360 === 0,
-      });
+    if (this.motion?.active) {
+      let record = this.modelId ? ModelStore.instance.request(this.modelId) : null;
+      // 裏のタブから戻ったときなどは、歩かせずに今の位置に出す
+      if (record?.state !== 'ready' || 1 < elapsed) {
+        this.motion.finish(this.rotate);
+      } else {
+        this.motion.step(Math.min(elapsed, 0.1), {
+          grid: this.gridPx, height: this.heightPx, legRatio: record.model.legRatio,
+          rotate: this.rotate, canWalk: this.roll % 360 === 0,
+        });
+      }
+      this.onStep?.();
     }
-    this.onStep?.();
+    // 歩き始めたら、出しているポーズはやめる
+    let walking = !!this.motion?.active && 0 < this.motion.gait.move;
+    if (walking && !this.walking) PoseSource.stop(this.characterId);
+    this.walking = walking;
+
+    this.followHead();
     if (VrmFigureComponent.engine) this.draw(VrmFigureComponent.engine);
+  }
+
+  // カメラの首の向きに近づける。届かなくなったら正面に戻る
+  private followHead() {
+    let now = performance.now();
+    let rate = 1 - Math.exp(-(now - this.headAt) / HEAD_FOLLOW_MS);
+    this.headAt = now;
+    let received = FaceMotionSource.get(this.characterId);
+    this.head.yaw += ((received?.headYaw || 0) - this.head.yaw) * rate;
+    this.head.pitch += ((received?.headPitch || 0) - this.head.pitch) * rate;
+    this.head.roll += ((received?.headRoll || 0) - this.head.roll) * rate;
+    if (!received && !this.isTurned) this.head = { yaw: 0, pitch: 0, roll: 0 };
   }
 
   private schedule() {
@@ -132,10 +174,15 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
     let size = Math.round(this.heightPx * FRAME_SCALE * window.devicePixelRatio * 2 / 64) * 64;
     size = Math.min(1024, Math.max(256, size));
 
-    let key = JSON.stringify([this.modelId, view, size, gait], (name, value) => typeof value === 'number' ? Math.round(value * 1000) : value);
+    // 歩いている間はポーズを出さない
+    let poses = 0 < gait.move ? [] : PoseSource.layers(this.characterId);
+    let poseKey = poses.map(layer => [layer.pose.id, layer.weight, layer.pose.arms.some(arm => arm.swing) ? layer.time : 0]);
+
+    let key = JSON.stringify([this.modelId, view, size, gait, poseKey, this.head],
+      (name, value) => typeof value === 'number' ? Math.round(value * 1000) : value);
     if (key === this.drawn) return false;
     this.drawn = key;
-    engine.renderFigure(record.model, view, this.canvasRef.nativeElement, size, gait);
+    engine.renderFigure(record.model, view, this.canvasRef.nativeElement, size, gait, poses, this.head);
     return true;
   }
 }

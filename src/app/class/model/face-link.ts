@@ -50,7 +50,9 @@ export class FaceLink {
       let sender = event.isSendFromSelf ? myPlayerId() : PeerCursor.findByPeerId(event.sendFrom)?.playerId;
       if (sender !== character.ownerId) return;
       let motion = decodeMotion(event.data.v);
-      if (motion) FaceMotionSource.set(character.identifier, motion);
+      if (!motion) return;
+      FaceMotionSource.set(character.identifier, motion);
+      EventSystem.trigger('FIGURE_LIVE', { id: character.identifier }); // コマの首振り
     });
   }
 }

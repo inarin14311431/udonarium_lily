@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { Blocking, mixTracked } from './face-mix';
 import { FaceMotion } from './face-motion';
 import type { LoadedModel } from './model-engine';
+import type { PoseLayer } from './pose';
+import { applyPose, resetPose } from './pose-engine';
 
 export interface FaceFrame {
   time: number;     // 秒
@@ -11,6 +13,7 @@ export interface FaceFrame {
   motion: FaceMotion;
   zoom: number;     // 0: 顔だけ 〜 1: 胸まで
   tracked: boolean; // motion がカメラの値かどうか
+  poses: PoseLayer[];
 }
 
 const FOV = 18;
@@ -77,6 +80,8 @@ function pose(model: LoadedModel, frame: FaceFrame) {
   }
   let sign = vrm.meta.metaVersion === '0' ? -1 : 1; // VRM 0.x は骨の x・z の向きが逆
 
+  resetPose(vrm);
+  applyPose(vrm, model.rig, frame.poses);
   let breath = Math.sin(frame.time * 1.7);
   let spine = vrm.humanoid.getNormalizedBoneNode('spine');
   let chest = vrm.humanoid.getNormalizedBoneNode('chest');
@@ -123,6 +128,10 @@ export function renderFace(model: LoadedModel, frame: FaceFrame, target: HTMLCan
   let size = model.height;
   let viewHeight = THREE.MathUtils.lerp(size * 0.2, size * 0.36, frame.zoom);
   let centerY = model.headY + THREE.MathUtils.lerp(size * 0.045, -size * 0.025, frame.zoom);
+  // ポーズの間は、手が入るように胸から上まで広げる
+  let posing = Math.min(1, frame.poses.reduce((sum, layer) => sum + layer.weight, 0));
+  viewHeight = THREE.MathUtils.lerp(viewHeight, Math.max(viewHeight, size * 0.44), posing);
+  centerY = THREE.MathUtils.lerp(centerY, model.headY - size * 0.045, posing);
   let aspect = width / height;
   if (aspect < 0.8) viewHeight *= 0.8 / aspect; // 縦長の窓でも横が切れないようにする
   camera.aspect = aspect;

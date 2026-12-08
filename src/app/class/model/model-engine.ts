@@ -4,6 +4,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
 import { FigureView, FRAME_SCALE } from './figure-view';
 import { Gait, MOTION_TUNE } from './piece-motion';
+import type { PoseLayer } from './pose';
+import { applyPose, buildRig, resetPose, Rig } from './pose-engine';
+
+export interface HeadTurn { yaw: number; pitch: number; roll: number; } // 度
 
 export interface LoadedModel {
   vrm: VRM;
@@ -14,6 +18,7 @@ export interface LoadedModel {
   headY: number;           // 頭の骨の高さ(体の中心が 0)。顔の構図に使う
   legRatio: number;        // 脚の長さ / 身長。歩幅に使う
   hipsY: number;           // 立ち姿の腰の高さ(骨の座標)
+  rig: Rig;                // ポーズの計算に使う寸法
 }
 
 export async function parseModel(data: ArrayBuffer, maxTextureSize: number): Promise<LoadedModel> {
@@ -49,7 +54,9 @@ export async function parseModel(data: ArrayBuffer, maxTextureSize: number): Pro
   let legRatio = 0 < leg ? leg / height : 0.48;
   let hipsY = vrm.humanoid.getNormalizedBoneNode('hips')?.position.y || 0;
 
-  return { vrm: vrm, scene: scene, pivot: pivot, light: light, height: height, headY: headY, legRatio: legRatio, hipsY: hipsY };
+  let rig = buildRig(vrm, height);
+
+  return { vrm: vrm, scene: scene, pivot: pivot, light: light, height: height, headY: headY, legRatio: legRatio, hipsY: hipsY, rig: rig };
 }
 
 // GPU と画像のメモリを解放する(MToon の画像は uniforms にあるので自分で集めて捨てる)
@@ -103,7 +110,23 @@ function applyGait(model: LoadedModel, gait: Gait) {
     hips.rotation.y = 0.07 * Math.sin(phase) * move;
     hips.position.y = model.hipsY + (value('bob') * Math.cos(2 * phase) - 0.03 * run) * model.height * 0.6 * move;
   }
-  humanoid.update();
+}
+
+// カメラの首の向きを、首と頭に分けて大きめに付ける
+function applyHead(model: LoadedModel, turn: HeadTurn) {
+  let humanoid = model.vrm.humanoid;
+  let sign = model.vrm.meta.metaVersion === '0' ? -1 : 1;
+  let { gain, maxYaw, maxPitch, maxRoll, neck } = MOTION_TUNE.head;
+  let angle = (value: number, max: number) => Math.max(-max, Math.min(max, (value || 0) * gain)) * Math.PI / 180;
+  let yaw = angle(turn?.yaw, maxYaw);
+  let pitch = sign * angle(turn?.pitch, maxPitch);
+  let roll = -sign * angle(turn?.roll, maxRoll);
+
+  let neckNode = humanoid.getNormalizedBoneNode('neck');
+  let headNode = humanoid.getNormalizedBoneNode('head');
+  let share = neckNode ? neck : 0;
+  neckNode?.rotation.set(pitch * share, yaw * share, roll * share, 'YXZ');
+  headNode?.rotation.set(pitch * (1 - share), yaw * (1 - share), roll * (1 - share), 'YXZ');
 }
 
 function measure(root: THREE.Object3D): THREE.Box3 {
@@ -182,9 +205,16 @@ function getRenderer(size: number): THREE.WebGLRenderer {
   return renderer;
 }
 
-export function renderFigure(model: LoadedModel, view: FigureView, target: HTMLCanvasElement, size: number, gait: Gait) {
+export function renderFigure(
+  model: LoadedModel, view: FigureView, target: HTMLCanvasElement, size: number, gait: Gait, poses: PoseLayer[], head: HeadTurn
+) {
   let webgl = getRenderer(size);
+  // 立ち姿 → 歩き → ポーズ → 首 の順に重ねる
+  resetPose(model.vrm);
   applyGait(model, gait);
+  applyPose(model.vrm, model.rig, poses);
+  applyHead(model, head);
+  model.vrm.humanoid.update();
   let half = model.height * FRAME_SCALE / 2;
   camera.left = camera.bottom = -half;
   camera.right = camera.top = half;

@@ -21,6 +21,11 @@
   <button type="button" (click)="showExpressions = !showExpressions">表情 {{ showExpressions ? '▼' : '▲' }}</button>
 </div>
 
+<div class="controls poses" *ngIf="character">
+  <button type="button" *ngFor="let pose of poses" [class.is-selected]="currentPose === pose.id" [disabled]="!canControl"
+    [title]="canControl ? pose.label : 'ポーズを出せるのは持ち主だけです'" (click)="togglePose(pose.id)">{{ pose.label }}</button>
+</div>
+
 <div class="controls" *ngIf="character">
   <span class="owner">持ち主: {{ ownerName || 'なし' }}{{ isMine ? '(自分)' : '' }}</span>
   <button type="button" (click)="toggleCamera()" [disabled]="!isMine" [title]="isMine ? '映像はこの画面の中だけで使い、顔の動きの数値だけを送ります' : 'コマの右クリックで「自分のコマにする」と使えます'">
@@ -29,6 +34,10 @@
   <ng-container *ngIf="isCameraOn">
     <button type="button" (click)="calibrate()" [disabled]="camera.state !== 'on'" title="正面を向いて普通の顔のときに押す">基準の顔を登録</button>
     <label><input type="checkbox" [(ngModel)]="showPreview"> 自分の映像</label>
+    <label title="開いた手・ピース・親指・指差し・グーを見せると、ポーズを出します">
+      <input type="checkbox" [ngModel]="camera.useGesture" (ngModelChange)="camera.setGesture($event)"> 手のジェスチャー
+    </label>
+    <span *ngIf="camera.useGesture">{{ camera.gestureTracker ? gestureLabel : '読込中' }}</span>
     <select *ngIf="1 < camera.devices.length" [ngModel]="camera.deviceId" (ngModelChange)="camera.selectDevice($event)" title="使うカメラ">
       <option *ngFor="let device of camera.devices; let i = index" [ngValue]="device.deviceId">{{ device.label || 'カメラ' + (i + 1) }}</option>
     </select>

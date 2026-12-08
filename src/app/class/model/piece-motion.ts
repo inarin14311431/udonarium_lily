@@ -17,6 +17,8 @@ export const MOTION_TUNE = {
   // 足の運び(角度はラジアン)。歩幅は脚の長さと swing から決まるので、足が床を滑らない
   walk: { swing: 0.48, knee: 0.9, arm: 0.45, elbow: 0.25, bob: 0.012, lean: 0.04, stretch: 1 },
   run: { swing: 0.8, knee: 1.7, arm: 0.9, elbow: 1.3, bob: 0.03, lean: 0.22, stretch: 1.35 },
+  // コマの首振り。カメラの角度を gain 倍して(上限は度)、neck の割合だけ首に、残りを頭に付ける
+  head: { gain: 1.3, maxYaw: 50, maxPitch: 30, maxRoll: 25, neck: 0.4 },
 };
 
 export interface Gait {

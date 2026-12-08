@@ -7,8 +7,13 @@ import { FaceMotion } from './face-motion';
 import { isMyCharacter } from './face-owner';
 import type { FaceTracker } from './face-tracker';
 import { FaceReading, smoothMotion, toFaceMotion } from './face-tracking-map';
+import type { GestureTracker } from './gesture-tracker';
+import { GestureTrigger, PoseSource } from './pose';
+import { PoseLink } from './pose-link';
 
 const DEVICE_STORAGE = 'udonarium-face-camera';
+const GESTURE_STORAGE = 'udonarium-face-gesture';
+const GESTURE_MS = 1000 / 10; // 手の読み取りは1秒に10回
 const BASELINE_STORAGE = 'udonarium-face-baseline';
 // 1秒に15回読み取って、そのつど送る。読み取りは重いので、これより増やさない
 const DETECT_MS = 1000 / 15;
@@ -30,7 +35,15 @@ export class FaceCamera {
   deviceId = read(DEVICE_STORAGE);
   hasFace = false;
   tracker: FaceTracker = null;
+  // 手のジェスチャーでポーズを出す(顔の連動とは別にオン・オフする)
+  useGesture = read(GESTURE_STORAGE) === '1';
+  gesture = ''; // いま見えているジェスチャー
+  gestureTracker: GestureTracker = null;
 
+  private trigger = new GestureTrigger();
+  private gesturePose = ''; // ジェスチャーで出したポーズ
+  private gestureAt = 0;
+  private gestureLoading = false;
   private video: HTMLVideoElement = null;
   private reading: FaceReading = null;
   private baseline: FaceReading = parse(read(BASELINE_STORAGE));
@@ -68,6 +81,7 @@ export class FaceCamera {
       this.tracker = tracker;
       this.setState('on', '');
       this.frame = requestAnimationFrame(this.tick);
+      if (this.useGesture) this.loadGesture();
     } catch (e) {
       if (generation !== this.generation) return;
       console.warn(e);
@@ -80,6 +94,7 @@ export class FaceCamera {
   stop(message: string = '') {
     this.generation++;
     cancelAnimationFrame(this.frame);
+    this.closeGesture();
     if (this.stream) stop(this.stream);
     this.tracker?.close();
     this.stream = null;
@@ -89,6 +104,81 @@ export class FaceCamera {
     this.reading = null;
     this.hasFace = false;
     this.setState('off', message);
+  }
+
+  setGesture(use: boolean) {
+    this.useGesture = use;
+    write(GESTURE_STORAGE, use ? '1' : '0');
+    if (!use) this.closeGesture();
+    else if (this.state === 'on') this.loadGesture();
+  }
+
+  // 連動先を移すときは、出していたポーズを止めてから移す
+  moveTo(characterIdentifier: string) {
+    if (characterIdentifier === this.characterIdentifier) return;
+    this.endGesturePose();
+    this.characterIdentifier = characterIdentifier;
+  }
+
+  private async loadGesture() {
+    if (this.gestureTracker || this.gestureLoading) return;
+    let generation = this.generation;
+    this.gestureLoading = true;
+    try {
+      let engine = await import('./gesture-tracker');
+      let tracker = await engine.createGestureTracker();
+      if (generation !== this.generation || !this.useGesture) tracker.close();
+      else this.gestureTracker = tracker;
+    } catch (e) {
+      console.warn(e);
+      if (generation === this.generation) this.message = '手の認識を読み込めませんでした';
+    }
+    this.gestureLoading = false;
+    // 読み込んでいる間にカメラを開き直していたら、読み直す
+    if (generation !== this.generation && this.useGesture && this.state === 'on') this.loadGesture();
+    EventSystem.trigger('FACE_CAMERA_CHANGED', null);
+  }
+
+  private closeGesture() {
+    this.endGesturePose();
+    this.gestureTracker?.close();
+    this.gestureTracker = null;
+    this.gesture = '';
+  }
+
+  private endGesturePose() {
+    if (this.gesturePose && PoseSource.current(this.characterIdentifier) === this.gesturePose) {
+      PoseLink.send(this.characterIdentifier, '');
+    }
+    this.gesturePose = '';
+    this.trigger.reset();
+  }
+
+  private detectGesture(now: number) {
+    this.gestureAt = now;
+    let gesture: string;
+    try {
+      gesture = this.gestureTracker.detect(this.video, now);
+    } catch (e) {
+      console.warn(e);
+      this.closeGesture();
+      this.message = '手の認識でエラーが起きました';
+      EventSystem.trigger('FACE_CAMERA_CHANGED', null);
+      return;
+    }
+    if (gesture !== this.gesture) {
+      this.gesture = gesture;
+      EventSystem.trigger('FACE_CAMERA_CHANGED', null);
+    }
+    let pose = this.trigger.update(gesture, now);
+    if (pose) {
+      this.gesturePose = pose;
+      PoseLink.send(this.characterIdentifier, pose);
+    } else if (pose === '') {
+      // ボタンで出し直したポーズは止めない
+      if (PoseSource.current(this.characterIdentifier) === this.gesturePose) PoseLink.send(this.characterIdentifier, '');
+      this.gesturePose = '';
+    }
   }
 
   async selectDevice(deviceId: string) {
@@ -130,7 +220,12 @@ export class FaceCamera {
       this.stop('このキャラクターの持ち主ではなくなったので、カメラを止めました');
       return;
     }
-    if (now - this.detectedAt < DETECT_MS - 2 || this.video.readyState < 2) return;
+    if (this.video.readyState < 2) return;
+    if (now - this.detectedAt < DETECT_MS - 2) {
+      // 手は顔を読まないフレームで読み取って、負荷を分ける
+      if (this.gestureTracker && GESTURE_MS - 2 <= now - this.gestureAt) this.detectGesture(now);
+      return;
+    }
     this.detectedAt = now;
 
     let reading: FaceReading;

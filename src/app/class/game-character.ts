@@ -22,6 +22,9 @@ export class GameCharacter extends TabletopObject {
   @SyncVar() rotate: number = 0;
   @SyncVar() roll: number = 0;
   @SyncVar() isDropShadow: boolean = false;
+  // VRMフィギュア。配信一覧のIDと身長の倍率(%)だけを持つ
+  @SyncVar() modelIdentifier: string = '';
+  @SyncVar() modelScale: number = 100;
 
   @SyncVar() hideInventory: boolean = false;
   @SyncVar() nonTalkFlag: boolean = false;

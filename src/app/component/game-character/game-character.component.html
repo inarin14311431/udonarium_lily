@@ -18,14 +18,15 @@
         </div>
       </div>
 <!--影-->
-      <img class="image is-pointer-events-none chrome-smooth-image-trick" [ngStyle]="{'height':+ this.gameCharacter.komaImageHeignt + 'px','transform': 'translateX(-50%) translateX(' + size * gridSize / 2 +'px) scaleY(0.5) translateY(-150%) translateY(' + size * gridSize +'px)'}" *ngIf="isDropShadow && (0 < imageFile.url.length) && this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'" 
+      <div class="figure-shadow is-pointer-events-none" *ngIf="isDropShadow && isFigureReady"></div>
+      <img class="image is-pointer-events-none chrome-smooth-image-trick" [ngStyle]="{'height':+ this.gameCharacter.komaImageHeignt + 'px','transform': 'translateX(-50%) translateX(' + size * gridSize / 2 +'px) scaleY(0.5) translateY(-150%) translateY(' + size * gridSize +'px)'}" *ngIf="isDropShadow && !isFigureReady && (0 < imageFile.url.length) && this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'" 
       style="filter: brightness(0) opacity(0.7) blur(1px);">
-      <img class="image is-pointer-events-none chrome-smooth-image-trick" [ngStyle]="{'width':'100%','transform': 'translateX(-50%) translateX(' + size * gridSize / 2 +'px) scaleY(0.5) translateY(-150%) translateY(' + size * gridSize +'px)'}" *ngIf="isDropShadow && (0 < imageFile.url.length) && !this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'"
+      <img class="image is-pointer-events-none chrome-smooth-image-trick" [ngStyle]="{'width':'100%','transform': 'translateX(-50%) translateX(' + size * gridSize / 2 +'px) scaleY(0.5) translateY(-150%) translateY(' + size * gridSize +'px)'}" *ngIf="isDropShadow && !isFigureReady && (0 < imageFile.url.length) && !this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'"
       style="filter: brightness(0) opacity(0.7) blur(1px);">
       <div class="upright-transform is-fit-width is-3d" [ngStyle]="{'transform': 'rotateY(90deg) rotateZ(-90deg) rotateY(-90deg) translateY(-50%) translateY(' + (-altitude) * gridSize +'px)'}">
         <div class="rotate-frame is-3d" [style.width.px]="size * gridSize" [style.height.px]="size * gridSize"
           appRotable [(rotable.value)]="roll" (rotable.ondragstart)="onMove()" (rotable.ondragend)="onMoved()">
-          <div class="rotate-inner is-3d">
+          <div class="rotate-inner is-3d" [style.transform]="labelTransform">
 <!-- バフ表示 -->
 <!-- クロームver102の描画問題に対処するため構成を修正している -->
             <div class="is-3d" *ngIf="this.gameCharacter.buffDataElement" >
@@ -131,8 +132,11 @@
               </div>
             </div>
 <!--画像-->
-            <img class="image is-3d chrome-smooth-image-trick" [ngStyle]="{'height':+ this.gameCharacter.komaImageHeignt + 'px','transform': 'translateX(-50%) translateX(' + size * gridSize / 2 +'px)'}" *ngIf="(0 < imageFile.url.length) && this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'">
-            <img class="image is-3d chrome-smooth-image-trick" [ngStyle]="{'width':'100%'}" *ngIf="(0 < imageFile.url.length) && !this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'">
+            <img class="image is-3d chrome-smooth-image-trick" [ngStyle]="{'height':+ this.gameCharacter.komaImageHeignt + 'px','transform': 'translateX(-50%) translateX(' + size * gridSize / 2 +'px)'}" *ngIf="!isFigureReady && (0 < imageFile.url.length) && this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'">
+            <img class="image is-3d chrome-smooth-image-trick" [ngStyle]="{'width':'100%'}" *ngIf="!isFigureReady && (0 < imageFile.url.length) && !this.gameCharacter.specifyKomaImageFlag" [src]="imageFile.url | safe: 'resourceUrl'">
+<!--VRMフィギュア: 画像の位置に当たり判定だけを置く。読み込み中は状態を表示-->
+            <div class="figure-hitbox" *ngIf="isFigureReady" [style.height.px]="figureHeight"></div>
+            <div class="figure-status" *ngIf="figureStatus" [class.is-placeholder]="imageFile.url.length < 1">{{ figureStatus }}</div>
 <!--回転部キャラ下-->
             <div *ngIf="!isLock" class="grab-group is-3d">
               <div *ngIf="!isLock" class="rotate-grab rotate-grab-icon of-bottom is-3d will-change"
@@ -146,6 +150,10 @@
           </div>
         </div>
       </div>
+    </div>
+    <div class="figure-billboard is-pointer-events-none" *ngIf="isFigureReady" [ngStyle]="figureStyle">
+      <vrm-figure [modelId]="gameCharacter.modelIdentifier" [heightPx]="figureHeight" [rotate]="rotate" [roll]="roll"
+        [viewX]="viewRotateX" [viewY]="viewRotateY" [viewZ]="viewRotateZ"></vrm-figure>
     </div>
     <div class="is-3d" *ngIf="isAltitudeIndicate && (altitude <= -0.5 || 0.5 <= altitude)"
       style="display: flex; flex-flow: column nowrap; justify-content: space-between; border-left: 2px dashed black; transform-origin: top left"

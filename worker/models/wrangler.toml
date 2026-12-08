@@ -1,0 +1,12 @@
+name = "udonarium-models"
+main = "index.js"
+compatibility_date = "2024-04-24"
+
+# 合言葉は書かない。公開時は wrangler secret put ACCESS_KEY(または管理画面の Secret)で登録する
+[vars]
+# ユドナリウムを配信するURL(末尾の / なし、複数はカンマ区切り)
+ALLOW_ORIGINS = "https://udonarium-lily-gl5.pages.dev,https://localhost:4200"
+
+[[r2_buckets]]
+binding = "MODELS"
+bucket_name = "udonarium-models"

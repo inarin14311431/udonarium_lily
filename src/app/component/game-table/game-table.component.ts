@@ -22,6 +22,7 @@ import { CoordinateService } from 'service/coordinate.service';
 import { ImageService } from 'service/image.service';
 import { ModalService } from 'service/modal.service';
 import { PointerDeviceService } from 'service/pointer-device.service';
+import { tableView } from '@udonarium/model/figure-view';
 import { TabletopActionService } from 'service/tabletop-action.service';
 import { TabletopService } from 'service/tabletop.service';
 
@@ -317,6 +318,10 @@ export class GameTableComponent implements OnInit, OnDestroy, AfterViewInit {
     this.viewPotisonX += transformX;
     this.viewPotisonY += transformY;
     this.viewPotisonZ += transformZ;
+
+    tableView.x = this.viewRotateX;
+    tableView.y = this.viewRotateY;
+    tableView.z = this.viewRotateZ;
 
     if ( rotateX != 0 || rotateY != 0 || rotateZ != 0) {
       this.ngZone.run(() => {

@@ -14,6 +14,9 @@ export interface AppConfig {
   },
   app: {
     title: string
+  },
+  models: {
+    url: string
   }
 }
 
@@ -38,6 +41,9 @@ export class AppConfigService {
     },
     app: {
       title: ''
+    },
+    models: {
+      url: ''
     }
   }
 

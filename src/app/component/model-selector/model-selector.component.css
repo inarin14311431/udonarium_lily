@@ -1,0 +1,13 @@
+.model-selector {
+  margin-top: 4px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.message {
+  font-size: 0.85em;
+  color: #666;
+}

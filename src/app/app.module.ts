@@ -45,6 +45,8 @@ import { NetworkIndicatorComponent } from 'component/network-indicator/network-i
 import { NgSelectModule } from '@ng-select/ng-select';
 import { OverviewPanelComponent } from 'component/overview-panel/overview-panel.component';
 import { PasswordCheckComponent } from 'component/password-check/password-check.component';
+import { ModelSelectorComponent } from 'component/model-selector/model-selector.component';
+import { VrmFigureComponent } from 'component/vrm-figure/vrm-figure.component';
 import { PeerCursorComponent } from 'component/peer-cursor/peer-cursor.component';
 import { PeerMenuComponent } from 'component/peer-menu/peer-menu.component';
 import { ReConnectComponent } from 'component/re-connect/re-connect.component';
@@ -161,6 +163,8 @@ import { AppComponent } from './app.component';
     ModalComponent,
     OverviewPanelComponent,
     PasswordCheckComponent,
+    ModelSelectorComponent,
+    VrmFigureComponent,
     PeerMenuComponent,
     RoomSettingComponent,
     UIPanelComponent,

@@ -26,6 +26,7 @@
   </ng-container>
   <button (click)="clone()">コピーを作る</button>
   <button (click)="saveToXML()">保存</button>
+  <model-selector *ngIf="tabletopObject.aliasName === 'character'" [character]="tabletopObject"></model-selector>
   <ng-container *ngIf="tabletopObject.aliasName === 'dice-symbol'">
     <div class="extra-setting" style="display:table;">
       <div class="extra-setting" style="width:50%;display:table-cell;">

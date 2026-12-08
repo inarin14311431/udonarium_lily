@@ -5,3 +5,5 @@ webrtc: #非推奨（旧SkyWay）。このリリィでは旧SkyWayモードは�
   key: aaaaaaaa-bbbb-ccccc-dddd-eeeeeeeeeeee
 app: #未使用
 dice: #未使用
+models: #VRMコマ(任意)。配信用Worker(worker/models)のURL。空なら機能を使わない
+  url: 

@@ -19,6 +19,9 @@ import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { EventSystem, Network } from '@udonarium/core/system';
 import { GameCharacter } from '@udonarium/game-character';
 import { PresetSound, SoundEffect } from '@udonarium/sound-effect';
+import { FRAME_SCALE, tableView } from '@udonarium/model/figure-view';
+import { ModelCatalog } from '@udonarium/model/model-catalog';
+import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
 import { ChatPaletteComponent } from 'component/chat-palette/chat-palette.component';
 import { GameCharacterSheetComponent } from 'component/game-character-sheet/game-character-sheet.component';
 import { InputHandler } from 'directive/input-handler';
@@ -78,8 +81,47 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
   gridSize: number = 50;
   math = Math;
 
-  viewRotateX = 50;
-  viewRotateZ = 10;
+  viewRotateX = tableView.x;
+  viewRotateY = tableView.y;
+  viewRotateZ = tableView.z;
+
+  // VRMフィギュア。使わないコマは null
+  get figure(): ModelRecord {
+    let id = this.gameCharacter.modelIdentifier;
+    return id && ModelCatalog.instance.isEnabled ? ModelStore.instance.request(id) : null;
+  }
+  get isFigureReady(): boolean { return this.figure?.state === 'ready'; }
+  get figureHeight(): number { return this.size * this.gridSize * 2 * this.gameCharacter.modelScale / 100; }
+  get figureStatus(): string {
+    let figure = this.figure;
+    if (!figure || figure.state === 'ready') return '';
+    return figure.state === 'loading' ? `モデル読込中 ${figure.progress}%` : figure.message;
+  }
+  // 絵を描いた板は常に画面と平行にする(中心は体の中心の少し手前)
+  get figureStyle(): { [name: string]: string } {
+    let height = this.figureHeight;
+    let side = height * FRAME_SCALE;
+    let offset = (this.size * this.gridSize - side) / 2;
+    // 傾き(roll)は画像のコマと同じく半マス上の点を中心にする。絵は体の中心で回して描くので、その差だけ板を動かす
+    let lever = (height - this.size * this.gridSize) / 2;
+    let roll = this.roll * Math.PI / 180;
+    let rotate = this.rotate * Math.PI / 180;
+    let shift = lever * Math.sin(roll);
+    let z = this.altitude * this.gridSize + height / 2 - lever * (1 - Math.cos(roll));
+    return {
+      'left': offset + 'px',
+      'top': offset + 'px',
+      'width': side + 'px',
+      'height': side + 'px',
+      'transform': `translate3d(${shift * Math.cos(rotate)}px, ${shift * Math.sin(rotate)}px, ${z}px) rotateZ(${-this.viewRotateZ}deg) ` +
+        `rotateX(${-this.viewRotateX}deg) rotateY(${-this.viewRotateY}deg) translateZ(${height * 0.3}px)`
+    };
+  }
+  // フィギュアのコマは、横を向けても名前やバフが読めるように画面側へ向ける
+  // (立てた面の中の rotateY は盤面の鉛直軸まわりと逆向きなので、正の値で打ち消す)
+  get labelTransform(): string {
+    return this.isFigureReady ? `rotateY(${this.viewRotateZ + this.rotate}deg)` : null;
+  }
 
   movableOption: MovableOption = {};
   private input: InputHandler = null;
@@ -135,9 +177,16 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
       .on<object>('TABLE_VIEW_ROTATE', -1000, event => {
         this.ngZone.run(() => {
           this.viewRotateX = event.data['x'];
+          this.viewRotateY = event.data['y'];
           this.viewRotateZ = event.data['z'];
           this.changeDetector.markForCheck();
         });
+      })
+      .on('MODEL_STATE_CHANGED', () => {
+        if (this.gameCharacter?.modelIdentifier) this.changeDetector.markForCheck();
+      })
+      .on('MODEL_CATALOG_UPDATED', () => {
+        if (this.gameCharacter?.modelIdentifier) this.changeDetector.markForCheck();
       })
       .on('CHK_TARGET_CHANGE', -1000, event => {
         let objct = ObjectStore.instance.get(event.data.identifier);

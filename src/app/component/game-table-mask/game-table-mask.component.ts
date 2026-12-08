@@ -502,7 +502,7 @@ export class GameTableMaskComponent implements OnChanges, OnDestroy, AfterViewIn
             }
 //            this.isPreview = true;
             SoundEffect.play(PresetSound.cardDraw);
-            this.gameTableMask.owner = Network.peerContext.userId;
+            this.gameTableMask.owner = Network.peer.userId;
             this._scratchingGridX = -1;
             this._scratchingGridY = -1;
             SoundEffect.play(PresetSound.lock);

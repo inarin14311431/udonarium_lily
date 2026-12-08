@@ -137,7 +137,7 @@ export class GameObjectInventoryService {
 
   private isAnyLocation(location: string): boolean {
     if (location === 'table' || location === Network.peerId || location === 'graveyard') return true;
-    for (let conn of Network.peerContexts) {
+    for (let conn of Network.peers) {
       if (conn.isOpen && location === conn.peerId) {
         return true;
       }

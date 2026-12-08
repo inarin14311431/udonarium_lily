@@ -76,14 +76,16 @@ https://github.com/entyu/udonarium_lily/releases/download/v1.02.1/udonarium_lily
 
 
 **開発者向けのソースコードをダウンロードしないように注意して下さい。**
-1. [SkyWay](https://webrtc.ecl.ntt.com/)のAPIキーを取得し、APIキー情報を`assets/config.yaml`に記述します。
+1. [ユドナリウムバックエンド](https://github.com/TK11235/udonarium-backend)を設置し、そのURLを`assets/config.yaml`の`backend.url`に記述します。
 1. サーバに配置したユドナリウムの`index.html`にアクセスして動作することを確認してみてください。  
-ユドナリウムリリィはサーバーサイドの処理を持たないので、CGIやデータベースは必要はありません。
+ユドナリウムリリィ本体はサーバーサイドの処理を持たないので、CGIやデータベースは必要はありません（SkyWayの認証トークンを発行するバックエンドは別に必要です）。
 
 #### SkyWay
 このアプリケーションは通信処理にWebRTCを使用しています。  
-WebRTC向けのシグナリングサーバとして[SkyWay](https://webrtc.ecl.ntt.com/)を利用しているため、動作確認のためにSkyWayのAPIキーが必要です。
-取得したAPIキーの情報は`src/assets/config.yaml`に記述します。
+WebRTC向けのシグナリングサーバとして[SkyWay](https://skyway.ntt.com/)（2023年版）を利用しています。
+SkyWayのアプリケーションIDとシークレットキーは[ユドナリウムバックエンド](https://github.com/TK11235/udonarium-backend)側に設定し、このリポジトリには書かないでください。
+`src/assets/config.yaml`の`backend.url`にはバックエンドのURLを記述します。新SkyWayはHTTPSでの配信が必要です。
+旧SkyWay（APIキー方式）はサービス終了のため使えません。プライベート接続（ID指定の接続）も使えないので、ルーム機能を利用してください。
 
 #### そのほか難しいこと
 本家と同じなので本家の udonarium の説明を参照してください。

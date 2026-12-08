@@ -529,7 +529,7 @@ export class ChatInputComponent implements OnInit, OnDestroy {
         return false;
       default:
         if( gameCharacter.nonTalkFlag ) return false;
-        for (const conn of Network.peerContexts) {
+        for (const conn of Network.peers) {
           if (conn.isOpen && gameCharacter.location.name === conn.peerId) {
             return false;
           }

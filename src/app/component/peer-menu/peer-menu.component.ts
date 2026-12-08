@@ -1,7 +1,6 @@
 import { AfterViewInit, ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit } from '@angular/core';
 
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
-import { PeerContext } from '@udonarium/core/system/network/peer-context';
 import { EventSystem, Network } from '@udonarium/core/system';
 import { PeerCursor } from '@udonarium/peer-cursor';
 
@@ -36,7 +35,6 @@ import { DiceTable } from '@udonarium/dice-table';
 })
 export class PeerMenuComponent implements OnInit, OnDestroy, AfterViewInit {
 
-  targetUserId = '';
   networkService = Network;
   gameRoomService = ObjectStore.instance;
   help: string = '';
@@ -82,17 +80,6 @@ export class PeerMenuComponent implements OnInit, OnDestroy, AfterViewInit {
       if (!this.myPeer || !value) return;
       this.myPeer.imageIdentifier = value;
     });
-  }
-
-  connectPeer() {
-    let targetUserId = this.targetUserId;
-    this.targetUserId = '';
-    if (targetUserId.length < 1) return;
-    this.help = '';
-    let context = PeerContext.create(targetUserId);
-    if (context.isRoom) return;
-    ObjectStore.instance.clearDeleteHistory();
-    Network.connect(context.peerId);
   }
 
   showLobby() {
@@ -153,8 +140,8 @@ export class PeerMenuComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   checkConnect(){
-    console.log("自身のUserid:" + this.networkService.peerContext.userId );
-    for (let context of this.networkService.peerContexts){
+    console.log("自身のUserid:" + this.networkService.peer.userId );
+    for (let context of this.networkService.peers){
       console.log("接続対象ID:" + context.peerId );
     }
   }

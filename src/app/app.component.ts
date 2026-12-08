@@ -210,7 +210,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       .on('SYNCHRONIZE_FILE_LIST', event => { if (event.isSendFromSelf) this.lazyNgZoneUpdate(false); })
       .on<AppConfig>('LOAD_CONFIG', event => {
         console.log('LOAD_CONFIG !!!');
-        Network.setApiKey(event.data.webrtc.key);
+        Network.configure(event.data);
         Network.open();
       })
       .on<File>('FILE_LOADED', event => {
@@ -218,8 +218,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       })
       .on('OPEN_NETWORK', event => {
         console.log('OPEN_NETWORK', event.data.peerId);
-        PeerCursor.myCursor.peerId = Network.peerContext.peerId;
-        PeerCursor.myCursor.userId = Network.peerContext.userId;
+        PeerCursor.myCursor.peerId = Network.peer.peerId;
+        PeerCursor.myCursor.userId = Network.peer.userId;
       })
       .on('NETWORK_ERROR', event => {
         console.log('NETWORK_ERROR', event.data.peerId);
@@ -403,8 +403,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.isSaveing = true;
     this.progresPercent = 0;
 
-    let roomName = Network.peerContext && 0 < Network.peerContext.roomName.length
-      ? Network.peerContext.roomName
+    let roomName = Network.peer && 0 < Network.peer.roomName.length
+      ? Network.peer.roomName
       : 'ルームデータ';
     await this.saveDataService.saveRoomAsync(roomName, percent => {
       this.progresPercent = percent;
@@ -420,7 +420,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     let input = <HTMLInputElement>event.target;
     let files = input.files;
 
-    this.reloadCheck.reloadCheckStart(this.networkService.peerContext.roomName != '');
+    this.reloadCheck.reloadCheckStart(this.networkService.peer.roomName != '');
 
     if (files.length) FileArchiver.instance.load(files);
     input.value = '';

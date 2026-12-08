@@ -76,7 +76,7 @@ export class FileArchiver {
   private onDrop(event: DragEvent) {
     event.preventDefault();
 
-    this.reloadCheck.reloadCheckStart(this.networkService.peerContext.roomName != '');
+    this.reloadCheck.reloadCheckStart(this.networkService.peer.roomName != '');
 
     console.log('onDrop', event.dataTransfer);
     let files = event.dataTransfer.files

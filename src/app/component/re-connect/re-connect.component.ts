@@ -2,6 +2,7 @@ import { Component, ChangeDetectorRef, OnDestroy, OnInit } from '@angular/core';
 
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { PeerContext } from '@udonarium/core/system/network/peer-context';
+import { IRoomInfo } from '@udonarium/core/system/network/room-info';
 import { EventSystem, Network } from '@udonarium/core/system';
 import { PeerCursor } from '@udonarium/peer-cursor';
 
@@ -26,7 +27,10 @@ import { PanelService } from 'service/panel.service';
   styleUrls: ['./re-connect.component.css'],
 })
 export class ReConnectComponent implements OnInit, OnDestroy {
-  rooms: { alias: string, roomName: string, peerContexts: PeerContext[] }[] = [];
+  rooms: IRoomInfo[] = [];
+
+  // 切断前の自分のPeerId。部屋一覧に残っていても接続対象にしない
+  private previousPeerId = '';
 
   isReloading: boolean = false;
 
@@ -38,10 +42,10 @@ export class ReConnectComponent implements OnInit, OnDestroy {
 
   get myPeer(): PeerCursor { return PeerCursor.myCursor; }
 
-  get currentRoom(): string { return Network.peerContext.roomId };
+  get currentRoom(): string { return Network.peer.roomId };
   get peerId(): string { return Network.peerId; }
   get isConnected(): boolean {
-    return Network.peerIds.length <= 1 ? false : true;
+    return 0 < Network.peerIds.length;
   }
 
   constructor(
@@ -52,9 +56,9 @@ export class ReConnectComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     Promise.resolve().then(() => this.changeTitle());
-    if (this.networkService.peerContext.isRoom){
-      this.roomName = this.networkService.peerContext.roomName;
-      this.roomId = this.networkService.peerContext.roomId;
+    if (this.networkService.peer.isRoom){
+      this.roomName = this.networkService.peer.roomName;
+      this.roomId = this.networkService.peer.roomId;
     }
 
     this.reload();
@@ -70,6 +74,7 @@ export class ReConnectComponent implements OnInit, OnDestroy {
 
 
   reConnect() {
+    this.previousPeerId = Network.peerId;
     this.disConnect();
     this.deleteObject();
 
@@ -80,8 +85,8 @@ export class ReConnectComponent implements OnInit, OnDestroy {
     if (!this.isDisconnect) return;
 
     for ( let room of this.rooms){
-      if (room.alias == ( this.roomId + this.roomName) ){
-        this.connect(room.peerContexts);
+      if (room.id === this.roomId && room.name === this.roomName){
+        this.connect(room);
         console.log("再接続成功");
         return;
       }
@@ -93,75 +98,56 @@ export class ReConnectComponent implements OnInit, OnDestroy {
       console.log( "async reload()");
 
     this.isReloading = true;
-    this.rooms = [];
-    let peersOfroom: { [room: string]: PeerContext[] } = {};
-    let peerIds = await Network.listAllPeers();
-    for (let peerId of peerIds) {
-      let context = PeerContext.parse(peerId);
-      if (context.isRoom) {
-        let alias = context.roomId + context.roomName;
-        if (!(alias in peersOfroom)) {
-          peersOfroom[alias] = [];
-        }
-        peersOfroom[alias].push(context);
-      }
-    }
-    for (let alias in peersOfroom) {
-      this.rooms.push({ alias: alias, roomName: peersOfroom[alias][0].roomName, peerContexts: peersOfroom[alias] });
-    }
-    this.rooms.sort((a, b) => {
-      if (a.alias < b.alias) return -1;
-      if (a.alias > b.alias) return 1;
-      return 0;
-    });
+    this.rooms = await Network.listAllRooms();
     this.isReloading = false;
   }
 
-  async connect(peerContexts: PeerContext[]) {
-    let context = peerContexts[0];
+  async connect(room: IRoomInfo) {
     let password = '';
 
-    if (context.hasPassword) {
+    if (room.hasPassword) {
       password = this.myPeer.reConnectPass;
       if (password == null) password = '';
     }
 
-    if (!context.verifyPassword(password)) return;
+    let targetPeers = room.filterByPassword(password).filter(peer => peer.peerId !== this.previousPeerId);
+    if (targetPeers.length < 1) return;
 
-    let userId = Network.peerContext ? Network.peerContext.userId : PeerContext.generateId();
-    Network.open(userId, context.roomId, context.roomName, password);
+    let userId = Network.peer.userId || PeerContext.generateId();
+    Network.open(userId, room.id, room.name, password);
     PeerCursor.myCursor.peerId = Network.peerId;
 
     let triedPeer: string[] = [];
+
+    let onTried = () => {
+      if (triedPeer.length < targetPeers.length) return false;
+      this.resetNetwork();
+      EventSystem.unregister(triedPeer);
+      this.closeIfConnected();
+      return true;
+    }
+    let onConnect = (peerId: string) => {
+      triedPeer.push(peerId);
+      console.log('接続成功 ' + triedPeer.length + '/' + targetPeers.length, peerId);
+      return onTried();
+    }
+    let onDisconnect = (peerId: string) => {
+      triedPeer.push(peerId);
+      console.warn('接続失敗 ' + triedPeer.length + '/' + targetPeers.length, peerId);
+      return onTried();
+    }
+
     EventSystem.register(triedPeer)
       .on('OPEN_NETWORK', event => {
         console.log('LobbyComponent OPEN_PEER', event.data.peerId);
         EventSystem.unregister(triedPeer);
         ObjectStore.instance.clearDeleteHistory();
-        for (let context of peerContexts) {
-          Network.connect(context.peerId);
+        for (let peer of targetPeers) {
+          if (!Network.connect(peer) && onDisconnect(peer.peerId)) return;
         }
         EventSystem.register(triedPeer)
-          .on('CONNECT_PEER', event => {
-            console.log('接続成功！', event.data.peerId);
-            triedPeer.push(event.data.peerId);
-            console.log('接続成功 ' + triedPeer.length + '/' + peerContexts.length);
-            if (peerContexts.length <= triedPeer.length) {
-              this.resetNetwork();
-              EventSystem.unregister(triedPeer);
-              this.closeIfConnected();
-            }
-          })
-          .on('DISCONNECT_PEER', event => {
-            console.warn('接続失敗', event.data.peerId);
-            triedPeer.push(event.data.peerId);
-            console.warn('接続失敗 ' + triedPeer.length + '/' + peerContexts.length);
-            if (peerContexts.length <= triedPeer.length) {
-              this.resetNetwork();
-              EventSystem.unregister(triedPeer);
-              this.closeIfConnected();
-            }
-          });
+          .on('CONNECT_PEER', event => { onConnect(event.data.peerId); })
+          .on('DISCONNECT_PEER', event => { onDisconnect(event.data.peerId); });
       });
   }
 
@@ -170,14 +156,14 @@ export class ReConnectComponent implements OnInit, OnDestroy {
   }
 
   private resetNetwork() {
-    if (Network.peerContexts.length < 1) {
+    if (Network.peers.length < 1) {
       Network.open();
       PeerCursor.myCursor.peerId = Network.peerId;
     }
   }
 
   private closeIfConnected() {
-    if (0 < Network.peerContexts.length) this.modalService.resolve();
+    if (0 < Network.peers.length) this.modalService.resolve();
   }
 
   disConnect(){

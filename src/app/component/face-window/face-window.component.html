@@ -51,11 +51,18 @@
     <button type="button" (click)="clearExpression()" [disabled]="!canControl">解除</button>
     <label>強さ <input type="range" min="0" max="100" [value]="character.faceExpressionWeight" [disabled]="!canControl" (change)="setWeight($any($event.target).value)"></label>
   </div>
+  <div class="row" *ngIf="presets.length">
+    <button type="button" *ngFor="let preset of presets" [class.is-selected]="isPreset(preset)" [disabled]="!canControl"
+      (click)="selectPreset(preset)">{{ preset.label }}</button>
+  </div>
   <ng-container *ngFor="let item of groups">
-    <div class="row" *ngIf="expressionsOf(item.group).length">
+    <div class="row" *ngIf="(showDetail || item.group === 'prop' || !presets.length) && expressionsOf(item.group).length">
       <span class="group">{{ item.label }}</span>
       <button type="button" *ngFor="let info of expressionsOf(item.group)" [class.is-selected]="isSelected(info.name)" [disabled]="!canControl"
-        (click)="select(info.name)">{{ info.name }}</button>
+        [title]="info.name" (click)="select(info.name)">{{ label(info.name) }}</button>
     </div>
   </ng-container>
+  <div class="row" *ngIf="presets.length">
+    <button type="button" (click)="toggleDetail()">細かく選ぶ {{ showDetail ? '▲' : '▼' }}</button>
+  </div>
 </div>

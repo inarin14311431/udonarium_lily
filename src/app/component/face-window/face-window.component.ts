@@ -4,7 +4,10 @@ import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { EventSystem } from '@udonarium/core/system';
 import { GameCharacter } from '@udonarium/game-character';
 import { FaceCamera } from '@udonarium/model/face-camera';
-import { closesEyes, ExpressionGroup, ExpressionInfo, listExpressions, parseSelection, toggleExpression } from '@udonarium/model/face-expression';
+import {
+  closesEyes, ExpressionGroup, ExpressionInfo, expressionLabel, ExpressionPreset, isPresetSelected,
+  listExpressions, listPresets, parseSelection, toggleExpression, togglePreset
+} from '@udonarium/model/face-expression';
 import { FaceMotionSource, IdleMotion } from '@udonarium/model/face-motion';
 import { canControlFace, isMyCharacter, ownerNameOf } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
@@ -17,6 +20,7 @@ type FaceEngine = typeof import('@udonarium/model/face-engine');
 
 const ZOOM_STORAGE = 'udonarium-face-zoom';
 const BACKGROUND_STORAGE = 'udonarium-face-background';
+const DETAIL_STORAGE = 'udonarium-face-detail';
 const FRAME_MS = 1000 / 30;
 const MAX_CANVAS = 1024;
 
@@ -34,6 +38,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   zoom = Number(readStorage(ZOOM_STORAGE, '40'));
   background = readStorage(BACKGROUND_STORAGE, '');
   showExpressions = true;
+  showDetail = readStorage(DETAIL_STORAGE, '') === '1';
+  readonly label = expressionLabel;
   showPreview = true;
   calibratedNote = '';
   readonly camera = FaceCamera.instance;
@@ -169,6 +175,25 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.canControl) return;
     let character = this.character;
     character.faceExpression = toggleExpression(parseSelection(character.faceExpression), this.expressions, name).join(',');
+  }
+
+  get presets(): ExpressionPreset[] {
+    return listPresets(this.expressions);
+  }
+
+  isPreset(preset: ExpressionPreset): boolean {
+    return isPresetSelected(parseSelection(this.character?.faceExpression), this.expressions, preset);
+  }
+
+  selectPreset(preset: ExpressionPreset) {
+    if (!this.canControl) return;
+    let character = this.character;
+    character.faceExpression = togglePreset(parseSelection(character.faceExpression), this.expressions, preset).join(',');
+  }
+
+  toggleDetail() {
+    this.showDetail = !this.showDetail;
+    writeStorage(DETAIL_STORAGE, this.showDetail ? '1' : '0');
   }
 
   clearExpression() {

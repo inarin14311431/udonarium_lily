@@ -40,6 +40,56 @@ export function toggleExpression(selected: string[], available: ExpressionInfo[]
   return [...kept, name];
 }
 
+// よく使う組み合わせ。モデルに全部の表情があるものだけをボタンに出す。追加や調整はここを直せばよい
+export interface ExpressionPreset {
+  label: string;
+  names: string[];
+}
+
+export const EXPRESSION_PRESETS: ExpressionPreset[] = [
+  { label: '笑顔', names: ['happy'] },
+  { label: '満面の笑み', names: ['blink_smile', 'brow_happy', 'happy_mouth'] },
+  { label: 'ウインク', names: ['blink_smile_L', 'brow_happy', 'happy_mouth'] },
+  { label: '怒り', names: ['angry'] },
+  { label: '悲しみ', names: ['sad'] },
+  { label: '驚き', names: ['surprised'] },
+  { label: '穏やか', names: ['relaxed'] },
+  { label: '困り顔', names: ['brow_sad', 'surprised_mouth'] },
+  { label: 'むすっ', names: ['relaxed_eye', 'brow_angry', 'sad_mouth'] },
+  { label: '目を閉じる', names: ['blink'] },
+];
+
+export function listPresets(available: ExpressionInfo[]): ExpressionPreset[] {
+  return EXPRESSION_PRESETS.filter(preset => preset.names.every(name => available.some(info => info.name === name)));
+}
+
+// 小物以外の選択が、このプリセットとちょうど同じか
+export function isPresetSelected(selected: string[], available: ExpressionInfo[], preset: ExpressionPreset): boolean {
+  let face = selected.filter(name => available.find(info => info.name === name)?.group !== 'prop');
+  return face.length === preset.names.length && preset.names.every(name => face.includes(name));
+}
+
+// 小物はそのままで顔を入れ替える。もう一度選ぶと解除
+export function togglePreset(selected: string[], available: ExpressionInfo[], preset: ExpressionPreset): string[] {
+  let props = selected.filter(name => available.find(info => info.name === name)?.group === 'prop');
+  return isPresetSelected(selected, available, preset) ? props : [...props, ...preset.names];
+}
+
+// ボタンに出す日本語名。分類の見出し(目・眉・口)と合わせて読む。ない名前はそのまま出す
+const FEELINGS: { [name: string]: string } = { happy: '喜び', angry: '怒り', sad: '悲しみ', relaxed: '穏やか', surprised: '驚き' };
+const LABELS: { [name: string]: string } = {
+  ...FEELINGS,
+  blink: '閉じる', blinkLeft: '左だけ閉じる', blinkRight: '右だけ閉じる',
+  blink_smile: 'にっこり', blink_smile_L: '左ウインク', blink_smile_R: '右ウインク',
+  aa: 'あ', ih: 'い', ou: 'う', ee: 'え', oh: 'お',
+  badge: 'バッジ', saber: 'セイバー',
+};
+
+export function expressionLabel(name: string): string {
+  let part = /^brow_(.+)$|^(.+)_(?:eye|mouth)$/.exec(name);
+  return LABELS[name] || (part && FEELINGS[part[1] || part[2]]) || name;
+}
+
 // 目を閉じる表情を選んでいる間は、自動のまばたきを止める
 export function closesEyes(selected: string[]): boolean {
   return selected.some(name => /^blink/i.test(name));

@@ -40,16 +40,11 @@ export function buildRig(vrm: VRM, height: number): Rig {
   return { height: height, head: at('head'), arms: { left: arm('left'), right: arm('right') } };
 }
 
-// 腕・指・首を立ち姿に戻す。モデルは使い回すので、描くたびに当て直す
+// 全身を立ち姿に戻す。モデルは使い回すので、描くたびに当て直す
 export function resetPose(vrm: VRM) {
+  vrm.humanoid.resetNormalizedPose();
   let down = vrm.meta.metaVersion === '0' ? 1 : -1;
-  for (let side of SIDES) {
-    let names = ['UpperArm', 'LowerArm', 'Hand', ...THUMB.map(part => 'Thumb' + part)];
-    for (let finger of LONG_FINGERS) names.push(...SEGMENTS.map(segment => finger + segment));
-    for (let name of names) node(vrm, side + name)?.quaternion.identity();
-    node(vrm, `${side}UpperArm`)?.rotation.set(0, 0, (side === 'left' ? 1 : -1) * down * 1.25);
-  }
-  node(vrm, 'neck')?.quaternion.identity();
+  for (let side of SIDES) node(vrm, `${side}UpperArm`)?.rotation.set(0, 0, (side === 'left' ? 1 : -1) * down * 1.25);
 }
 
 // rest の2つの向きを target の2つの向きに合わせる回転

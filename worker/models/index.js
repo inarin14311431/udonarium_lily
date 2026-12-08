@@ -1,8 +1,9 @@
 // VRMモデルの配信用 Worker。
-// R2 は非公開のまま、合言葉が合う相手にだけ models.json と VRM を返す。
+// R2 は非公開のまま、合言葉が合う相手にだけ models.json と VRM、actions.json と VRMA を返す。
 // 合言葉は Worker の Secret(ACCESS_KEY)に置き、ここには書かない。
 
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrm$/;
+const ACTION_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrma$/;
 
 export default {
   async fetch(request, env) {
@@ -15,6 +16,12 @@ export default {
 
     const path = new URL(request.url).pathname;
     if (path === '/models.json') return serve(env, 'models.json', 'application/json', 'no-store', cors);
+
+    if (path === '/actions.json') return serve(env, 'actions.json', 'application/json', 'no-store', cors);
+    const action = path.match(/^\/actions\/([^/]+)$/);
+    if (action && ACTION_NAME.test(action[1])) {
+      return serve(env, `actions/${action[1]}`, 'model/gltf-binary', 'private, max-age=31536000, immutable', cors);
+    }
 
     const match = path.match(/^\/files\/([^/]+)$/);
     if (match && FILE_NAME.test(match[1])) {

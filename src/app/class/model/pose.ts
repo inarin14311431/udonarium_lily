@@ -144,15 +144,26 @@ const HOLD_MS = 400;     // 同じジェスチャーがこれだけ続いたら�
 const RELEASE_MS = 300;  // これだけ見えなければ、やめたとみなす
 const COOLDOWN_MS = 600; // やめた直後は出さない
 
-// 認識の結果(ジェスチャー名か空)から、ポーズを出す・やめるを決める
+// ジェスチャーに割り当てたもの。held なら、見せている間だけ出す
+export interface GestureTarget { id: string; held: boolean; }
+
+export function gesturePose(gesture: string): GestureTarget {
+  let pose = findPose(GESTURE_POSES[gesture]);
+  return pose ? { id: pose.id, held: !pose.seconds } : null;
+}
+
+// 認識の結果(ジェスチャー名か空)から、ポーズやアクションを出す・やめるを決める
 export class GestureTrigger {
   private candidate = '';
   private since = 0;
   private active = '';
   private lostAt = 0;
   private readyAt = 0;
+  private held = false;
 
-  // 戻り値: 出すポーズの id / '' ならやめる / null は何もしない
+  constructor(private resolve: (gesture: string) => GestureTarget = gesturePose) { }
+
+  // 戻り値: 出すものの id / '' ならやめる / null は何もしない
   update(gesture: string, now: number): string {
     if (gesture !== this.candidate) {
       this.candidate = gesture;
@@ -164,17 +175,18 @@ export class GestureTrigger {
       } else if (!this.lostAt) {
         this.lostAt = now;
       } else if (RELEASE_MS <= now - this.lostAt) {
-        let pose = findPose(GESTURE_POSES[this.active]);
         this.active = '';
         this.readyAt = now + COOLDOWN_MS;
-        return pose && !pose.seconds ? '' : null; // 時間で戻るポーズは最後まで出す
+        return this.held ? '' : null; // 時間で戻るポーズやアクションは最後まで出す
       }
       return null;
     }
-    if (!GESTURE_POSES[gesture] || now - this.since < HOLD_MS || now < this.readyAt) return null;
+    let target = gesture ? this.resolve(gesture) : null;
+    if (!target || now - this.since < HOLD_MS || now < this.readyAt) return null;
     this.active = gesture;
+    this.held = target.held;
     this.lostAt = 0;
-    return GESTURE_POSES[gesture];
+    return target.id;
   }
 
   reset() {

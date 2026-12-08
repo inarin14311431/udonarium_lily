@@ -2,18 +2,21 @@
 import { ObjectStore } from '../core/synchronize-object/object-store';
 import { EventSystem } from '../core/system';
 import type { GameCharacter } from '../game-character';
+import { ActionCatalog } from './action';
+import { ActionLink } from './action-link';
 import { FaceLink } from './face-link';
 import { FaceMotion } from './face-motion';
 import { isMyCharacter } from './face-owner';
 import type { FaceTracker } from './face-tracker';
 import { FaceReading, smoothMotion, toFaceMotion } from './face-tracking-map';
 import type { GestureTracker } from './gesture-tracker';
-import { GestureTrigger, PoseSource } from './pose';
+import { gesturePose, GestureTarget, GestureTrigger, PoseSource } from './pose';
 import { PoseLink } from './pose-link';
 
 const DEVICE_STORAGE = 'udonarium-face-camera';
 const GESTURE_STORAGE = 'udonarium-face-gesture';
 const GESTURE_MS = 1000 / 10; // 手の読み取りは1秒に10回
+const ACTION_PREFIX = 'action:';
 const BASELINE_STORAGE = 'udonarium-face-baseline';
 // 1秒に15回読み取って、そのつど送る。読み取りは重いので、これより増やさない
 const DETECT_MS = 1000 / 15;
@@ -40,7 +43,7 @@ export class FaceCamera {
   gesture = ''; // いま見えているジェスチャー
   gestureTracker: GestureTracker = null;
 
-  private trigger = new GestureTrigger();
+  private trigger = new GestureTrigger(gesture => this.gestureTarget(gesture));
   private gesturePose = ''; // ジェスチャーで出したポーズ
   private gestureAt = 0;
   private gestureLoading = false;
@@ -120,6 +123,13 @@ export class FaceCamera {
     this.characterIdentifier = characterIdentifier;
   }
 
+  // そのモデルで使えるアクションに割り当てがあれば、ポーズより優先する
+  gestureTarget(gesture: string): GestureTarget {
+    let modelId = ObjectStore.instance.get<GameCharacter>(this.characterIdentifier)?.modelIdentifier;
+    let action = ActionCatalog.instance.availableFor(modelId).find(entry => entry.gesture === gesture);
+    return action ? { id: ACTION_PREFIX + action.id, held: false } : gesturePose(gesture);
+  }
+
   private async loadGesture() {
     if (this.gestureTracker || this.gestureLoading) return;
     let generation = this.generation;
@@ -171,7 +181,10 @@ export class FaceCamera {
       EventSystem.trigger('FACE_CAMERA_CHANGED', null);
     }
     let pose = this.trigger.update(gesture, now);
-    if (pose) {
+    if (pose && pose.startsWith(ACTION_PREFIX)) {
+      this.gesturePose = '';
+      ActionLink.send(this.characterIdentifier, pose.slice(ACTION_PREFIX.length));
+    } else if (pose) {
       this.gesturePose = pose;
       PoseLink.send(this.characterIdentifier, pose);
     } else if (pose === '') {

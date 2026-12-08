@@ -26,6 +26,12 @@
     [title]="canControl ? pose.label : 'ポーズを出せるのは持ち主だけです'" (click)="togglePose(pose.id)">{{ pose.label }}</button>
 </div>
 
+<div class="controls poses" *ngIf="character && actions.length">
+  <span class="group-label">アクション</span>
+  <button type="button" *ngFor="let action of actions" [class.is-selected]="currentAction === action.id" [disabled]="!canControl"
+    [title]="canControl ? action.label : 'アクションを出せるのは持ち主だけです'" (click)="toggleAction(action.id)">{{ action.label }}</button>
+</div>
+
 <div class="controls" *ngIf="character">
   <span class="owner">持ち主: {{ ownerName || 'なし' }}{{ isMine ? '(自分)' : '' }}</span>
   <button type="button" (click)="toggleCamera()" [disabled]="!isMine" [title]="isMine ? '映像はこの画面の中だけで使い、顔の動きの数値だけを送ります' : 'コマの右クリックで「自分のコマにする」と使えます'">

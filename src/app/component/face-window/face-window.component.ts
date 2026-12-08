@@ -3,6 +3,8 @@ import { AfterViewInit, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewCh
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { EventSystem } from '@udonarium/core/system';
 import { GameCharacter } from '@udonarium/game-character';
+import { ActionCatalog, ActionEntry, ActionSource } from '@udonarium/model/action';
+import { ActionLink } from '@udonarium/model/action-link';
 import { FaceCamera } from '@udonarium/model/face-camera';
 import {
   closesEyes, ExpressionGroup, ExpressionInfo, expressionLabel, ExpressionPreset, isPresetSelected,
@@ -12,7 +14,7 @@ import { FaceMotionSource, IdleMotion } from '@udonarium/model/face-motion';
 import { canControlFace, isMyCharacter, ownerNameOf } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
-import { findPose, GESTURE_POSES, POSES, PoseSource } from '@udonarium/model/pose';
+import { findPose, POSES, PoseSource } from '@udonarium/model/pose';
 import { PoseLink } from '@udonarium/model/pose-link';
 import { PanelOption, PanelService } from 'service/panel.service';
 
@@ -45,6 +47,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly camera = FaceCamera.instance;
   readonly poses = POSES;
   currentPose = '';
+  currentAction = '';
 
   readonly groups: { group: ExpressionGroup, label: string }[] = [
     { group: 'face', label: '表情' }, { group: 'eye', label: '目' }, { group: 'brow', label: '眉' },
@@ -98,10 +101,22 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     else if (this.isMine) this.camera.start(this.characterIdentifier);
   }
 
-  // 認識しているジェスチャーを、対応するポーズ名で見せる
+  // 認識しているジェスチャーを、割り当て先の名前で見せる
   get gestureLabel(): string {
-    let id = GESTURE_POSES[this.camera.gesture];
-    return id ? `✋${findPose(id).label}` : '';
+    let target = this.camera.gesture ? this.camera.gestureTarget(this.camera.gesture) : null;
+    if (!target) return '';
+    let label = findPose(target.id)?.label || ActionCatalog.instance.find(target.id.replace(/^action:/, ''))?.label;
+    return label ? `✋${label}` : '';
+  }
+
+  get actions(): ActionEntry[] {
+    return ActionCatalog.instance.availableFor(this.character?.modelIdentifier);
+  }
+
+  // もう一度押すとやめる
+  toggleAction(id: string) {
+    if (!this.canControl) return;
+    ActionLink.send(this.characterIdentifier, ActionSource.current(this.characterIdentifier) === id ? '' : id);
   }
 
   // もう一度押すとやめる
@@ -215,6 +230,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     // 状態や同期された表情が変わったら画面を更新する
     EventSystem.register(this)
       .on('MODEL_CATALOG_UPDATED', () => this.ngZone.run(() => { }))
+      .on('ACTION_CATALOG_UPDATED', () => this.ngZone.run(() => { }))
       .on('FACE_CAMERA_CHANGED', () => this.ngZone.run(() => { }))
       .on('MODEL_STATE_CHANGED', () => this.ngZone.run(() => { }))
       .on('UPDATE_GAME_OBJECT', event => {
@@ -263,6 +279,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     // 時間で戻ったポーズのボタン表示を合わせる
     let currentPose = PoseSource.current(this.characterIdentifier);
     if (currentPose !== this.currentPose) this.ngZone.run(() => this.currentPose = currentPose);
+    let currentAction = ActionSource.current(this.characterIdentifier);
+    if (currentAction !== this.currentAction) this.ngZone.run(() => this.currentAction = currentAction);
 
     let canvas = this.canvasRef.nativeElement;
     let width = canvas.clientWidth;
@@ -297,6 +315,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     FaceWindowComponent.engine.renderFace(record.model, {
       time: time, delta: delta, expressions: expressions, motion: motion,
       zoom: this.zoom / 100, tracked: !!received, poses: PoseSource.layers(character.identifier),
+      actions: ActionSource.layers(character.identifier),
     }, canvas);
   }
 }

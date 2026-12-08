@@ -53,3 +53,38 @@ wrangler r2 object put udonarium-models/models.json --file models.json --local
 wrangler r2 object put udonarium-models/pluke-v1.vrm --file プルケ.vrm --local
 wrangler dev --port 8787
 ```
+
+## アクション(VRMAモーション)
+
+顔ウィンドウとコマで再生するモーションは、同じバケットに置きます。**1件足すだけで増え、コードの変更や公開し直しは不要です**。
+
+- `actions.json` … アクションの一覧
+- `actions/*.vrma` … モーション本体(ファイル名は半角英数字と `-` `_` `.`)
+
+```json
+[
+  { "id": "draw", "label": "抜刀", "file": "actions/draw-v1.vrma", "end": "hold", "figure": true, "models": ["*"], "gesture": null, "view": "full" }
+]
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `id` | 内部の名前。後から変えない |
+| `label` | ボタンに出る名前。チャットの末尾に `@抜刀` と書いても出る |
+| `file` | `actions/〜.vrma`。差し替えるときは名前を変える |
+| `end` | `hold`: 最後の姿勢で止まる(押し直し・別のアクションやポーズ・移動で戻る) / `return`(省略時): 立ち姿に戻る |
+| `figure` | 盤面のコマでも再生する(省略時 true) |
+| `models` | 使えるモデルの `id`(省略時は全部 `["*"]`) |
+| `gesture` | 手のジェスチャー(`Open_Palm` `Victory` `Thumb_Up` `Pointing_Up` `Closed_Fist` `Thumb_Down` `ILoveYou`)に割り当てる場合。割り当てると同じジェスチャーのポーズより優先 |
+| `view` | 顔ウィンドウの構図。`full`(省略時): 全身 / `upper`: 腰から上 |
+
+小物を出す表情(`saber` など)は、モデル側に同じ名前の表情が必要です。ないものは無視されます。
+
+`node tools/vrma-info.mjs モーション.vrma 表示名` で、長さ・使っている表情とボーンと、`actions.json` の1件分が表示されます。
+
+アップロード(このフォルダで。管理画面からでも同じ):
+
+```
+wrangler r2 object put udonarium-models/actions/draw-v1.vrma --file draw.vrma
+wrangler r2 object put udonarium-models/actions.json --file actions.json
+```

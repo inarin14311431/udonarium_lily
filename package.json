@@ -26,6 +26,7 @@
     "@mediapipe/tasks-vision": "0.10.35",
     "@ng-select/ng-select": "^8.1.1",
     "@pixiv/three-vrm": "3.6.1",
+    "@pixiv/three-vrm-animation": "3.6.1",
     "@skyway-sdk/core": "1.9.2",
     "@skyway-sdk/model": "1.0.1",
     "autolinker": "^3.15.0",

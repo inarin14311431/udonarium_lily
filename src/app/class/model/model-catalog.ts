@@ -63,6 +63,11 @@ export class ModelCatalog {
     return `${this.baseUrl}/files/${encodeURIComponent(file)}`;
   }
 
+  // モデル以外の配信物(actions.json など)
+  assetUrl(path: string): string {
+    return `${this.baseUrl}/${path}`;
+  }
+
   get requestHeaders(): { [name: string]: string } {
     return { 'X-Model-Key': encodeURIComponent(this.accessKey) };
   }

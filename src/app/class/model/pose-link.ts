@@ -4,6 +4,7 @@ import { ObjectStore } from '../core/synchronize-object/object-store';
 import { EventSystem } from '../core/system';
 import { GameCharacter } from '../game-character';
 import { PeerCursor } from '../peer-cursor';
+import { ActionSource } from './action';
 import { myPlayerId } from './face-owner';
 import { PoseSource } from './pose';
 
@@ -24,8 +25,12 @@ export class PoseLink {
         let sender = event.isSendFromSelf ? myPlayerId() : PeerCursor.findByPeerId(event.sendFrom)?.playerId;
         if (sender !== character.ownerId) return;
       }
-      if (event.data.pose) PoseSource.start(character.identifier, event.data.pose);
-      else PoseSource.stop(character.identifier);
+      if (event.data.pose) {
+        ActionSource.stop(character.identifier);
+        PoseSource.start(character.identifier, event.data.pose);
+      } else {
+        PoseSource.stop(character.identifier);
+      }
       EventSystem.trigger('FIGURE_LIVE', { id: character.identifier });
     });
   }

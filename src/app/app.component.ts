@@ -45,6 +45,8 @@ import { FaceWindowComponent } from 'component/face-window/face-window.component
 import { PieceMotion } from '@udonarium/model/piece-motion';
 import { FaceLink } from '@udonarium/model/face-link';
 import { PoseLink } from '@udonarium/model/pose-link';
+import { ActionCatalog } from '@udonarium/model/action';
+import { ActionLink } from '@udonarium/model/action-link';
 import { myPlayerId } from '@udonarium/model/face-owner';
 import { TextViewComponent } from 'component/text-view/text-view.component';
 import { UIPanelComponent } from 'component/ui-panel/ui-panel.component';
@@ -190,6 +192,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     PeerCursor.myCursor.playerId = myPlayerId();
     FaceLink.listen();
     PoseLink.listen();
+    ActionLink.listen();
+    ActionCatalog.instance.listen();
     PieceMotion.listen();
     PeerCursor.myCursor.imageIdentifier = noneIconImage.identifier;
 

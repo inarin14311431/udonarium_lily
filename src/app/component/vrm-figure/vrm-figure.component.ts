@@ -3,6 +3,7 @@ import {
 } from '@angular/core';
 
 import { EventSystem } from '@udonarium/core/system';
+import { ActionSource } from '@udonarium/model/action';
 import { FaceMotionSource } from '@udonarium/model/face-motion';
 import { computeFigureView, FRAME_SCALE } from '@udonarium/model/figure-view';
 import { ModelStore } from '@udonarium/model/model-store';
@@ -59,7 +60,8 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
   // 描き続ける必要があるか
   private get isLive(): boolean {
     return !!this.motion?.active || this.isTurned
-      || !!FaceMotionSource.get(this.characterId) || 0 < PoseSource.layers(this.characterId).length;
+      || !!FaceMotionSource.get(this.characterId) || 0 < PoseSource.layers(this.characterId).length
+      || ActionSource.isMoving(this.characterId);
   }
 
   constructor(private ngZone: NgZone) { }
@@ -96,7 +98,7 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
       VrmFigureComponent.animatedAt = now;
       for (let figure of Array.from(VrmFigureComponent.animating)) {
         // 首振り・ポーズだけのコマは間引く
-        if (!figure.motion?.active && now - figure.headAt < GESTURE_MS - 4) continue;
+        if (!figure.motion?.active && !ActionSource.isMoving(figure.characterId) && now - figure.headAt < GESTURE_MS - 4) continue;
         figure.advance(elapsed);
         if (!figure.isLive) VrmFigureComponent.animating.delete(figure);
       }
@@ -120,9 +122,12 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
       }
       this.onStep?.();
     }
-    // 歩き始めたら、出しているポーズはやめる
+    // 歩き始めたら、出しているポーズとアクションはやめる
     let walking = !!this.motion?.active && 0 < this.motion.gait.move;
-    if (walking && !this.walking) PoseSource.stop(this.characterId);
+    if (walking && !this.walking) {
+      PoseSource.stop(this.characterId);
+      ActionSource.stop(this.characterId);
+    }
     this.walking = walking;
 
     this.followHead();
@@ -171,18 +176,27 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
     let rotate = this.motion?.active ? this.motion.heading : this.rotate;
     let gait = this.motion?.active ? this.motion.gait : STILL;
     let view = computeFigureView({ x: this.viewX, y: this.viewY, z: this.viewZ }, rotate, this.roll);
-    let size = Math.round(this.heightPx * FRAME_SCALE * window.devicePixelRatio * 2 / 64) * 64;
+    let actions = 0 < gait.move ? [] : ActionSource.layers(this.characterId).filter(layer => layer.entry.figure);
+    // 跳ぶ・剣を振る動きが切れないように、アクションの間は描く範囲を広げる
+    let scale = 1;
+    for (let layer of actions) scale += (1.4 + layer.data.rise * 1.3 - scale) * layer.weight;
+    let canvas = this.canvasRef.nativeElement;
+    canvas.style.transform = scale === 1 ? '' : `scale(${scale})`;
+
+    let size = Math.round(this.heightPx * FRAME_SCALE * scale * window.devicePixelRatio * 2 / 64) * 64;
     size = Math.min(1024, Math.max(256, size));
 
     // 歩いている間はポーズを出さない
     let poses = 0 < gait.move ? [] : PoseSource.layers(this.characterId);
     let poseKey = poses.map(layer => [layer.pose.id, layer.weight, layer.pose.arms.some(arm => arm.swing) ? layer.time : 0]);
 
-    let key = JSON.stringify([this.modelId, view, size, gait, poseKey, this.head],
+    let actionKey = actions.map(layer => [layer.entry.file, layer.weight, layer.time]);
+
+    let key = JSON.stringify([this.modelId, view, size, gait, poseKey, this.head, actionKey, scale],
       (name, value) => typeof value === 'number' ? Math.round(value * 1000) : value);
     if (key === this.drawn) return false;
     this.drawn = key;
-    engine.renderFigure(record.model, view, this.canvasRef.nativeElement, size, gait, poses, this.head);
+    engine.renderFigure(record.model, view, canvas, size, gait, poses, this.head, actions, scale);
     return true;
   }
 }

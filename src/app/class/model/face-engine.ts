@@ -1,5 +1,7 @@
 // 顔ウィンドウの描画。WebGL の描画器はウィンドウを閉じると捨てる。
 import * as THREE from 'three';
+import type { ActionLayer } from './action';
+import { actionExpressions, applyActionBones } from './action-engine';
 import { Blocking, mixTracked } from './face-mix';
 import { FaceMotion } from './face-motion';
 import type { LoadedModel } from './model-engine';
@@ -14,6 +16,7 @@ export interface FaceFrame {
   zoom: number;     // 0: 顔だけ 〜 1: 胸まで
   tracked: boolean; // motion がカメラの値かどうか
   poses: PoseLayer[];
+  actions: ActionLayer[];
 }
 
 const FOV = 18;
@@ -69,7 +72,8 @@ function pose(model: LoadedModel, frame: FaceFrame) {
   let vrm = model.vrm;
   let motion = frame.motion;
   let manual = frame.expressions;
-  vrm.expressionManager?.expressions.forEach(expression => setOverrides(expression, frame.tracked));
+  // アクションは表情の値を直接指定しているので、その間もモデル側の打ち消し設定は使わない
+  vrm.expressionManager?.expressions.forEach(expression => setOverrides(expression, frame.tracked || 0 < frame.actions.length));
   if (frame.tracked && vrm.expressionManager) {
     let manager = vrm.expressionManager;
     let blocking = (name: string): Blocking => {
@@ -78,6 +82,8 @@ function pose(model: LoadedModel, frame: FaceFrame) {
     };
     ({ manual, motion } = mixTracked(manual, motion, name => !!manager.getExpression(name), blocking));
   }
+  let acting = actionExpressions(vrm, frame.actions);
+  if (frame.actions.length) ({ manual, motion } = yieldToAction(vrm, manual, motion, acting, strength(frame.actions)));
   let sign = vrm.meta.metaVersion === '0' ? -1 : 1; // VRM 0.x は骨の x・z の向きが逆
 
   resetPose(vrm);
@@ -89,6 +95,8 @@ function pose(model: LoadedModel, frame: FaceFrame) {
   if (chest) chest.rotation.x = sign * breath * 0.7 * RAD;
   let head = vrm.humanoid.getNormalizedBoneNode('head');
   if (head) head.rotation.set(sign * motion.headPitch * RAD, motion.headYaw * RAD, -sign * motion.headRoll * RAD, 'YXZ');
+
+  applyActionBones(vrm, frame.actions, false);
 
   let manager = vrm.expressionManager;
   if (manager) {
@@ -104,6 +112,7 @@ function pose(model: LoadedModel, frame: FaceFrame) {
       add('blinkLeft', motion.blinkLeft);
       add('blinkRight', motion.blinkRight);
     }
+    acting.forEach((item, name) => manager.setValue(name, (manager.getValue(name) || 0) * (1 - item.weight) + item.value * item.weight));
   }
   if (vrm.lookAt) {
     vrm.lookAt.yaw = motion.eyeYaw;
@@ -116,6 +125,33 @@ function pose(model: LoadedModel, frame: FaceFrame) {
   vrm.nodeConstraintManager?.update();
   vrm.springBoneManager?.update(Math.min(frame.delta, 1 / 20));
   vrm.materials?.forEach((material: any) => material.update?.(frame.delta));
+}
+
+const strength = (layers: { weight: number }[]) => Math.min(1, layers.reduce((sum, layer) => sum + layer.weight, 0));
+
+// アクションの間は、手動の表情(小物以外)をやめる。カメラは、アクションが動かしていない部分だけ使う
+function yieldToAction(
+  vrm: LoadedModel['vrm'], manual: { [name: string]: number }, motion: FaceMotion,
+  acting: Map<string, { weight: number }>, weight: number,
+) {
+  let names = Array.from(acting.keys());
+  let rest = (pattern: RegExp) => 1 - Math.max(0, ...names.filter(name => pattern.test(name)).map(name => acting.get(name).weight));
+  let blink = rest(/^blink/i);
+  let mouth = rest(/^(aa|ih|ou|ee|oh)$|_mouth$/);
+  let brow = rest(/^brow_/i);
+
+  let kept: { [name: string]: number } = {};
+  for (let name of Object.keys(manual)) {
+    kept[name] = vrm.expressionManager?.getExpression(name)?.isBinary ? manual[name] : manual[name] * (1 - weight);
+  }
+  let expressions: { [name: string]: number } = {};
+  for (let name of Object.keys(motion.expressions)) {
+    expressions[name] = motion.expressions[name] * (name.startsWith('brow_') ? brow : mouth);
+  }
+  return {
+    manual: kept,
+    motion: { ...motion, blinkLeft: motion.blinkLeft * blink, blinkRight: motion.blinkRight * blink, expressions: expressions },
+  };
 }
 
 export function renderFace(model: LoadedModel, frame: FaceFrame, target: HTMLCanvasElement) {
@@ -134,6 +170,20 @@ export function renderFace(model: LoadedModel, frame: FaceFrame, target: HTMLCan
   centerY = THREE.MathUtils.lerp(centerY, model.headY - size * 0.045, posing);
   let aspect = width / height;
   if (aspect < 0.8) viewHeight *= 0.8 / aspect; // 縦長の窓でも横が切れないようにする
+  // アクションの間は、動きが入るところまで引く
+  for (let layer of frame.actions) {
+    let hips = model.hipsY || size * 0.55;
+    let rise = layer.data.rise * hips;
+    let upper = layer.entry.view === 'upper';
+    let wide = layer.data.travel * hips * 2 + size * (upper ? 0.45 : 1.2); // 横に必要な幅
+    // 全身は、振り上げた手や剣が入るように上を空ける
+    let [high, center] = upper
+      ? [size * 0.62, model.headY - size * 0.13]
+      : [size * 1.4 + rise * 1.5, size * 0.1 + rise * 0.6];
+    high = Math.max(high, wide / aspect);
+    viewHeight = THREE.MathUtils.lerp(viewHeight, high, layer.weight);
+    centerY = THREE.MathUtils.lerp(centerY, center, layer.weight);
+  }
   camera.aspect = aspect;
   camera.updateProjectionMatrix();
   camera.position.set(0, centerY, viewHeight / 2 / Math.tan(FOV * RAD / 2));

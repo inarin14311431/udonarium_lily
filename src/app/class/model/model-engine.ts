@@ -2,6 +2,8 @@
 import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
+import type { ActionLayer } from './action';
+import { actionExpressions, applyActionBones } from './action-engine';
 import { FigureView, FRAME_SCALE } from './figure-view';
 import { Gait, MOTION_TUNE } from './piece-motion';
 import type { PoseLayer } from './pose';
@@ -206,16 +208,27 @@ function getRenderer(size: number): THREE.WebGLRenderer {
 }
 
 export function renderFigure(
-  model: LoadedModel, view: FigureView, target: HTMLCanvasElement, size: number, gait: Gait, poses: PoseLayer[], head: HeadTurn
+  model: LoadedModel, view: FigureView, target: HTMLCanvasElement, size: number, gait: Gait, poses: PoseLayer[], head: HeadTurn,
+  actions: ActionLayer[], scale: number // scale: 描く範囲を広げる倍率
 ) {
   let webgl = getRenderer(size);
-  // 立ち姿 → 歩き → ポーズ → 首 の順に重ねる
+  // 立ち姿 → 歩き → ポーズ → 首 → アクション の順に重ねる
   resetPose(model.vrm);
   applyGait(model, gait);
   applyPose(model.vrm, model.rig, poses);
   applyHead(model, head);
+  applyActionBones(model.vrm, actions, true);
   model.vrm.humanoid.update();
-  let half = model.height * FRAME_SCALE / 2;
+  // コマの表情はアクションのものだけ(小物の出し入れ)
+  let manager = model.vrm.expressionManager;
+  if (manager) {
+    manager.expressions.forEach((expression: any) => expression.overrideBlink = expression.overrideMouth = 'none');
+    manager.resetValues();
+    actionExpressions(model.vrm, actions).forEach((item, name) => manager.setValue(name, item.value * item.weight));
+    manager.update();
+  }
+  model.vrm.nodeConstraintManager?.update();
+  let half = model.height * FRAME_SCALE * scale / 2;
   camera.left = camera.bottom = -half;
   camera.right = camera.top = half;
   camera.updateProjectionMatrix();

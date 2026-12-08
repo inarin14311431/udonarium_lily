@@ -416,4 +416,4 @@
 .figure-hitbox { width: 100%; }
 .figure-status { font-size: 11px; width: max-content; margin-left: 50%; transform: translateX(-50%); padding: 0 4px; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, 0.6); pointer-events: none; }
 .figure-status.is-placeholder { height: 80px; display: flex; align-items: center; justify-content: center; }
-.figure-shadow { position: absolute; left: 15%; top: 25%; width: 70%; height: 50%; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,0.6), rgba(0,0,0,0)); transform: translateZ(1px); }
+.figure-shadow { position: absolute; left: 20%; top: 20%; width: 60%; height: 60%; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,0.65), rgba(0,0,0,0.4) 55%, rgba(0,0,0,0)); transform: translateZ(1px); }

@@ -19,7 +19,7 @@ import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { EventSystem, Network } from '@udonarium/core/system';
 import { GameCharacter } from '@udonarium/game-character';
 import { PresetSound, SoundEffect } from '@udonarium/sound-effect';
-import { FRAME_SCALE, tableView } from '@udonarium/model/figure-view';
+import { computeFigureView, computeFootAnchor, FRAME_SCALE, tableView } from '@udonarium/model/figure-view';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
 import { ChatPaletteComponent } from 'component/chat-palette/chat-palette.component';
@@ -93,29 +93,49 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
   }
   get isFigureReady(): boolean { return this.figure?.state === 'ready'; }
   get figureHeight(): number { return this.size * this.gridSize * 2 * this.gameCharacter.modelScale / 100; }
+  // 名前やバフを載せる高さ。絵は足元の奥行きで描くので、立てた面の上の札は遠近の分だけ
+  // 高く見える。画像のコマと同じく頭のすぐ上に来るように差し引く(1000 は perspective の距離)
+  get figureLabelHeight(): number {
+    let height = this.figureHeight;
+    return height * 1000 / (1000 + height * Math.max(0, Math.cos(this.viewRotateX * Math.PI / 180)));
+  }
   get figureStatus(): string {
     let figure = this.figure;
     if (!figure || figure.state === 'ready') return '';
     return figure.state === 'loading' ? `モデル読込中 ${figure.progress}%` : figure.message;
   }
-  // 絵を描いた板は常に画面と平行にする(中心は体の中心の少し手前)
+  // 絵を描いた板は画面と平行にして、絵の中の足元を台座の中心に合わせる。
+  // 足元の高さのままだと板の下側が床に埋まるので、視点に向かって少し引き寄せ、同じ割合で縮める。
+  // 視点を中心にした拡大縮小なので、画面上の位置と大きさは変わらない。
+  // 視点の位置(--table-eye-*)は GameTableComponent が盤面の座標で設定する。
   get figureStyle(): { [name: string]: string } {
     let height = this.figureHeight;
     let side = height * FRAME_SCALE;
-    let offset = (this.size * this.gridSize - side) / 2;
-    // 傾き(roll)は画像のコマと同じく半マス上の点を中心にする。絵は体の中心で回して描くので、その差だけ板を動かす
-    let lever = (height - this.size * this.gridSize) / 2;
+    let grid = this.size * this.gridSize;
+    let anchor = computeFootAnchor(computeFigureView(
+      { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ }, this.rotate, this.roll));
+    // 傾き(roll)は画像のコマと同じく、台座の半マス上の点を中心にする
     let roll = this.roll * Math.PI / 180;
     let rotate = this.rotate * Math.PI / 180;
-    let shift = lever * Math.sin(roll);
-    let z = this.altitude * this.gridSize + height / 2 - lever * (1 - Math.cos(roll));
+    let shift = -grid / 2 * Math.sin(roll);
+    let foot = {
+      x: shift * Math.cos(rotate),
+      y: shift * Math.sin(rotate),
+      z: this.altitude * this.gridSize + grid / 2 * (1 - Math.cos(roll)),
+    };
+    let pull = Math.min(0.2, Math.max(0.04, height / 1500));
+    // 足元の盤面上の座標
+    let location = this.gameCharacter.location;
+    let world = { x: location.x + grid / 2 + foot.x, y: location.y + grid / 2 + foot.y, z: this.gameCharacter.posZ + foot.z };
+    let move = (axis: 'x' | 'y' | 'z') => `calc(${foot[axis]}px + (var(--table-eye-${axis}, ${world[axis]}px) - ${world[axis]}px) * ${pull})`;
     return {
-      'left': offset + 'px',
-      'top': offset + 'px',
+      'left': (grid / 2 - anchor.x * side) + 'px',
+      'top': (grid / 2 - anchor.y * side) + 'px',
       'width': side + 'px',
       'height': side + 'px',
-      'transform': `translate3d(${shift * Math.cos(rotate)}px, ${shift * Math.sin(rotate)}px, ${z}px) rotateZ(${-this.viewRotateZ}deg) ` +
-        `rotateX(${-this.viewRotateX}deg) rotateY(${-this.viewRotateY}deg) translateZ(${height * 0.3}px)`
+      'transform-origin': `${anchor.x * side}px ${anchor.y * side}px`,
+      'transform': `translate3d(${move('x')}, ${move('y')}, ${move('z')}) rotateZ(${-this.viewRotateZ}deg) ` +
+        `rotateX(${-this.viewRotateX}deg) rotateY(${-this.viewRotateY}deg) scale(${1 - pull})`
     };
   }
   // フィギュアのコマは、横を向けても名前やバフが読めるように画面側へ向ける

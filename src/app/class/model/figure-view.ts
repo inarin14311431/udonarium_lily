@@ -33,3 +33,13 @@ export function computeFigureView(view: { x: number, y: number, z: number }, rot
   };
   return { direction: toPiece({ x: 0, y: 0, z: 1 }), up: toPiece({ x: 0, y: -1, z: 0 }), roll: roll };
 }
+
+// 描いた絵の中で足元がどこにあるか(絵の左上を 0,0、右下を 1,1 とする)
+export function computeFootAnchor(view: FigureView): { x: number, y: number } {
+  let { direction: d, up: u } = view;
+  let right = { x: u.y * d.z - u.z * d.y, y: u.z * d.x - u.x * d.z, z: u.x * d.y - u.y * d.x };
+  // 絵は体の中心を回して傾けるので、足元は中心から身長の半分だけ下を同じ角度回した所
+  let foot = { x: -0.5 * Math.sin(view.roll * RAD), y: -0.5 * Math.cos(view.roll * RAD), z: 0 };
+  let dot = (a: Vector, b: Vector) => a.x * b.x + a.y * b.y + a.z * b.z;
+  return { x: 0.5 + dot(foot, right) / FRAME_SCALE, y: 0.5 - dot(foot, u) / FRAME_SCALE };
+}

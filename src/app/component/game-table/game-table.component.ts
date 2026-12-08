@@ -136,6 +136,7 @@ export class GameTableComponent implements OnInit, OnDestroy, AfterViewInit {
           setTimeout(() => {
             this.gameTable.nativeElement.style.transition = null;
           }, 100);
+          setTimeout(this.updateEyePosition, 300); // 移動のアニメーションが終わってから合わせ直す
           // 座標変換
           let centerX = this.gridCanvas.nativeElement.clientWidth / 2;
           let centerY = this.gridCanvas.nativeElement.clientHeight / 2;
@@ -170,12 +171,14 @@ export class GameTableComponent implements OnInit, OnDestroy, AfterViewInit {
     this.setGameTableGrid(this.currentTable.width, this.currentTable.height, this.currentTable.gridSize, this.currentTable.gridType, this.currentTable.gridColor);
     this.setTransform(0, 0, 0, 0, 0, 0);
     this.coordinateService.tabletopOriginElement = this.gameObjects.nativeElement;
+    window.addEventListener('resize', this.updateEyePosition);
   }
 
   ngOnDestroy() {
     EventSystem.unregister(this);
     this.mouseGesture.destroy();
     this.touchGesture.destroy();
+    window.removeEventListener('resize', this.updateEyePosition);
   }
 
   initializeTableTouchGesture() {
@@ -310,6 +313,25 @@ export class GameTableComponent implements OnInit, OnDestroy, AfterViewInit {
     if (this.isTableTransformed && !this.pointerDeviceService.isAllowedToOpenContextMenu) e.preventDefault();
   }
 
+  // 視点(CSS の perspective の目の位置)を盤面の座標で公開する。VRMフィギュアの配置に使う
+  private updateEyePosition = () => {
+    let root = this.rootElementRef.nativeElement;
+    let matrix = new DOMMatrix();
+    for (let element: HTMLElement = this.gameObjects.nativeElement; element && element !== root; element = element.parentElement) {
+      let style = getComputedStyle(element);
+      let [x, y] = style.transformOrigin.split(' ').map(value => parseFloat(value));
+      let local = new DOMMatrix().translate(element.offsetLeft + x, element.offsetTop + y);
+      if (style.transform !== 'none') local = local.multiply(new DOMMatrix(style.transform));
+      matrix = local.translate(-x, -y).multiply(matrix);
+    }
+    let distance = parseFloat(getComputedStyle(root).perspective);
+    let eye = matrix.inverse().transformPoint(new DOMPoint(root.clientWidth / 2, root.clientHeight / 2, distance));
+    let target = this.gameObjects.nativeElement.style;
+    target.setProperty('--table-eye-x', eye.x.toFixed(1) + 'px');
+    target.setProperty('--table-eye-y', eye.y.toFixed(1) + 'px');
+    target.setProperty('--table-eye-z', eye.z.toFixed(1) + 'px');
+  }
+
   private setTransform(transformX: number, transformY: number, transformZ: number, rotateX: number, rotateY: number, rotateZ: number) {
     this.viewRotateX += rotateX;
     this.viewRotateY += rotateY;
@@ -334,12 +356,14 @@ export class GameTableComponent implements OnInit, OnDestroy, AfterViewInit {
     }
 
     this.gameTable.nativeElement.style.transform = `translateZ(${this.viewPotisonZ.toFixed(4)}px) translateY(${this.viewPotisonY.toFixed(4)}px) translateX(${this.viewPotisonX.toFixed(4)}px) rotateY(${this.viewRotateY.toFixed(4)}deg) rotateX(${this.viewRotateX.toFixed(4) + 'deg) rotateZ(' + this.viewRotateZ.toFixed(4)}deg)`;
+    this.updateEyePosition();
   }
 
   private setGameTableGrid(width: number, height: number, gridSize: number = 50, gridType: GridType = GridType.SQUARE, gridColor: string = '#000000e6') {
     
     this.gameTable.nativeElement.style.width = width * gridSize + 'px';
     this.gameTable.nativeElement.style.height = height * gridSize + 'px';
+    this.updateEyePosition();
 
     let render = new GridLineRender(this.gridCanvas.nativeElement);
     render.render(width, height, gridSize, gridType, gridColor);

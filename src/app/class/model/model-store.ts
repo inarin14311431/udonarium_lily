@@ -37,6 +37,41 @@ export class ModelStore {
     });
   }
 
+  // 元の解像度(full)はメモリを多く使うので、使う窓の数を数えて、なくなったら解放する
+  private users: Map<string, number> = new Map();
+
+  retain(id: string) {
+    this.users.set(id, this.userCount(id) + 1);
+  }
+
+  release(id: string) {
+    let count = this.userCount(id) - 1;
+    if (0 < count) {
+      this.users.set(id, count);
+      return;
+    }
+    this.users.delete(id);
+    let key = `full:${id}`;
+    let record = this.records.get(key);
+    if (!record) return;
+    this.records.delete(key);
+    if (record.model) {
+      let model = record.model;
+      record.model = null;
+      record.state = 'waiting';
+      import('./model-engine').then(engine => engine.disposeModel(model));
+    }
+  }
+
+  userCount(id: string): number {
+    return this.users.get(id) || 0;
+  }
+
+  // 読み込み済みのものがあれば返す(読み込みは始めない)
+  peek(id: string): ModelRecord {
+    return [this.records.get(`figure:${id}`), this.records.get(`full:${id}`)].find(record => record?.state === 'ready') || null;
+  }
+
   // 現在の状態を返し、まだなら読み込みを始める
   request(id: string, quality: ModelQuality = 'figure'): ModelRecord {
     let key = `${quality}:${id}`;
@@ -70,7 +105,10 @@ export class ModelStore {
       record.progress = 100;
       this.notify(id);
       let engine = await import('./model-engine');
-      record.model = await engine.parseModel(data, MAX_TEXTURE_SIZE[quality]);
+      let model = await engine.parseModel(data, MAX_TEXTURE_SIZE[quality]);
+      // 読み込み中に窓が閉じられた場合は、すぐ捨てる
+      if (this.records.get(`${quality}:${id}`) !== record) return engine.disposeModel(model);
+      record.model = model;
       record.state = 'ready';
     } catch (reason) {
       console.warn(reason);

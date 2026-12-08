@@ -7,6 +7,7 @@ import { ChatTabList } from '@udonarium/chat-tab-list';
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { Network } from '@udonarium/core/system';
 import { GameCharacter } from '@udonarium/game-character';
+import { applyFaceCommand } from '@udonarium/model/face-chat';
 import { PeerCursor } from '@udonarium/peer-cursor';
 import { ImageStorage } from '@udonarium/core/file-storage/image-storage';
 
@@ -197,6 +198,13 @@ export class ChatMessageService {
             obj.selectedTachieNum = this._ImageIndex;
           }
         }
+      }
+    }
+    // VRMの顔ウィンドウの表情も、同じ「@名前」で切り替える(秘話では変えない)
+    if (matchesArray && !chatMessage.to) {
+      let speaker = ObjectStore.instance.get(sendFrom);
+      if (speaker instanceof GameCharacter && applyFaceCommand(speaker, matchesArray[1])) {
+        chatMessage.text = text.replace(/([@＠]\S+\s*)$/i, '');
       }
     }
     return chatTab.addMessage(chatMessage, messageTargetContext ? messageTargetContext : null);

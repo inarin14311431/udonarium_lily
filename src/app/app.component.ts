@@ -41,6 +41,7 @@ import { GameTableSettingComponent } from 'component/game-table-setting/game-tab
 import { JukeboxComponent } from 'component/jukebox/jukebox.component';
 import { ModalComponent } from 'component/modal/modal.component';
 import { PeerMenuComponent } from 'component/peer-menu/peer-menu.component';
+import { FaceListComponent } from 'component/face-list/face-list.component';
 import { TextViewComponent } from 'component/text-view/text-view.component';
 import { UIPanelComponent } from 'component/ui-panel/ui-panel.component';
 import { AppConfig, AppConfigService } from 'service/app-config.service';
@@ -364,6 +365,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     let component: { new(...args: any[]): any } = null;
     let option: PanelOption = { width: 450, height: 600, left: 100 }
     switch (componentName) {
+      case 'FaceListComponent':
+        component = FaceListComponent;
+        option = { width: 360, height: 300, left: 120, top: 120 };
+        break;
       case 'PeerMenuComponent':
         component = PeerMenuComponent;
         break;

@@ -10,6 +10,7 @@ export interface LoadedModel {
   pivot: THREE.Group;      // 体の中心。傾き(roll)はここを回す
   light: THREE.DirectionalLight;
   height: number;          // 立ち姿の身長(m)
+  headY: number;           // 頭の骨の高さ(体の中心が 0)。顔の構図に使う
 }
 
 export async function parseModel(data: ArrayBuffer, maxTextureSize: number): Promise<LoadedModel> {
@@ -36,7 +37,22 @@ export async function parseModel(data: ArrayBuffer, maxTextureSize: number): Pro
   let light = new THREE.DirectionalLight(0xffffff, Math.PI * 0.85);
   scene.add(light);
 
-  return { vrm: vrm, scene: scene, pivot: pivot, light: light, height: height };
+  scene.updateMatrixWorld(true);
+  let head = vrm.humanoid.getRawBoneNode('head');
+  let headY = head ? head.getWorldPosition(new THREE.Vector3()).y : height * 0.35;
+
+  return { vrm: vrm, scene: scene, pivot: pivot, light: light, height: height, headY: headY };
+}
+
+// GPU と画像のメモリを解放する(MToon の画像は uniforms にあるので自分で集めて捨てる)
+export function disposeModel(model: LoadedModel) {
+  let textures = collectTextures(model.scene);
+  VRMUtils.deepDispose(model.scene);
+  textures.forEach(texture => {
+    texture.dispose();
+    let image = texture.image as any;
+    if (image && image.close) image.close();
+  });
 }
 
 // T ポーズのままだと横に広いので、腕を下ろす
@@ -67,8 +83,7 @@ function measure(root: THREE.Object3D): THREE.Box3 {
   return box;
 }
 
-// 大きいテクスチャは GPU に送る前に縮小する(コマは小さく表示するため)
-function shrinkTextures(root: THREE.Object3D, maxSize: number) {
+function collectTextures(root: THREE.Object3D): Set<THREE.Texture> {
   let textures = new Set<THREE.Texture>();
   root.traverse(object => {
     let mesh = object as THREE.Mesh;
@@ -84,7 +99,12 @@ function shrinkTextures(root: THREE.Object3D, maxSize: number) {
       }
     }
   });
+  return textures;
+}
 
+// 大きいテクスチャは GPU に送る前に縮小する(コマは小さく表示するため)
+function shrinkTextures(root: THREE.Object3D, maxSize: number) {
+  let textures = collectTextures(root);
   let shrunk = new Map<any, HTMLCanvasElement>();
   textures.forEach(texture => {
     let image = texture.image as any;

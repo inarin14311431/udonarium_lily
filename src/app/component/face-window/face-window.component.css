@@ -1,0 +1,11 @@
+:host { display: flex; flex-direction: column; height: 100%; gap: 4px; }
+.stage { position: relative; flex: 1 1 auto; min-height: 120px; }
+canvas { position: absolute; width: 100%; height: 100%; }
+.status { position: absolute; left: 0; right: 0; top: 40%; padding: 4px; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.6); font-size: 12px; }
+.controls, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
+.controls input[type=range] { width: 80px; vertical-align: middle; }
+.row input[type=range] { width: 120px; vertical-align: middle; }
+.expressions { flex: 0 1 auto; max-height: 36%; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.expressions button { font-size: 11px; padding: 1px 5px; }
+.expressions button.is-selected { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+.group { width: 2.5em; font-weight: bold; }

@@ -1,0 +1,30 @@
+<div class="stage" [style.background]="background || null">
+  <canvas #canvas></canvas>
+  <div class="status" *ngIf="status">{{ status }}</div>
+</div>
+
+<div class="controls">
+  <label>ズーム <input type="range" min="0" max="100" [(ngModel)]="zoom" (change)="saveSettings()"></label>
+  <select [(ngModel)]="background" (change)="saveSettings()" title="背景(自分の画面だけ)">
+    <option value="">背景なし</option>
+    <option value="#222222">黒</option>
+    <option value="#ffffff">白</option>
+    <option value="#8fa6c4">青灰</option>
+    <option value="#00b140">緑</option>
+  </select>
+  <button type="button" (click)="showExpressions = !showExpressions">表情 {{ showExpressions ? '▼' : '▲' }}</button>
+</div>
+
+<div class="expressions" *ngIf="showExpressions && character && expressions.length">
+  <div class="row">
+    <button type="button" (click)="clearExpression()">解除</button>
+    <label>強さ <input type="range" min="0" max="100" [value]="character.faceExpressionWeight" (change)="setWeight($any($event.target).value)"></label>
+  </div>
+  <ng-container *ngFor="let item of groups">
+    <div class="row" *ngIf="expressionsOf(item.group).length">
+      <span class="group">{{ item.label }}</span>
+      <button type="button" *ngFor="let info of expressionsOf(item.group)" [class.is-selected]="isSelected(info.name)"
+        (click)="select(info.name)">{{ info.name }}</button>
+    </div>
+  </ng-container>
+</div>

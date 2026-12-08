@@ -23,6 +23,7 @@ import { FRAME_SCALE, tableView } from '@udonarium/model/figure-view';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
 import { ChatPaletteComponent } from 'component/chat-palette/chat-palette.component';
+import { FaceWindowComponent } from 'component/face-window/face-window.component';
 import { GameCharacterSheetComponent } from 'component/game-character-sheet/game-character-sheet.component';
 import { InputHandler } from 'directive/input-handler';
 import { MovableOption } from 'directive/movable.directive';
@@ -313,6 +314,9 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
       },
       ContextMenuSeparator,
       { name: '詳細を表示', action: () => { this.showDetail(this.gameCharacter); } },
+      ...(this.gameCharacter.modelIdentifier && ModelCatalog.instance.isEnabled
+        ? [{ name: '顔ウィンドウを開く', action: () => { FaceWindowComponent.open(this.panelService, this.gameCharacter, position); } }]
+        : []),
       { name: 'チャットパレットを表示', action: () => { this.showChatPalette(this.gameCharacter) } },
       { name: 'リモコンを表示', action: () => { this.showRemoteController(this.gameCharacter) } },
       { name: 'バフ編集', action: () => { this.showBuffEdit(this.gameCharacter) } },

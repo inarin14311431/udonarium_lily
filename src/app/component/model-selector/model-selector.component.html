@@ -1,10 +1,10 @@
 <div class="model-selector" *ngIf="catalog.isEnabled">
   <div class="row">
-    <span>VRMフィギュア</span>
+    <span>{{ propsOnly ? '置物' : 'VRMフィギュア' }}</span>
     <ng-container *ngIf="catalog.state === 'ready'">
       <select name="modelIdentifier" [(ngModel)]="character.modelIdentifier">
-        <option value="">使わない(画像を表示)</option>
-        <option *ngFor="let entry of catalog.entries" [value]="entry.id">{{ entry.kind === 'prop' ? '［置物］' : '' }}{{ entry.name }}</option>
+        <option value="">{{ propsOnly ? '使わない' : '使わない(画像を表示)' }}</option>
+        <option *ngFor="let entry of entries" [value]="entry.id">{{ entry.kind === 'prop' ? '［置物］' : '' }}{{ entry.name }}</option>
         <option *ngIf="isUnknownModel" [value]="character.modelIdentifier">登録されていないモデル</option>
       </select>
       <button type="button" (click)="catalog.load()">一覧を更新</button>
@@ -16,7 +16,7 @@
     </ng-container>
     <span class="message">{{ catalog.message }}</span>
   </div>
-  <div class="row" *ngIf="character.modelIdentifier">
+  <div class="row" *ngIf="character.modelIdentifier && hasScale">
     <span>{{ isProp ? '大きさ' : '身長' }}</span>
     <input type="range" name="modelScale" min="50" max="200" step="5" [(ngModel)]="character.modelScale">
     <span>{{ character.modelScale }}%</span>

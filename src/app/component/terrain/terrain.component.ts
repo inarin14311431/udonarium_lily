@@ -35,6 +35,11 @@ import { TableSelecter } from '@udonarium/table-selecter';
 import { FilterType, GameTable, GridType } from '@udonarium/game-table';
 
 import { Config } from '@udonarium/config';
+import { billboardStyle, computeFigureView, computeFootAnchor, footprint, propPull, tableView } from '@udonarium/model/figure-view';
+import { ModelCatalog } from '@udonarium/model/model-catalog';
+import type { LoadedModel } from '@udonarium/model/model-engine';
+import { ModelStore } from '@udonarium/model/model-store';
+import { PropPickerComponent } from 'component/prop-picker/prop-picker.component';
 
 @Component({
   selector: 'terrain',
@@ -121,6 +126,65 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
     return ret;
   }
 
+  // 地形に載せた置物。読み込めていないあいだは null(普通の地形を表示する)
+  get prop(): LoadedModel {
+    let id = this.terrain.modelIdentifier;
+    if (!id || !ModelCatalog.instance.isEnabled) return null;
+    let record = ModelStore.instance.request(id);
+    return record.state === 'ready' && record.model.prop ? record.model : null;
+  }
+
+  // 底面が地形の幅×奥行きに収まる高さ(px)。地形の「高さ」には合わせない
+  get propHeight(): number {
+    let [width, depth] = this.propFootprint;
+    return this.gridSize * Math.min(this.width / width, this.depth / depth);
+  }
+
+  private get propFootprint(): [number, number] {
+    let shape = this.prop.prop;
+    return footprint(shape.width, shape.depth, ModelCatalog.instance.find(this.terrain.modelIdentifier)?.turn || 0);
+  }
+
+  get propStyle(): { [name: string]: string } {
+    let model = this.prop;
+    let height = this.propHeight;
+    let side = height * model.frame;
+    let center = { x: this.width * this.gridSize / 2, y: this.depth * this.gridSize / 2 };
+    let foot = { x: 0, y: 0, z: this.altitude * this.gridSize };
+    let view = { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ };
+    return billboardStyle({
+      center: center, foot: foot, offset: { x: 0, y: 0, z: 0 },
+      world: { x: this.terrain.location.x + center.x, y: this.terrain.location.y + center.y, z: this.terrain.posZ + foot.z },
+      anchor: computeFootAnchor(computeFigureView(view, this.terrain.rotate, 0), model.frame),
+      side: side, pull: propPull(height, model.prop.width, model.prop.depth), view: view,
+    });
+  }
+
+  // 絵の上でも掴めるように、置物のあたりに当たり判定を置く
+  get propHitStyle(): { [name: string]: string } {
+    let height = this.propHeight;
+    let width = Math.min(...this.propFootprint) * height * 0.8;
+    let side = height * this.prop.frame;
+    return { 'left': (side - width) / 2 + 'px', 'top': (side - height) / 2 + 'px', 'width': width + 'px', 'height': height + 'px' };
+  }
+
+  get propShadowStyle(): { [name: string]: string } {
+    let shape = this.prop.prop;
+    let [width, depth] = [shape.width * this.propHeight * 1.15, shape.depth * this.propHeight * 1.15];
+    [width, depth] = footprint(width, depth, ModelCatalog.instance.find(this.terrain.modelIdentifier)?.turn || 0);
+    return {
+      'left': (this.width * this.gridSize - width) / 2 + 'px', 'top': (this.depth * this.gridSize - depth) / 2 + 'px',
+      'width': width + 'px', 'height': depth + 'px',
+      'transform': `translateZ(1px) rotateZ(${this.terrain.rotate}deg)`,
+    };
+  }
+
+  private openPropPicker() {
+    let position = this.pointerDeviceService.pointers[0];
+    let option: PanelOption = { title: '3Dモデル - ' + this.name, left: position.x - 200, top: position.y - 100, width: 420, height: 140 };
+    this.panelService.open<PropPickerComponent>(PropPickerComponent, option).terrain = this.terrain;
+  }
+
   movableOption: MovableOption = {};
   rotableOption: RotableOption = {};
 
@@ -143,7 +207,9 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
     private tabletopService: TabletopService,
   ) { }
 
-  viewRotateZ = 10;
+  viewRotateX = tableView.x;
+  viewRotateY = tableView.y;
+  viewRotateZ = tableView.z;
 
   ngOnInit() {
     EventSystem.register(this)
@@ -185,10 +251,14 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
       })
       .on<object>('TABLE_VIEW_ROTATE', -1000, event => {
         this.ngZone.run(() => {
+          this.viewRotateX = event.data['x'];
+          this.viewRotateY = event.data['y'];
           this.viewRotateZ = event.data['z'];
           this.changeDetector.markForCheck();
         });
-      });
+      })
+      .on('MODEL_STATE_CHANGED', () => { if (this.terrain?.modelIdentifier) this.changeDetector.markForCheck(); })
+      .on('MODEL_CATALOG_UPDATED', () => { if (this.terrain?.modelIdentifier) this.changeDetector.markForCheck(); });
     this.movableOption = {
       tabletopObject: this.terrain,
       colideLayers: ['terrain']
@@ -358,6 +428,8 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
             }
           }),
       ContextMenuSeparator,
+      ...(ModelCatalog.instance.isEnabled ? [{ name: '3Dモデルを設定', action: () => this.openPropPicker() }] : []),
+      ...(this.terrain.modelIdentifier ? [{ name: '3Dモデルを外す', action: () => { this.terrain.modelIdentifier = ''; } }] : []),
       { name: '地形設定を編集', action: () => { this.showDetail(this.terrain); } },
       {
         name: 'コピーを作る', action: () => {

@@ -1,7 +1,6 @@
 import { Component, Input, OnDestroy, OnInit } from '@angular/core';
 
 import { EventSystem } from '@udonarium/core/system';
-import { GameCharacter } from '@udonarium/game-character';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelStore } from '@udonarium/model/model-store';
 
@@ -12,7 +11,9 @@ import { ModelStore } from '@udonarium/model/model-store';
   styleUrls: ['./model-selector.component.css'],
 })
 export class ModelSelectorComponent implements OnInit, OnDestroy {
-  @Input() character: GameCharacter = null;
+  // キャラクターのほか、置物を載せる地形にも使う(modelScale のない対象は大きさの欄を出さない)
+  @Input() character: { modelIdentifier: string, modelScale?: number, modelFlip?: boolean } = null;
+  @Input() propsOnly = false;
 
   accessKey = '';
   catalog = ModelCatalog.instance;
@@ -27,6 +28,9 @@ export class ModelSelectorComponent implements OnInit, OnDestroy {
   ngOnDestroy() {
     EventSystem.unregister(this);
   }
+
+  get entries() { return this.propsOnly ? this.catalog.entries.filter(entry => entry.kind === 'prop') : this.catalog.entries; }
+  get hasScale(): boolean { return this.character.modelScale !== undefined; }
 
   get isUnknownModel(): boolean {
     return !!this.character.modelIdentifier && !this.catalog.find(this.character.modelIdentifier);

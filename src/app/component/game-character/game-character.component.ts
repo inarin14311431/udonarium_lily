@@ -19,7 +19,7 @@ import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { EventSystem, Network } from '@udonarium/core/system';
 import { GameCharacter } from '@udonarium/game-character';
 import { PresetSound, SoundEffect } from '@udonarium/sound-effect';
-import { computeFigureView, computeFootAnchor, FRAME_SCALE, tableView } from '@udonarium/model/figure-view';
+import { computeFigureView, computeFootAnchor, FRAME_SCALE, tableView, billboardStyle, footprint, propPull } from '@udonarium/model/figure-view';
 import { claimCharacter, isMyCharacter, ownerNameOf, releaseCharacter } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
@@ -97,8 +97,7 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
     let unit = this.figureHeight / (this.size * this.gridSize * 0.6);
     let entry = ModelCatalog.instance.find(this.gameCharacter.modelIdentifier);
     let turn = (entry?.turn || 0) + (this.gameCharacter.modelFlip ? 180 : 0);
-    let sideways = 45 < Math.abs(turn % 180) && Math.abs(turn % 180) < 135;
-    let [x, y] = sideways ? [prop.depth, prop.width] : [prop.width, prop.depth];
+    let [x, y] = footprint(prop.width, prop.depth, turn);
     return `${transform} rotateZ(${this.rotate}deg) scale(${x * unit * 1.15}, ${y * unit * 1.15})`;
   }
 
@@ -151,10 +150,6 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
     if (!figure || figure.state === 'ready') return '';
     return figure.state === 'loading' ? `モデル読込中 ${figure.progress}%` : figure.message;
   }
-  // 絵を描いた板は画面と平行にして、絵の中の足元を台座の中心に合わせる。
-  // 足元の高さのままだと板の下側が床に埋まるので、視点に向かって少し引き寄せ、同じ割合で縮める。
-  // 視点を中心にした拡大縮小なので、画面上の位置と大きさは変わらない。
-  // 視点の位置(--table-eye-*)は GameTableComponent が盤面の座標で設定する。
   get figureStyle(): { [name: string]: string } {
     let height = this.figureHeight;
     let model = this.isFigureReady ? this.figure.model : null;
@@ -175,21 +170,14 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
       z: this.altitude * this.gridSize + grid / 2 * (1 - Math.cos(roll)),
     };
     let pull = Math.min(0.2, Math.max(0.04, height / 1500));
-    // 置物は横に広いことがあるので、底面の手前側が床に埋まらない分だけ引き寄せる
-    if (model?.prop) pull = Math.min(0.45, Math.max(0.04, height * Math.hypot(model.prop.width, model.prop.depth) / 2 / 900));
+    if (model?.prop) pull = propPull(height, model.prop.width, model.prop.depth);
     // 足元の盤面上の座標
     let location = this.motion.position || { ...this.gameCharacter.location, z: this.gameCharacter.posZ };
     let world = { x: location.x + grid / 2 + foot.x, y: location.y + grid / 2 + foot.y, z: location.z + foot.z };
-    let move = (axis: 'x' | 'y' | 'z') => `calc(${foot[axis] + offset[axis]}px + (var(--table-eye-${axis}, ${world[axis]}px) - ${world[axis]}px) * ${pull})`;
-    return {
-      'left': (grid / 2 - anchor.x * side) + 'px',
-      'top': (grid / 2 - anchor.y * side) + 'px',
-      'width': side + 'px',
-      'height': side + 'px',
-      'transform-origin': `${anchor.x * side}px ${anchor.y * side}px`,
-      'transform': `translate3d(${move('x')}, ${move('y')}, ${move('z')}) rotateZ(${-this.viewRotateZ}deg) ` +
-        `rotateX(${-this.viewRotateX}deg) rotateY(${-this.viewRotateY}deg) scale(${1 - pull})`
-    };
+    return billboardStyle({
+      center: { x: grid / 2, y: grid / 2 }, foot: foot, offset: offset, world: world, anchor: anchor, side: side, pull: pull,
+      view: { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ },
+    });
   }
   // フィギュアのコマは、横を向けても名前やバフが読めるように画面側へ向ける
   // (立てた面の中の rotateY は盤面の鉛直軸まわりと逆向きなので、正の値で打ち消す)

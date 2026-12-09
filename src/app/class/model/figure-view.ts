@@ -34,6 +34,46 @@ export function computeFigureView(view: { x: number, y: number, z: number }, rot
   return { direction: toPiece({ x: 0, y: 0, z: 1 }), up: toPiece({ x: 0, y: -1, z: 0 }), roll: roll };
 }
 
+export interface Billboard {
+  center: { x: number, y: number };   // 要素の中での台座の中心
+  foot: Vector;                        // 台座の中心から足元まで
+  offset: Vector;                      // 移動中のずれ
+  world: Vector;                       // 足元の盤面上の座標
+  anchor: { x: number, y: number };    // 絵の中の足元の位置(0〜1)
+  side: number;                        // 絵の一辺(px)
+  pull: number;                        // 視点に引き寄せる割合
+  view: Vector;                        // 盤面の視点(度)
+}
+
+// 絵を描いた板は画面と平行にして、絵の中の足元を台座の中心に合わせる。
+// 足元の高さのままだと板の下側が床に埋まるので、視点に向かって少し引き寄せ、同じ割合で縮める。
+// 視点を中心にした拡大縮小なので、画面上の位置と大きさは変わらない。
+// 視点の位置(--table-eye-*)は GameTableComponent が盤面の座標で設定する。
+export function billboardStyle(board: Billboard): { [name: string]: string } {
+  let { center, foot, offset, world, anchor, side, pull, view } = board;
+  let move = (axis: 'x' | 'y' | 'z') => `calc(${foot[axis] + offset[axis]}px + (var(--table-eye-${axis}, ${world[axis]}px) - ${world[axis]}px) * ${pull})`;
+  return {
+    'left': (center.x - anchor.x * side) + 'px',
+    'top': (center.y - anchor.y * side) + 'px',
+    'width': side + 'px',
+    'height': side + 'px',
+    'transform-origin': `${anchor.x * side}px ${anchor.y * side}px`,
+    'transform': `translate3d(${move('x')}, ${move('y')}, ${move('z')}) rotateZ(${-view.z}deg) ` +
+      `rotateX(${-view.x}deg) rotateY(${-view.y}deg) scale(${1 - pull})`
+  };
+}
+
+// 置物は横に広いことがあるので、底面の手前側が床に埋まらない分だけ引き寄せる(width, depth は高さに対する比)
+export function propPull(heightPx: number, width: number, depth: number): number {
+  return Math.min(0.45, Math.max(0.04, heightPx * Math.hypot(width, depth) / 2 / 900));
+}
+
+// 向きの補正が直角に近いと、横幅と奥行きが入れ替わる
+export function footprint(width: number, depth: number, turn: number): [number, number] {
+  let half = Math.abs(turn % 180);
+  return 45 < half && half < 135 ? [depth, width] : [width, depth];
+}
+
 // 描いた絵の中で足元がどこにあるか(絵の左上を 0,0、右下を 1,1 とする)
 export function computeFootAnchor(view: FigureView, frame = FRAME_SCALE): { x: number, y: number } {
   let { direction: d, up: u } = view;

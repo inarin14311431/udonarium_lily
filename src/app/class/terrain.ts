@@ -30,6 +30,9 @@ export class Terrain extends TabletopObject {
 
   @SyncVar() isGrid: boolean = false;
 
+  // 置物(3Dモデル)。空なら普通の地形。値があれば壁と床の代わりに置物を出す
+  @SyncVar() modelIdentifier: string = '';
+
   get width(): number { return this.getCommonValue('width', 1); }
   set width(width: number) { this.setCommonValue('width', width); }
   get height(): number { return this.getCommonValue('height', 1); }

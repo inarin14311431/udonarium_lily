@@ -48,6 +48,7 @@ import { PasswordCheckComponent } from 'component/password-check/password-check.
 import { FaceWindowComponent } from 'component/face-window/face-window.component';
 import { ModelSelectorComponent } from 'component/model-selector/model-selector.component';
 import { VrmFigureComponent } from 'component/vrm-figure/vrm-figure.component';
+import { PropPickerComponent } from 'component/prop-picker/prop-picker.component';
 import { PeerCursorComponent } from 'component/peer-cursor/peer-cursor.component';
 import { PeerMenuComponent } from 'component/peer-menu/peer-menu.component';
 import { ReConnectComponent } from 'component/re-connect/re-connect.component';
@@ -167,6 +168,7 @@ import { AppComponent } from './app.component';
     FaceWindowComponent,
     ModelSelectorComponent,
     VrmFigureComponent,
+    PropPickerComponent,
     PeerMenuComponent,
     RoomSettingComponent,
     UIPanelComponent,

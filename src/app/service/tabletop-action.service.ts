@@ -13,6 +13,9 @@ import { PresetSound, SoundEffect } from '@udonarium/sound-effect';
 import { TableSelecter } from '@udonarium/table-selecter';
 import { RangeArea } from '@udonarium/range';
 import { Terrain } from '@udonarium/terrain';
+import { ModelCatalog } from '@udonarium/model/model-catalog';
+import { PropPickerComponent } from 'component/prop-picker/prop-picker.component';
+import { PanelService } from './panel.service';
 import { TextNote } from '@udonarium/text-note';
 
 import { ImageTag } from '@udonarium/image-tag'; 
@@ -27,7 +30,7 @@ import { PointerCoordinate } from './pointer-device.service';
 })
 export class TabletopActionService {
 
-  constructor() { }
+  constructor(private panelService: PanelService) { }
 
   createGameCharacter(position: PointerCoordinate): GameCharacter {
     let character = GameCharacter.create('新しいキャラクター', 1, '');
@@ -84,6 +87,27 @@ export class TabletopActionService {
 
     viewTable.appendChild(terrain);
     return terrain;
+  }
+
+  // 置物を載せた地形(1×1×1)
+  createPropTerrain(position: PointerCoordinate, modelIdentifier: string): Terrain {
+    let terrain = this.createTerrain(position);
+    if (!terrain) return;
+    terrain.name = ModelCatalog.instance.find(modelIdentifier)?.name || '置物';
+    terrain.width = terrain.height = terrain.depth = 1;
+    terrain.location.x = position.x - 25;
+    terrain.location.y = position.y - 25;
+    terrain.modelIdentifier = modelIdentifier;
+    terrain.update();
+    return terrain;
+  }
+
+  private openPropPicker(position: PointerCoordinate) {
+    let picker = this.panelService.open<PropPickerComponent>(PropPickerComponent, { title: '置物を置く', left: 130, top: 120, width: 420, height: 160 });
+    picker.onSelect = modelIdentifier => {
+      this.createPropTerrain(position, modelIdentifier);
+      SoundEffect.play(PresetSound.blockPut);
+    };
   }
 
   createTextNote(position: PointerCoordinate): TextNote {
@@ -498,6 +522,7 @@ export class TabletopActionService {
       this.getCreateCharacterMenu(position),
       this.getCreateTableMaskMenu(position),
       this.getCreateTerrainMenu(position),
+      ...(ModelCatalog.instance.isEnabled ? [{ name: '置物を置く', action: () => this.openPropPicker(position) }] : []),
       this.getCreateTextNoteMenu(position),
       this.getCreateTrumpMenu(position),
       this.getCreateDiceSymbolMenu(position),

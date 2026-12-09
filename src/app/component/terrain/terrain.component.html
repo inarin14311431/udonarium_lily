@@ -6,18 +6,20 @@
   appMovable [movable.option]="movableOption" [movable.disable]="isLocked" (movable.ondragstart)="onMove()" (movable.ondragend)="onMoved()">
   <div class="component-content is-3d is-pointer-events-auto" [ngClass]="{'is-grab': !isLocked}"
     appRotable [rotable.option]="rotableOption" (rotable.ondragstart)="onMove()" (rotable.ondragend)="onMoved()" [rotable.disable]="isLocked">
-    <ng-container *ngIf="hasFloor && isVisibleFloor && 0 < floorImage?.url.length">
+    <!--置物を載せた地形は、壁と床の代わりに底面の当たり判定だけを置く-->
+    <div class="is-3d texture" *ngIf="prop" [style.transform]="'translateZ(' + (altitude * gridSize + 0.5) + 'px)'"></div>
+    <ng-container *ngIf="!prop && hasFloor && isVisibleFloor && 0 < floorImage?.url.length">
       <div *ngIf="isDropShadow && (terreinAltitude != 0 || (isSlope && !hasWall))"
         style="opacity: 0.7; filter: brightness(0) blur(1px); transform: translateZ(0.3px) scale(0.98); backface-visibility: visible "
         class="is-3d texture chrome-smooth-image-trick" [ngClass]="{'blinking-animation': !isLocked}" [style.background-image]="'url(' + floorImage.url + ')' | safe: 'style'"></div>
     </ng-container>
     <div class="is-3d texture" style="z-index: 1" [ngClass]="{'upright-transform': (height < 0.5 && altitude == 0), 'fall': (height >= 0.5 && altitude == 0)}" [ngStyle]="{transform: 'translateZ(' + (altitude * gridSize) + 'px)'}">
-      <ng-container *ngIf="hasFloor && isVisibleFloor && 0 < floorImage?.url.length">
+      <ng-container *ngIf="!prop && hasFloor && isVisibleFloor && 0 < floorImage?.url.length">
         <div class="is-3d texture chrome-smooth-image-trick" [ngClass]="{'blinking-animation': !isLocked}" [ngStyle]="{'backface-visibility': isSlope ? 'visible' : 'hidden', 'transform': 'translateZ(' + ((height / (isSlope ? 2 : 1)) * gridSize) + 'px)' + floorModCss, filter: 'brightness(' + floorBrightness + ')'}"
           [style.background-image]="'url(' + floorImage.url + ')' | safe: 'style'"></div>
       </ng-container>
-      <canvas class="grid-canvas is-fill" [ngStyle]="{'backface-visibility': isSlope ? 'visible' : 'hidden', 'transform': 'translateZ(' + ((height / (isSlope ? 2 : 1)) * gridSize) + 'px)' + floorModCss, filter: 'brightness(' + floorBrightness + ')'}" #gridCanvas></canvas>
-      <ng-container *ngIf="hasWall && 0 < wallImage?.url.length">
+      <canvas class="grid-canvas is-fill" [hidden]="!!prop" [ngStyle]="{'backface-visibility': isSlope ? 'visible' : 'hidden', 'transform': 'translateZ(' + ((height / (isSlope ? 2 : 1)) * gridSize) + 'px)' + floorModCss, filter: 'brightness(' + floorBrightness + ')'}" #gridCanvas></canvas>
+      <ng-container *ngIf="!prop && hasWall && 0 < wallImage?.url.length">
         <ng-container *ngIf="slopeDirection != slopeDirectionState.TOP">
           <div *ngIf="isVisibleWallTopBottom" [ngClass]="{'blinking-animation': !isLocked, 'no-shadow': !isSurfaceShading, 'is-slope': slopeDirection == slopeDirectionState.LEFT, 'is-inverse-slope': slopeDirection == slopeDirectionState.RIGHT}" class="is-3d texture of-wall-top chrome-smooth-image-trick" [style.background-image]="'url(' + wallImage.url + ')' | safe: 'style'"
             [style.width.px]="width * gridSize" [style.height.px]="height * gridSize"
@@ -56,6 +58,14 @@
       </ng-container>
     </div>
   </div>
+  <ng-container *ngIf="prop">
+    <div class="prop-shadow is-pointer-events-none" *ngIf="isDropShadow" [ngStyle]="propShadowStyle"></div>
+    <div class="prop-billboard is-pointer-events-none" [ngStyle]="propStyle">
+      <vrm-figure [characterId]="terrain.identifier" [modelId]="terrain.modelIdentifier" [heightPx]="propHeight" [rotate]="terrain.rotate"
+        [viewX]="viewRotateX" [viewY]="viewRotateY" [viewZ]="viewRotateZ"></vrm-figure>
+      <div class="prop-hit is-pointer-events-auto" [ngClass]="{'is-grab': !isLocked}" [ngStyle]="propHitStyle"></div>
+    </div>
+  </ng-container>
   <div class="is-3d" *ngIf="isAltitudeIndicate && !((isSlope || isWallExist) && -height < altitude && altitude < 0) && (terreinAltitude <= -0.5 || 0.5 <= terreinAltitude)" style="display:flex; align-items: center; border-left: 2px dashed blanchedalmond; position: absolute; transform-origin: top left"
     [style.height.px]="math.abs(terreinAltitude * gridSize)"
     [ngStyle]="{transform: 'translateX(' + (width * gridSize / 2) + 'px) translateY(' + (-depth * gridSize / 2) + 'px) rotateX(-90deg) translateY(' + (terreinAltitude > 0 ? -(altitude + ((isSlope || isWallExist) ? 0 : height)) * gridSize : 0) + 'px) rotateY(' + (viewRotateZ) + 'deg)'}">

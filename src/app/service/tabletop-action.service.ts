@@ -16,6 +16,8 @@ import { Terrain } from '@udonarium/terrain';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { PropPickerComponent } from 'component/prop-picker/prop-picker.component';
 import { PanelService } from './panel.service';
+import { EffectCatalog } from '@udonarium/model/effect';
+import { cellOf, launchEffect } from '@udonarium/model/effect-launch';
 import { TextNote } from '@udonarium/text-note';
 
 import { ImageTag } from '@udonarium/image-tag'; 
@@ -522,12 +524,27 @@ export class TabletopActionService {
       this.getCreateCharacterMenu(position),
       this.getCreateTableMaskMenu(position),
       this.getCreateTerrainMenu(position),
+      ...this.getCreateEffectMenu(position),
       ...(ModelCatalog.instance.isEnabled ? [{ name: '置物を置く', action: () => this.openPropPicker(position) }] : []),
       this.getCreateTextNoteMenu(position),
       this.getCreateTrumpMenu(position),
       this.getCreateDiceSymbolMenu(position),
       this.getCreateRangeMenu(position),
     ];
+  }
+
+  // 床や立てるエフェクトを、その場所のマスに置く(コマに付けるものはコマの右クリックから)
+  private getCreateEffectMenu(position: PointerCoordinate): ContextMenuAction[] {
+    let entries = EffectCatalog.instance.entries.filter(entry => entry.mode !== 'attach');
+    if (!entries.length) return [];
+    return [{
+      name: 'エフェクトを置く', action: null, subActions: entries.map(entry => ({
+        name: entry.label, action: () => {
+          launchEffect(entry, cellOf(position.x, position.y, position.z));
+          SoundEffect.play(PresetSound.blockPut);
+        }
+      }))
+    }];
   }
 
   private getCreateCharacterMenu(position: PointerCoordinate): ContextMenuAction {

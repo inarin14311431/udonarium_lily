@@ -113,3 +113,47 @@ node shrink-glb.mjs rock01.glb rock01-small.glb 1024 --faces 30000 --name 岩 --
 ```
 
 テクスチャを縮め、`--faces` を付けたときだけポリゴンを減らします。表示される1件分を `models.json` に足し、`props/rock01-small.glb` としてアップロードします。Draco 圧縮の GLB には対応していません。
+
+## エフェクト(炎・爆発・魔法陣・火花)
+
+盤面に置く・発言で出すエフェクトも、同じバケットに置きます。**1件足すだけで増え、コードの変更や公開し直しは不要です**。
+
+- `effects.json` … エフェクトの一覧
+- `effects/*.webp` `*.png` `*.gif` … 素材(ファイル名は半角英数字と `-` `_` `.`)。透明な動く画像(動くWebP・APNG・GIF)か、横に並べたスプライトシート
+
+```json
+[
+  { "id": "spark", "label": "火花", "file": "effects/spark-v1.webp", "mode": "stand", "life": "once", "seconds": 0.8, "size": 1, "loop": false, "blend": "add" },
+  { "id": "flame", "label": "炎", "file": "effects/flame-v1.webp", "mode": "stand", "life": "stay", "seconds": 1.2, "size": 1, "loop": true, "blend": "add", "frames": 12, "columns": 4, "fps": 10 }
+]
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `id` | 内部の名前。後から変えない |
+| `label` | メニューに出る名前。チャットの `@火花` でも呼べる |
+| `file` | `effects/〜`。差し替えるときは名前を変える |
+| `mode` | `floor`: 床に貼る / `stand`: 立てて視点のほうを向ける(足元がマスの中央) / `attach`: コマに付いて動く |
+| `life` | `stay`: 置いたまま(ルームの保存に入る) / `once`: 1回再生して消える(保存されない) |
+| `seconds` | 1回の長さ(秒)。省略すると素材の長さ |
+| `size` | 置いたときの大きさ(マス)。置いたあとに右クリックで変えられる |
+| `loop` | くり返す(省略時 true。`once` は 1回だけ) |
+| `blend` | `add`: 背景に足して明るくする(**床に貼るエフェクトだけ**。立てるものは通常の重ね方なので、光は素材の側で作る) / `normal` |
+| `frames` `columns` `fps` | スプライトシートのとき、コマ数・列数・毎秒のコマ数。省略すると動く画像として読む |
+
+使い方:
+
+- 盤面の右クリック → 「エフェクトを置く」(床・立てるもの)。コマの右クリック → 「エフェクト」(そのコマのマスに出す。`attach` はコマに付く)
+- 発言: `@火花 ゴブリン`(そのコマのマスに)、`@火花`(発言したコマのマスに)。1つの発言に表情・アクション・エフェクト・カットインを続けて書ける: `いくよ！ @抜刀 @火花 ゴブリン 斬撃`
+- 呼び名が表情・アクションと同じなら、`@名前` のあとにコマの名前が続くときだけエフェクト、そうでなければ表情・アクションが先
+
+素材は小さく(数百KB以内)作ってください。表示は最大512pxに縮めて使い、ブラウザごとに1回だけ読み込んで保存します。
+
+`node tools/effect-info.mjs 素材.webp 表示名 [--mode floor] [--life once] [--size 1.5] [--blend add]` で、大きさ・コマ数・長さを確認して `effects.json` の1件分を出せます(スプライトシートは `--frames 12 --columns 4 --fps 10` を付ける)。動作確認用の素材は `node tools/make-test-effects.mjs 出力フォルダ` でコードから作れます(外部の素材は使いません)。素材は自作するか、利用条件を確認した配布素材を使ってください。
+
+アップロード(このフォルダで。管理画面からでも同じ):
+
+```
+wrangler r2 object put udonarium-models/effects/spark-v1.webp --file spark-v1.webp
+wrangler r2 object put udonarium-models/effects.json --file effects.json
+```

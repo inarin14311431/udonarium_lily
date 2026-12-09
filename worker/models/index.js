@@ -5,6 +5,8 @@
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrm$/;
 const PROP_NAME = /^props\/[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.glb$/;
 const ACTION_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrma$/;
+const EFFECT_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.(webp|png|gif|apng)$/i;
+const EFFECT_TYPES = { webp: 'image/webp', png: 'image/png', apng: 'image/png', gif: 'image/gif' };
 
 export default {
   async fetch(request, env) {
@@ -22,6 +24,13 @@ export default {
     const action = path.match(/^\/actions\/([^/]+)$/);
     if (action && ACTION_NAME.test(action[1])) {
       return serve(env, `actions/${action[1]}`, 'model/gltf-binary', 'private, max-age=31536000, immutable', cors);
+    }
+
+    if (path === '/effects.json') return serve(env, 'effects.json', 'application/json', 'no-store', cors);
+    const effect = path.match(/^\/effects\/([^/]+)$/);
+    if (effect && EFFECT_NAME.test(effect[1])) {
+      const type = EFFECT_TYPES[effect[1].slice(effect[1].lastIndexOf('.') + 1).toLowerCase()];
+      return serve(env, `effects/${effect[1]}`, type, 'private, max-age=31536000, immutable', cors);
     }
 
     const match = path.match(/^\/files\/(.+)$/);

@@ -1,0 +1,8 @@
+:host { display: block; }
+.is-3d { transform-style: preserve-3d; }
+.is-pointer-events-none { pointer-events: none; }
+.is-pointer-events-auto { pointer-events: auto; }
+.is-grab { cursor: grab; }
+.cell { position: absolute; left: 0; top: 0; width: 50px; height: 50px; transition: transform 132ms linear; }
+.handle { position: absolute; left: 6px; top: 6px; right: 6px; bottom: 6px; border-radius: 50%; border: 2px dashed rgba(255, 255, 255, 0.7); background: rgba(0, 0, 0, 0.12); }
+.handle.is-locked { border-color: transparent; background: transparent; }

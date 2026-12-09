@@ -1,6 +1,7 @@
 import { SyncObject, SyncVar } from './core/synchronize-object/decorator';
 import { ObjectNode } from './core/synchronize-object/object-node';
 import { EventSystem } from './core/system';
+import { EffectObject } from './effect-object';
 import { GameTableMask } from './game-table-mask';
 import { GameTableScratchMask } from './game-table-scratch-mask';
 import { Terrain } from './terrain';
@@ -39,6 +40,14 @@ export class GameTable extends ObjectNode {
       if (object instanceof Terrain) terrains.push(object);
     });
     return terrains;
+  }
+
+  get effects(): EffectObject[] {
+    let effects: EffectObject[] = [];
+    this.children.forEach(object => {
+      if (object instanceof EffectObject) effects.push(object);
+    });
+    return effects;
   }
 
   get masks(): GameTableMask[] {

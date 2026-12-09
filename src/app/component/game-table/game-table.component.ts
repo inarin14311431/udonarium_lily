@@ -14,6 +14,7 @@ import { PeerCursor } from '@udonarium/peer-cursor';
 import { TableSelecter } from '@udonarium/table-selecter';
 import { RangeArea } from '@udonarium/range';
 import { Terrain } from '@udonarium/terrain';
+import { EffectObject } from '@udonarium/effect-object';
 import { TextNote } from '@udonarium/text-note';
 
 import { GameTableSettingComponent } from 'component/game-table-setting/game-table-setting.component';
@@ -92,6 +93,7 @@ export class GameTableComponent implements OnInit, OnDestroy, AfterViewInit {
   get cardStacks(): CardStack[] { return this.tabletopService.cardStacks; }
   get ranges(): RangeArea[] { return this.tabletopService.ranges; }
   get terrains(): Terrain[] { return this.tabletopService.terrains; }
+  get effects(): EffectObject[] { return this.tabletopService.effects; }
   get textNotes(): TextNote[] { return this.tabletopService.textNotes; }
   get diceSymbols(): DiceSymbol[] { return this.tabletopService.diceSymbols; }
   get peerCursors(): PeerCursor[] { return this.tabletopService.peerCursors; }

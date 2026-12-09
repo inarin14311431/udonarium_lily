@@ -31,6 +31,11 @@
         <div class="dummy"></div>
         <game-character class="is-3d will-change-transform" *ngFor="let character of characters; trackBy: trackByGameObject" [gameCharacter]="character" [appTooltip]="character"></game-character>
       </div>
+      <div *ngIf="effects.length > 0" class="layer">
+        <div class="dummy"></div>
+        <effect-object class="is-3d will-change-transform" *ngFor="let effect of effects; trackBy: trackByGameObject" [effect]="effect"></effect-object>
+      </div>
+      <effect-shots class="layer"></effect-shots>
       <div class="layer cursor-layer">
         <div class="dummy"></div>
         <peer-cursor class="is-3d will-change-transform" *ngFor="let cursor of peerCursors; trackBy: trackByGameObject" [cursor]="cursor"></peer-cursor>

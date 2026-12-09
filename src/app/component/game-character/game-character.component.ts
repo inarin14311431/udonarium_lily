@@ -31,7 +31,9 @@ import { GameCharacterSheetComponent } from 'component/game-character-sheet/game
 import { InputHandler } from 'directive/input-handler';
 import { MovableOption } from 'directive/movable.directive';
 import { RotableOption } from 'directive/rotable.directive';
-import { ContextMenuSeparator, ContextMenuService } from 'service/context-menu.service';
+import { ContextMenuAction, ContextMenuSeparator, ContextMenuService } from 'service/context-menu.service';
+import { EffectCatalog } from '@udonarium/model/effect';
+import { attachedEffects, launchEffect, placeOf } from '@udonarium/model/effect-launch';
 import { PanelOption, PanelService } from 'service/panel.service';
 import { PointerDeviceService } from 'service/pointer-device.service';
 import { RemoteControllerComponent } from 'component/remote-controller/remote-controller.component';
@@ -450,6 +452,7 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
             SoundEffect.play(PresetSound.lock);
           }
         }),
+      ...this.effectMenu(),
       ContextMenuSeparator,
       {
         name: 'コピーを作る', action: () => {
@@ -461,6 +464,23 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
         }
       },
     ], this.name);
+  }
+
+  // このコマのマスに出すエフェクト(「コマに付く」ものは付ける)
+  private effectMenu(): ContextMenuAction[] {
+    let entries = EffectCatalog.instance.entries;
+    let attached = attachedEffects(this.gameCharacter);
+    if (!entries.length && !attached.length) return [];
+    return [ContextMenuSeparator, {
+      name: 'エフェクト', action: null, subActions: [
+        ...entries.map(entry => ({
+          name: entry.label, action: () => { launchEffect(entry, placeOf(this.gameCharacter), this.gameCharacter); }
+        })),
+        ...(attached.length ? [ContextMenuSeparator, {
+          name: 'コマに付けたエフェクトを外す', action: () => { attached.forEach(effect => effect.destroy()); }
+        }] : []),
+      ]
+    }];
   }
 
   private deleteGameObject(gameObject: GameObject) {

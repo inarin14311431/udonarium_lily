@@ -68,9 +68,12 @@ export function placeOf(character: GameCharacter): EffectPlace {
 }
 
 // エフェクトを出す。コマを渡すと、そのコマのマスに出す(「コマに付く」ものは付ける)
-export function launchEffect(entry: EffectEntry, place: EffectPlace, target: GameCharacter = null): EffectObject | null {
+export type EffectLife = 'once' | 'stay';
+
+// 出すとき、一瞬(once)かずっと(stay)かを選べる。選ばなければ effects.json の既定値
+export function launchEffect(entry: EffectEntry, place: EffectPlace, target: GameCharacter = null, life: EffectLife = null): EffectObject | null {
   let attach = entry.mode === 'attach' && target ? target : null;
-  if (entry.life === 'once') {
+  if ((life || entry.life) === 'once') {
     EventSystem.call('EFFECT_SHOT', {
       effectIdentifier: entry.id, x: place.x, y: place.y, z: place.z, size: entry.size, rotate: 0,
       targetIdentifier: attach ? attach.identifier : ''
@@ -91,6 +94,14 @@ export function launchEffect(entry: EffectEntry, place: EffectPlace, target: Gam
   return effect;
 }
 
+// 右クリックメニューの「一瞬」「ずっと」。既定値のほうに印を付ける
+export function lifeChoices(entry: EffectEntry, run: (life: EffectLife) => void): { name: string, action: () => void }[] {
+  return (['once', 'stay'] as EffectLife[]).map(life => ({
+    name: (entry.life === life ? '◉' : '○') + (life === 'once' ? '一瞬' : 'ずっと'),
+    action: () => run(life)
+  }));
+}
+
 export function attachedEffects(character: GameCharacter): EffectObject[] {
   return ObjectStore.instance.getObjects(EffectObject).filter(effect => effect.targetIdentifier === character.identifier);
 }
@@ -101,6 +112,7 @@ export function attachedEffects(character: GameCharacter): EffectObject[] {
 export interface EffectCall {
   entry: EffectEntry;
   target: GameCharacter | null;  // 名前で指したコマ
+  life: EffectLife | null;       // 「@名前!」はずっと、「@名前?」は一瞬。なければ既定値
   start: number;                 // 文中の範囲(「@名前 コマ名」の全体)
   end: number;
 }
@@ -122,7 +134,13 @@ export function findEffectCalls(text: string): EffectCall[] {
   CALL.lastIndex = 0;
   let match: RegExpExecArray;
   while ((match = CALL.exec(text))) {
+    // 呼び名がそのまま登録されていれば(「！」「？」など)、記号の付け外しとは読まない
     let entry = EffectCatalog.instance.findByName(match[2]);
+    let life: EffectLife = null;
+    if (!entry && /[!?！？]$/.test(match[2])) {
+      entry = EffectCatalog.instance.findByName(match[2].slice(0, -1));
+      life = /[!！]$/.test(match[2]) ? 'stay' : 'once';
+    }
     if (!entry) continue;
     let start = match.index + match[1].length;
     let end = match.index + match[0].length;
@@ -130,7 +148,7 @@ export function findEffectCalls(text: string): EffectCall[] {
     let target = next ? findCharacter(next[1]) : null;
     if (target) end += next[0].length;
     end += text.slice(end).match(/^\s*/)[0].length; // 取り除いたあとに空白が残らないよう、後ろの空白も含める
-    calls.push({ entry: entry, target: target, start: start, end: end });
+    calls.push({ entry: entry, target: target, life: life, start: start, end: end });
   }
   return calls;
 }
@@ -142,7 +160,7 @@ export function runEffectCalls(text: string, calls: EffectCall[], speaker: GameC
   for (let call of calls) {
     let target = call.target || (speaker instanceof GameCharacter && speaker.isVisibleOnTable ? speaker : null);
     if (!target) continue;
-    launchEffect(call.entry, placeOf(target), target);
+    launchEffect(call.entry, placeOf(target), target, call.life);
     result += text.slice(cursor, call.start);
     cursor = call.end;
   }

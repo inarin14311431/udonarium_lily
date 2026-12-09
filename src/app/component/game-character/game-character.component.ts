@@ -33,7 +33,7 @@ import { MovableOption } from 'directive/movable.directive';
 import { RotableOption } from 'directive/rotable.directive';
 import { ContextMenuAction, ContextMenuSeparator, ContextMenuService } from 'service/context-menu.service';
 import { EffectCatalog } from '@udonarium/model/effect';
-import { attachedEffects, launchEffect, placeOf } from '@udonarium/model/effect-launch';
+import { attachedEffects, launchEffect, lifeChoices, placeOf } from '@udonarium/model/effect-launch';
 import { PanelOption, PanelService } from 'service/panel.service';
 import { PointerDeviceService } from 'service/pointer-device.service';
 import { RemoteControllerComponent } from 'component/remote-controller/remote-controller.component';
@@ -474,7 +474,7 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
     return [ContextMenuSeparator, {
       name: 'エフェクト', action: null, subActions: [
         ...entries.map(entry => ({
-          name: entry.label, action: () => { launchEffect(entry, placeOf(this.gameCharacter), this.gameCharacter); }
+          name: entry.label, action: null, subActions: lifeChoices(entry, life => { launchEffect(entry, placeOf(this.gameCharacter), this.gameCharacter, life); })
         })),
         ...(attached.length ? [ContextMenuSeparator, {
           name: 'コマに付けたエフェクトを外す', action: () => { attached.forEach(effect => effect.destroy()); }

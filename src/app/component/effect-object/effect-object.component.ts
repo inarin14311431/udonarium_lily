@@ -107,7 +107,7 @@ export class EffectObjectComponent implements OnInit, OnDestroy {
     let position = this.pointerDeviceService.pointers[0];
     let entry = this.entry;
     this.contextMenuService.open(position, [
-      { name: '再生し直す', action: () => { this.effect.startedAt = Date.now(); } },
+      { name: 'もう一度再生', action: () => { this.effect.startedAt = Date.now(); } },
       {
         name: '大きさ', action: null, subActions: SIZES.map(size => ({
           name: `${this.effect.size === size ? '◉' : '○'} ${size}マス`, action: () => { this.effect.size = size; }
@@ -122,7 +122,7 @@ export class EffectObjectComponent implements OnInit, OnDestroy {
         ? { name: '固定解除', action: () => { this.effect.isLocked = false; SoundEffect.play(PresetSound.unlock); } }
         : { name: '固定する', action: () => { this.effect.isLocked = true; SoundEffect.play(PresetSound.lock); } }]),
       ContextMenuSeparator,
-      { name: '削除する', action: () => { this.effect.destroy(); SoundEffect.play(PresetSound.sweep); } },
+      { name: '消す', action: () => { this.effect.destroy(); SoundEffect.play(PresetSound.sweep); } },
     ], entry ? entry.label : 'エフェクト');
   }
 }

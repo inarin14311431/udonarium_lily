@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, Inpu
 
 import { EventSystem } from '@udonarium/core/system';
 import { EffectCatalog, EffectEntry, EffectFrames, EffectPlayer, EffectTicker, frameAt } from '@udonarium/model/effect';
-import { billboardStyle, tableView } from '@udonarium/model/figure-view';
+import { tableView } from '@udonarium/model/figure-view';
 import { CELL } from '@udonarium/model/effect-launch';
 
 // エフェクトの絵。置いたマス(50×50)の中央を基準に、床に貼るか、視点のほうを向けて立てる。
@@ -27,6 +27,7 @@ export class EffectViewComponent implements OnInit, OnChanges, OnDestroy, Effect
   @Input() effectIdentifier = '';
   @Input() size = 1;            // マス
   @Input() rotate = 0;          // 床に貼るときの向き
+  @Input() persistent = false;  // 置いたまま残るもの(1回で終わる絵も、くり返す)
   @Input() startedAt = 0;       // 再生を始めた時刻(ミリ秒)
   @Input() world = { x: 0, y: 0, z: 0 }; // 置いたマスの中央の盤面上の座標
 
@@ -66,10 +67,12 @@ export class EffectViewComponent implements OnInit, OnChanges, OnDestroy, Effect
         'left': (CELL - side) / 2 + 'px', 'top': (CELL - side) / 2 + 'px', 'width': side + 'px', 'height': side + 'px',
         'transform': `translateZ(1px) rotateZ(${this.rotate}deg)`
       }
-      : billboardStyle({
-        center: { x: CELL / 2, y: CELL / 2 }, foot: { x: 0, y: 0, z: 0 }, offset: { x: 0, y: 0, z: 0 }, world: this.world,
-        anchor: { x: 0.5, y: 1 }, side: side, pull: 0.12, view: { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ },
-      });
+      // 立てるものは、ユドナリウムの立ち絵と同じに、地面に垂直に立てて視点の向き(水平方向)にだけ正面を向ける
+      : {
+        'left': (CELL - side) / 2 + 'px', 'top': CELL / 2 - side + 'px', 'width': side + 'px', 'height': side + 'px',
+        'transform-origin': '50% 100%',
+        'transform': `rotateZ(${-this.viewRotateZ}deg) rotateX(-90deg)`
+      };
     // 光るものは、背景に足して明るくする。立てた絵に使うと平らに潰れるので、床に貼るものだけ
     if (this.isFloor && this.entry.blend === 'add') style['mix-blend-mode'] = 'plus-lighter';
     return style;
@@ -122,15 +125,29 @@ export class EffectViewComponent implements OnInit, OnChanges, OnDestroy, Effect
   draw() {
     if (!this.visible || !this.entry || !this.frames || !this.canvas || !this.context) return;
     let elapsed = Math.max(0, (Date.now() - this.startedAt) / 1000);
-    let index = frameAt(this.frames, this.entry, elapsed);
+    let index = frameAt(this.frames, this.entry, elapsed, this.persistent);
     if (index === this.lastFrame) return;
     this.lastFrame = index;
     let bitmap = this.frames.bitmaps[index];
     let size = this.frames.size;
-    let scale = size / Math.max(bitmap.width, bitmap.height);
-    let width = bitmap.width * scale;
-    let height = bitmap.height * scale;
+    let box = this.frames.box;
     this.context.clearRect(0, 0, size, size);
-    this.context.drawImage(bitmap, (size - width) / 2, this.isFloor ? (size - height) / 2 : size - height, width, height);
+    if (this.isFloor) {
+      // 絵のある範囲を中央に置く。斜めから描かれた輪は、縦を伸ばして円に戻す
+      let bw = (box.x1 - box.x0) * bitmap.width;
+      let bh = (box.y1 - box.y0) * bitmap.height;
+      let aspect = this.entry.floorAspect || Math.min(3, Math.max(1, bw / bh));
+      let scale = size / Math.max(bw, bh * aspect);
+      let cx = (box.x0 + box.x1) / 2 * bitmap.width;
+      let cy = (box.y0 + box.y1) / 2 * bitmap.height;
+      this.context.drawImage(bitmap, size / 2 - cx * scale, size / 2 - cy * scale * aspect, bitmap.width * scale, bitmap.height * scale * aspect);
+    } else {
+      // 立てるものは、絵の一番下(透明な余白を除く)を足元に合わせる
+      let scale = size / Math.max(bitmap.width, bitmap.height);
+      let width = bitmap.width * scale;
+      let height = bitmap.height * scale;
+      let foot = this.entry.footY || box.y1;
+      this.context.drawImage(bitmap, (size - width) / 2, size - foot * height, width, height);
+    }
   }
 }

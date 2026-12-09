@@ -17,7 +17,7 @@ import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { PropPickerComponent } from 'component/prop-picker/prop-picker.component';
 import { PanelService } from './panel.service';
 import { EffectCatalog } from '@udonarium/model/effect';
-import { cellOf, launchEffect } from '@udonarium/model/effect-launch';
+import { cellOf, launchEffect, lifeChoices } from '@udonarium/model/effect-launch';
 import { TextNote } from '@udonarium/text-note';
 
 import { ImageTag } from '@udonarium/image-tag'; 
@@ -539,10 +539,10 @@ export class TabletopActionService {
     if (!entries.length) return [];
     return [{
       name: 'エフェクトを置く', action: null, subActions: entries.map(entry => ({
-        name: entry.label, action: () => {
-          launchEffect(entry, cellOf(position.x, position.y, position.z));
+        name: entry.label, action: null, subActions: lifeChoices(entry, life => {
+          launchEffect(entry, cellOf(position.x, position.y, position.z), null, life);
           SoundEffect.play(PresetSound.blockPut);
-        }
+        })
       }))
     }];
   }

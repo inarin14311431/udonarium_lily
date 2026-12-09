@@ -17,6 +17,8 @@ export interface EffectEntry {
   columns: number;
   fps: number;
   pixel: boolean;             // ドット絵: 拡大してもぼかさない
+  footY: number;              // 足元の高さ(コマの上端0・下端1)。0 なら絵から自動で求める
+  floorAspect: number;        // 床に貼るとき縦をこの倍率で伸ばす(斜めから描かれた輪を円に戻す)。0 なら自動
 }
 
 // 読み込んで小さくした絵。動く画像は1コマずつ取り出してある
@@ -27,6 +29,7 @@ export interface EffectFrames {
   duration: number;           // 1回の長さ(秒)。entry.seconds があればそれ
   size: number;               // 描く正方形の一辺(px)
   url: string;                // コマに分けられないとき(ImageDecoder がない環境)の画像
+  box: { x0: number, y0: number, x1: number, y1: number }; // 全コマで絵がある範囲(コマの幅・高さを1とする)
 }
 
 const FILE = /^effects\/[A-Za-z0-9][A-Za-z0-9_.-]*\.(webp|png|gif|apng)$/i;
@@ -86,6 +89,8 @@ export class EffectCatalog {
           columns: Math.floor(positive(entry.columns, 0)),
           fps: positive(entry.fps, 12),
           pixel: entry.pixel === true,
+          footY: Math.min(1, positive(entry.footY, 0)),
+          floorAspect: Math.min(4, positive(entry.floorAspect, 0)),
         }));
       this.loading.clear();
     } catch (reason) {
@@ -147,7 +152,42 @@ function build(entry: EffectEntry, bitmaps: ImageBitmap[], delays: number[]): Ef
   let total = 0;
   for (let delay of delays) ends.push(total += delay);
   let size = bitmaps.reduce((max, bitmap) => Math.max(max, bitmap.width, bitmap.height), 1);
-  return { bitmaps: bitmaps, ends: ends, total: total, duration: entry.seconds > 0 ? entry.seconds : total, size: size, url: '' };
+  return { bitmaps: bitmaps, ends: ends, total: total, duration: entry.seconds > 0 ? entry.seconds : total, size: size, url: '', box: paintedBox(bitmaps) };
+}
+
+// 全コマを通して、絵が描かれている範囲を調べる(足元や輪の大きさを合わせるため。読み込みのとき1回だけ)
+function paintedBox(bitmaps: ImageBitmap[]): { x0: number, y0: number, x1: number, y1: number } {
+  let whole = { x0: 0, y0: 0, x1: 1, y1: 1 };
+  if (!bitmaps.length || typeof document === 'undefined') return whole;
+  try {
+    let width = bitmaps[0].width;
+    let height = bitmaps[0].height;
+    let k = Math.min(1, 128 / Math.max(width, height));
+    let w = Math.max(1, Math.round(width * k));
+    let h = Math.max(1, Math.round(height * k));
+    let canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    let context = canvas.getContext('2d', { willReadFrequently: true });
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let bitmap of bitmaps) {
+      context.clearRect(0, 0, w, h);
+      context.drawImage(bitmap, 0, 0, w, h);
+      let data = context.getImageData(0, 0, w, h).data;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (data[(y * w + x) * 4 + 3] < 24) continue;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+    }
+    return x1 < 0 ? whole : { x0: x0 / w, y0: y0 / h, x1: (x1 + 1) / w, y1: (y1 + 1) / h };
+  } catch (reason) {
+    return whole;
+  }
 }
 
 async function readSheet(entry: EffectEntry, blob: Blob): Promise<EffectFrames> {
@@ -170,7 +210,7 @@ async function readAnimation(entry: EffectEntry, blob: Blob, type: string): Prom
   let Decoder = (window as any).ImageDecoder;
   if (!Decoder) {
     // コマに分けられない環境では、ブラウザに動かしてもらう(再生の時刻は合わない)
-    return { bitmaps: [], ends: [], total: 0, duration: entry.seconds > 0 ? entry.seconds : 1, size: 0, url: URL.createObjectURL(blob) };
+    return { bitmaps: [], ends: [], total: 0, duration: entry.seconds > 0 ? entry.seconds : 1, size: 0, url: URL.createObjectURL(blob), box: { x0: 0, y0: 0, x1: 1, y1: 1 } };
   }
   let decoder = new Decoder({ data: await blob.arrayBuffer(), type: type });
   await decoder.tracks.ready;
@@ -192,10 +232,10 @@ async function readAnimation(entry: EffectEntry, blob: Blob, type: string): Prom
 }
 
 // 時刻(秒)から、描くコマの番号を求める
-export function frameAt(frames: EffectFrames, entry: EffectEntry, elapsed: number): number {
+export function frameAt(frames: EffectFrames, entry: EffectEntry, elapsed: number, persistent = false): number {
   if (!frames.bitmaps.length) return 0;
   let duration = Math.max(0.05, frames.duration);
-  let time = entry.loop ? elapsed % duration : Math.min(elapsed, duration - 0.001);
+  let time = entry.loop || persistent ? elapsed % duration : Math.min(elapsed, duration - 0.001);
   let target = time / duration * frames.total;
   let index = frames.ends.findIndex(end => target < end);
   return index < 0 ? frames.bitmaps.length - 1 : index;

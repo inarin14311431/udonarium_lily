@@ -1,6 +1,7 @@
 // three.js を使う部分。必要になったときだけ読み込む(import() で分割される)。
 import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
 import type { ActionLayer } from './action';
 import { actionExpressions, applyActionBones } from './action-engine';
@@ -8,6 +9,7 @@ import { FigureView, FRAME_SCALE } from './figure-view';
 import { Gait, MOTION_TUNE } from './piece-motion';
 import type { PoseLayer } from './pose';
 import { applyPose, buildRig, resetPose, Rig } from './pose-engine';
+import { parseProp, PropShape } from './prop-engine';
 
 export interface HeadTurn { yaw: number; pitch: number; roll: number; } // 度
 
@@ -21,9 +23,19 @@ export interface LoadedModel {
   legRatio: number;        // 脚の長さ / 身長。歩幅に使う
   hipsY: number;           // 立ち姿の腰の高さ(骨の座標)
   rig: Rig;                // ポーズの計算に使う寸法
+  frame: number;           // 描く正方形の一辺 / 身長
+  prop: PropShape;         // 置物のときだけ。vrm は null で、上の骨の寸法は使わない
 }
 
-export async function parseModel(data: ArrayBuffer, maxTextureSize: number): Promise<LoadedModel> {
+export async function parseModel(data: ArrayBuffer, maxTextureSize: number, isProp = false): Promise<LoadedModel> {
+  if (isProp) {
+    let prop = await parseProp(data);
+    if (0 < maxTextureSize) shrinkTextures(prop.scene, maxTextureSize);
+    return {
+      vrm: null, scene: prop.scene, pivot: prop.pivot, light: prop.light, height: 1,
+      headY: 0, legRatio: 0, hipsY: 0, rig: null, frame: prop.frame, prop: prop,
+    };
+  }
   let loader = new GLTFLoader();
   loader.register(parser => new VRMLoaderPlugin(parser));
   let gltf = await loader.parseAsync(data, '');
@@ -58,7 +70,10 @@ export async function parseModel(data: ArrayBuffer, maxTextureSize: number): Pro
 
   let rig = buildRig(vrm, height);
 
-  return { vrm: vrm, scene: scene, pivot: pivot, light: light, height: height, headY: headY, legRatio: legRatio, hipsY: hipsY, rig: rig };
+  return {
+    vrm: vrm, scene: scene, pivot: pivot, light: light, height: height, headY: headY, legRatio: legRatio, hipsY: hipsY, rig: rig,
+    frame: FRAME_SCALE, prop: null,
+  };
 }
 
 // GPU と画像のメモリを解放する(MToon の画像は uniforms にあるので自分で集めて捨てる)
@@ -199,6 +214,7 @@ function getRenderer(size: number): THREE.WebGLRenderer {
     renderer.setPixelRatio(1);
     renderer.domElement.addEventListener('webglcontextlost', event => event.preventDefault());
     camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 40);
+    renderer.domElement.addEventListener('webglcontextrestored', () => environment = null);
   }
   if (rendererSize !== size) {
     renderer.setSize(size, size, false);
@@ -228,13 +244,34 @@ export function renderFigure(
     manager.update();
   }
   model.vrm.nodeConstraintManager?.update();
-  let half = model.height * FRAME_SCALE * scale / 2;
+  capture(model, view, target, size, model.height * FRAME_SCALE * scale / 2);
+}
+
+// 金属などの質感(PBR)が暗くならないように、置物には周りの映り込みを付ける
+let environment: THREE.Texture = null;
+
+// turn: 向きの補正(度)
+export function renderProp(model: LoadedModel, view: FigureView, target: HTMLCanvasElement, size: number, turn: number) {
+  let webgl = getRenderer(size);
+  if (!environment) {
+    let generator = new THREE.PMREMGenerator(webgl);
+    environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
+    generator.dispose();
+  }
+  model.scene.environment = environment;
+  model.prop.content.rotation.y = turn * Math.PI / 180;
+  capture(model, view, target, size, model.frame / 2);
+}
+
+// 指定の角度から平行投影で描いて、コマの canvas に写す
+function capture(model: LoadedModel, view: FigureView, target: HTMLCanvasElement, size: number, half: number) {
+  let webgl = renderer;
   camera.left = camera.bottom = -half;
   camera.right = camera.top = half;
   camera.updateProjectionMatrix();
 
   let direction = new THREE.Vector3(view.direction.x, view.direction.y, view.direction.z).normalize();
-  camera.position.copy(direction).multiplyScalar(model.height * 4);
+  camera.position.copy(direction).multiplyScalar(model.height * Math.max(4, model.frame * 2));
   camera.up.set(view.up.x, view.up.y, view.up.z).normalize();
   camera.lookAt(0, 0, 0);
 

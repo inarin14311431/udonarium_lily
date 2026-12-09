@@ -86,7 +86,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   // 盤面にいるVRMのキャラクター
   get characters(): GameCharacter[] {
     return ObjectStore.instance.getObjects<GameCharacter>(GameCharacter)
-      .filter(character => character.modelIdentifier && character.location.name === 'table');
+      .filter(character => character.modelIdentifier && character.location.name === 'table'
+        && !ModelCatalog.instance.isProp(character.modelIdentifier));
   }
 
   get isMine(): boolean { return isMyCharacter(this.character); }
@@ -147,7 +148,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   ) { }
 
   get character(): GameCharacter {
-    return ObjectStore.instance.get<GameCharacter>(this.characterIdentifier);
+    let character = ObjectStore.instance.get<GameCharacter>(this.characterIdentifier);
+    return character && ModelCatalog.instance.isProp(character.modelIdentifier) ? null : character; // 置物は対象外
   }
 
   private get record(): ModelRecord {
@@ -157,6 +159,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   get status(): string {
     let character = this.character;
     if (!character) {
+      if (ObjectStore.instance.get(this.characterIdentifier)) return '置物は顔ウィンドウに表示できません';
       return this.characterIdentifier ? 'このキャラクターは削除されました'
         : '盤面にVRMのキャラクターがいません。キャラクターシートの「VRMフィギュア」欄で割り当ててください';
     }

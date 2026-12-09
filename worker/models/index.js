@@ -3,6 +3,7 @@
 // 合言葉は Worker の Secret(ACCESS_KEY)に置き、ここには書かない。
 
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrm$/;
+const PROP_NAME = /^props\/[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.glb$/;
 const ACTION_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrma$/;
 
 export default {
@@ -23,8 +24,8 @@ export default {
       return serve(env, `actions/${action[1]}`, 'model/gltf-binary', 'private, max-age=31536000, immutable', cors);
     }
 
-    const match = path.match(/^\/files\/([^/]+)$/);
-    if (match && FILE_NAME.test(match[1])) {
+    const match = path.match(/^\/files\/(.+)$/);
+    if (match && (FILE_NAME.test(match[1]) || PROP_NAME.test(match[1]))) {
       // 中身を差し替えるときはファイル名を変える運用なので、長くキャッシュしてよい
       return serve(env, match[1], 'model/gltf-binary', 'private, max-age=31536000, immutable', cors);
     }

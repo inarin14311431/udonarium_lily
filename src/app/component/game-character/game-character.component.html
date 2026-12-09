@@ -154,7 +154,7 @@
     <!--フィギュアの影と絵。移動中は台座を追いかける-->
     <div class="figure-shadow is-pointer-events-none" *ngIf="isFigureReady" [style.transform]="shadowTransform" #shadow></div>
     <div class="figure-billboard is-pointer-events-none" *ngIf="isFigureReady" [ngStyle]="figureStyle" #billboard>
-      <vrm-figure [characterId]="gameCharacter.identifier" [modelId]="gameCharacter.modelIdentifier" [heightPx]="figureHeight" [rotate]="rotate" [roll]="roll"
+      <vrm-figure [flip]="gameCharacter.modelFlip" [characterId]="gameCharacter.identifier" [modelId]="gameCharacter.modelIdentifier" [heightPx]="figureHeight" [rotate]="rotate" [roll]="roll"
         [viewX]="viewRotateX" [viewY]="viewRotateY" [viewZ]="viewRotateZ"
         [gridPx]="gridSize" [motion]="motion" [onStep]="applyMotion"></vrm-figure>
     </div>

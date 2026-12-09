@@ -54,6 +54,7 @@ export class ActionCatalog {
   }
 
   availableFor(modelId: string): ActionEntry[] {
+    if (ModelCatalog.instance.isProp(modelId)) return [];
     return this.entries.filter(entry => entry.models.includes('*') || entry.models.includes(modelId));
   }
 

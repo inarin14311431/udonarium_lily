@@ -15,7 +15,7 @@ export interface ModelRecord {
 const CACHE_NAME = 'udonarium-models';
 const MAX_TEXTURE_SIZE: { [quality in ModelQuality]: number } = { figure: 1024, full: 0 };
 
-// VRM の取得・保存・読み込み。描画は model-engine が行う。
+// VRM と置物(GLB)の取得・保存・読み込み。描画は model-engine が行う。
 // 同じモデルを何体置いても、取得と読み込みは1回にまとめる。
 export class ModelStore {
   private static _instance: ModelStore;
@@ -92,11 +92,11 @@ export class ModelStore {
     record.state = 'loading';
     record.message = '';
     let file = quality === 'full' && entry.hqFile ? entry.hqFile : entry.file;
-    this.load(id, record, catalog.fileUrl(file), file === entry.file ? entry.size : 0, quality);
+    this.load(id, record, catalog.fileUrl(file), file === entry.file ? entry.size : 0, quality, entry.kind === 'prop');
     return record;
   }
 
-  private async load(id: string, record: ModelRecord, url: string, expectedSize: number, quality: ModelQuality) {
+  private async load(id: string, record: ModelRecord, url: string, expectedSize: number, quality: ModelQuality, prop: boolean) {
     try {
       let data = await this.download(url, expectedSize, percent => {
         record.progress = percent;
@@ -105,7 +105,7 @@ export class ModelStore {
       record.progress = 100;
       this.notify(id);
       let engine = await import('./model-engine');
-      let model = await engine.parseModel(data, MAX_TEXTURE_SIZE[quality]);
+      let model = await engine.parseModel(data, MAX_TEXTURE_SIZE[quality], prop);
       // 読み込み中に窓が閉じられた場合は、すぐ捨てる
       if (this.records.get(`${quality}:${id}`) !== record) return engine.disposeModel(model);
       record.model = model;

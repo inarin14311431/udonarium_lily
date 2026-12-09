@@ -4,7 +4,7 @@
     <ng-container *ngIf="catalog.state === 'ready'">
       <select name="modelIdentifier" [(ngModel)]="character.modelIdentifier">
         <option value="">使わない(画像を表示)</option>
-        <option *ngFor="let entry of catalog.entries" [value]="entry.id">{{ entry.name }}</option>
+        <option *ngFor="let entry of catalog.entries" [value]="entry.id">{{ entry.kind === 'prop' ? '［置物］' : '' }}{{ entry.name }}</option>
         <option *ngIf="isUnknownModel" [value]="character.modelIdentifier">登録されていないモデル</option>
       </select>
       <button type="button" (click)="catalog.load()">一覧を更新</button>
@@ -17,9 +17,10 @@
     <span class="message">{{ catalog.message }}</span>
   </div>
   <div class="row" *ngIf="character.modelIdentifier">
-    <span>身長</span>
+    <span>{{ isProp ? '大きさ' : '身長' }}</span>
     <input type="range" name="modelScale" min="50" max="200" step="5" [(ngModel)]="character.modelScale">
     <span>{{ character.modelScale }}%</span>
+    <label *ngIf="isProp"><input type="checkbox" name="modelFlip" [(ngModel)]="character.modelFlip">正面を反転</label>
     <span class="message" *ngIf="authors">作者: {{ authors }}</span>
   </div>
 </div>

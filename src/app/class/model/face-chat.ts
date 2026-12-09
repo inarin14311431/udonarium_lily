@@ -1,6 +1,7 @@
 import { GameCharacter } from '../game-character';
 import { ActionCatalog } from './action';
 import { ActionLink } from './action-link';
+import { ModelCatalog } from './model-catalog';
 import { listExpressions, parseSelection, toggleExpression } from './face-expression';
 import { canControlFace } from './face-owner';
 import { ModelStore } from './model-store';
@@ -8,7 +9,7 @@ import { ModelStore } from './model-store';
 // 発言の末尾の「@表情名」で顔ウィンドウの表情を切り替え、「@アクション名」でアクションを出す(「@neutral」で解除)。
 // 表情は、送る人のブラウザでモデルが読み込まれていないと名前が分からないので、その場合は何もしない。
 export function applyFaceCommand(character: GameCharacter, command: string): boolean {
-  if (!character.modelIdentifier || !canControlFace(character)) return false;
+  if (!character.modelIdentifier || ModelCatalog.instance.isProp(character.modelIdentifier) || !canControlFace(character)) return false;
   let word = command.toLowerCase();
 
   let actions = ActionCatalog.instance.availableFor(character.modelIdentifier);

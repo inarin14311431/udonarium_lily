@@ -4,9 +4,11 @@ import {
 
 import { EventSystem } from '@udonarium/core/system';
 import { ActionSource } from '@udonarium/model/action';
+import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { FaceMotionSource } from '@udonarium/model/face-motion';
 import { computeFigureView, FRAME_SCALE } from '@udonarium/model/figure-view';
 import { ModelStore } from '@udonarium/model/model-store';
+import type { LoadedModel } from '@udonarium/model/model-engine';
 import { PieceMotion } from '@udonarium/model/piece-motion';
 import { PoseSource } from '@udonarium/model/pose';
 
@@ -23,6 +25,7 @@ const STILL = { phase: 0, move: 0, run: 0 };
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
+  @Input() flip = false;
   @Input() characterId = '';
   @Input() modelId = '';
   @Input() heightPx = 100;
@@ -41,6 +44,8 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
   private static pending: Set<VrmFigureComponent> = new Set();
   private static frame = 0;
   private static readonly drawsPerFrame = 3;
+  // 置物の絵。同じモデル・向き・大きさのコマは使い回す
+  private static pictures: Map<string, HTMLCanvasElement> = new Map();
 
   // 歩いている・走っているコマは約30fps、首振り・ポーズだけのコマは約15fpsで描き直す。ほかは描かない
   private static animating: Set<VrmFigureComponent> = new Set();
@@ -168,10 +173,42 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
       : 0;
   }
 
+  // 置物は動かないので、視点・向き・大きさが変わったときだけ描く。戻り値は実際に描いたか
+  private drawProp(engine: typeof import('@udonarium/model/model-engine'), model: LoadedModel): boolean {
+    let view = computeFigureView({ x: this.viewX, y: this.viewY, z: this.viewZ }, this.rotate, this.roll);
+    let size = Math.round(this.heightPx * model.frame * window.devicePixelRatio * 2 / 64) * 64;
+    size = Math.min(1024, Math.max(256, size));
+    let turn = ((ModelCatalog.instance.find(this.modelId)?.turn || 0) + (this.flip ? 180 : 0)) % 360;
+    let key = JSON.stringify([this.modelId, view, size, turn],
+      (_, value) => typeof value === 'number' ? Math.round(value * 1000) / 1000 : value);
+    if (key === this.drawn) return false;
+    this.drawn = key;
+
+    let canvas = this.canvasRef.nativeElement;
+    canvas.style.transform = '';
+    let pictures = VrmFigureComponent.pictures;
+    let picture = pictures.get(key);
+    let rendered = !picture;
+    if (rendered) {
+      picture = document.createElement('canvas');
+      engine.renderProp(model, view, picture, size, turn);
+    }
+    pictures.delete(key);
+    pictures.set(key, picture); // 使った順に並べ直す
+    if (24 < pictures.size) pictures.delete(pictures.keys().next().value);
+
+    if (canvas.width !== size || canvas.height !== size) canvas.width = canvas.height = size;
+    let context = canvas.getContext('2d');
+    context.clearRect(0, 0, size, size);
+    context.drawImage(picture, 0, 0);
+    return rendered;
+  }
+
   private draw(engine: typeof import('@udonarium/model/model-engine')): boolean {
     if (!this.modelId) return false;
     let record = ModelStore.instance.request(this.modelId);
     if (record.state !== 'ready') return false;
+    if (record.model.prop) return this.drawProp(engine, record.model);
 
     let rotate = this.motion?.active ? this.motion.heading : this.rotate;
     let gait = this.motion?.active ? this.motion.gait : STILL;

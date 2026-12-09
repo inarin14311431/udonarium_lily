@@ -32,11 +32,13 @@ export class ModelSelectorComponent implements OnInit, OnDestroy {
     return !!this.character.modelIdentifier && !this.catalog.find(this.character.modelIdentifier);
   }
 
+  get isProp(): boolean { return this.catalog.isProp(this.character.modelIdentifier); }
+
   // モデルのメタ情報(作者)。読み取るだけで変更しない
   get authors(): string {
     if (!this.character.modelIdentifier || this.catalog.state !== 'ready') return '';
     let record = ModelStore.instance.request(this.character.modelIdentifier);
-    if (record.state !== 'ready') return '';
+    if (record.state !== 'ready' || !record.model.vrm) return '';
     let meta = record.model.vrm.meta as { authors?: string[], author?: string };
     return meta.authors ? meta.authors.join(', ') : meta.author || '';
   }

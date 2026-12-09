@@ -72,7 +72,7 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
 
   // 台座の位置が変わった(自分のドラッグも、他の人の移動も)
   onPiecePosition(position: Point) {
-    this.motion.setTarget(position, this.gridSize, this.rotate, !this.isFigureReady);
+    this.motion.setTarget(position, this.gridSize, this.rotate, !this.isFigureReady || this.isProp); // 置物は歩かない
     if (this.motion.active) this.figureComponent?.wake();
     else if (this.isFigureReady) this.applyMotion();
   }
@@ -90,7 +90,16 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
 
   get shadowTransform(): string {
     let offset = this.motion.offset;
-    return `translate3d(${offset.x}px, ${offset.y}px, ${offset.z + 1}px)`;
+    let transform = `translate3d(${offset.x}px, ${offset.y}px, ${offset.z + 1}px)`;
+    let prop = this.isFigureReady ? this.figure.model.prop : null;
+    if (!prop) return transform;
+    // 置物の影は、底面の広さと向きに合わせる(影の要素は台座の60%の大きさ)
+    let unit = this.figureHeight / (this.size * this.gridSize * 0.6);
+    let entry = ModelCatalog.instance.find(this.gameCharacter.modelIdentifier);
+    let turn = (entry?.turn || 0) + (this.gameCharacter.modelFlip ? 180 : 0);
+    let sideways = 45 < Math.abs(turn % 180) && Math.abs(turn % 180) < 135;
+    let [x, y] = sideways ? [prop.depth, prop.width] : [prop.width, prop.depth];
+    return `${transform} rotateZ(${this.rotate}deg) scale(${x * unit * 1.15}, ${y * unit * 1.15})`;
   }
 
   get isLock(): boolean { return this.gameCharacter.isLock; }
@@ -118,13 +127,19 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
   viewRotateY = tableView.y;
   viewRotateZ = tableView.z;
 
-  // VRMフィギュア。使わないコマは null
+  get isProp(): boolean { return ModelCatalog.instance.isProp(this.gameCharacter.modelIdentifier); }
+
+  // VRMフィギュアと置物。使わないコマは null
   get figure(): ModelRecord {
     let id = this.gameCharacter.modelIdentifier;
     return id && ModelCatalog.instance.isEnabled ? ModelStore.instance.request(id) : null;
   }
   get isFigureReady(): boolean { return this.figure?.state === 'ready'; }
-  get figureHeight(): number { return this.size * this.gridSize * 2 * this.gameCharacter.modelScale / 100; }
+  get figureHeight(): number {
+    let entry = ModelCatalog.instance.find(this.gameCharacter.modelIdentifier);
+    let squares = entry?.kind === 'prop' ? entry.height : 2; // 台座の大きさ1のときの高さ
+    return this.size * this.gridSize * squares * this.gameCharacter.modelScale / 100;
+  }
   // 名前やバフを載せる高さ。絵は足元の奥行きで描くので、立てた面の上の札は遠近の分だけ
   // 高く見える。画像のコマと同じく頭のすぐ上に来るように差し引く(1000 は perspective の距離)
   get figureLabelHeight(): number {
@@ -142,12 +157,14 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
   // 視点の位置(--table-eye-*)は GameTableComponent が盤面の座標で設定する。
   get figureStyle(): { [name: string]: string } {
     let height = this.figureHeight;
-    let side = height * FRAME_SCALE;
+    let model = this.isFigureReady ? this.figure.model : null;
+    let frame = model ? model.frame : FRAME_SCALE;
+    let side = height * frame;
     let grid = this.size * this.gridSize;
     let facing = this.motion.active ? this.motion.heading : this.rotate;
     let offset = this.motion.offset; // 台座に追いつくまでの差
     let anchor = computeFootAnchor(computeFigureView(
-      { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ }, facing, this.roll));
+      { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ }, facing, this.roll), frame);
     // 傾き(roll)は画像のコマと同じく、台座の半マス上の点を中心にする
     let roll = this.roll * Math.PI / 180;
     let rotate = this.rotate * Math.PI / 180;
@@ -158,6 +175,8 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
       z: this.altitude * this.gridSize + grid / 2 * (1 - Math.cos(roll)),
     };
     let pull = Math.min(0.2, Math.max(0.04, height / 1500));
+    // 置物は横に広いことがあるので、底面の手前側が床に埋まらない分だけ引き寄せる
+    if (model?.prop) pull = Math.min(0.45, Math.max(0.04, height * Math.hypot(model.prop.width, model.prop.depth) / 2 / 900));
     // 足元の盤面上の座標
     let location = this.motion.position || { ...this.gameCharacter.location, z: this.gameCharacter.posZ };
     let world = { x: location.x + grid / 2 + foot.x, y: location.y + grid / 2 + foot.y, z: location.z + foot.z };
@@ -394,10 +413,10 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
       },
       ContextMenuSeparator,
       { name: '詳細を表示', action: () => { this.showDetail(this.gameCharacter); } },
-      ...(this.gameCharacter.modelIdentifier && ModelCatalog.instance.isEnabled
+      ...(this.gameCharacter.modelIdentifier && ModelCatalog.instance.isEnabled && !this.isProp
         ? [{ name: '顔ウィンドウを開く', action: () => { FaceWindowComponent.open(this.panelService, this.gameCharacter, position); } }]
         : []),
-      ...this.ownerMenu(),
+      ...(this.isProp ? [] : this.ownerMenu()),
       { name: 'チャットパレットを表示', action: () => { this.showChatPalette(this.gameCharacter) } },
       { name: 'リモコンを表示', action: () => { this.showRemoteController(this.gameCharacter) } },
       { name: 'バフ編集', action: () => { this.showBuffEdit(this.gameCharacter) } },

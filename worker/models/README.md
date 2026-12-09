@@ -88,3 +88,28 @@ wrangler dev --port 8787
 wrangler r2 object put udonarium-models/actions/draw-v1.vrma --file draw.vrma
 wrangler r2 object put udonarium-models/actions.json --file actions.json
 ```
+
+## 置物(骨のない GLB)
+
+岩・車・動かないモブなどは、同じ `models.json` に `kind: "prop"` を付けて登録します。歩かず、顔ウィンドウ・ポーズ・アクションの対象になりません。
+
+- `props/*.glb` … 置物のファイル(ファイル名は半角英数字と `-` `_` `.`)
+
+```json
+{ "id": "rock01", "name": "岩", "file": "props/rock01-small.glb", "size": 1500000, "kind": "prop", "height": 0.6 }
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `height` | 台座の大きさ1のときの高さ(マス。省略時 1)。コマごとの「大きさ」でさらに調整できる |
+| `turn` | 向きの補正(度)。横向きに作られたモデルは `90` か `-90`。前後が逆なだけなら、キャラクターシートの「正面を反転」でもよい |
+
+大きさと原点は自動で合わせるので、モデル側でそろえる必要はありません。
+
+軽くする(最初の1回だけ `tools` フォルダで `npm install`):
+
+```
+node shrink-glb.mjs rock01.glb rock01-small.glb 1024 --faces 30000 --name 岩 --height 0.6
+```
+
+テクスチャを縮め、`--faces` を付けたときだけポリゴンを減らします。表示される1件分を `models.json` に足し、`props/rock01-small.glb` としてアップロードします。Draco 圧縮の GLB には対応していません。

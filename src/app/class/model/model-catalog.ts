@@ -6,6 +6,9 @@ export interface ModelEntry {
   file: string;
   size?: number;
   hqFile?: string;
+  kind?: 'prop';   // 置物(骨のない GLB)。省略時は VRM
+  height?: number; // 置物の高さ(マス)
+  turn?: number;   // 置物の向きの補正(度)
 }
 
 // disabled: models.url が未設定 / locked: 合言葉が未入力か違う
@@ -59,8 +62,12 @@ export class ModelCatalog {
     return this.entries.find(entry => entry.id === id) || null;
   }
 
+  isProp(id: string): boolean {
+    return this.find(id)?.kind === 'prop';
+  }
+
   fileUrl(file: string): string {
-    return `${this.baseUrl}/files/${encodeURIComponent(file)}`;
+    return `${this.baseUrl}/files/${file.split('/').map(encodeURIComponent).join('/')}`;
   }
 
   // モデル以外の配信物(actions.json など)
@@ -88,7 +95,13 @@ export class ModelCatalog {
       if (generation !== this.generation) return;
       if (!Array.isArray(list)) return this.update('error', 'モデル一覧の形式が違います');
       this.entries = list.filter(entry => entry && typeof entry.id === 'string' && typeof entry.file === 'string')
-        .map(entry => ({ ...entry, name: String(entry.name || entry.id) }));
+        .map(entry => ({
+          ...entry,
+          name: String(entry.name || entry.id),
+          kind: entry.kind === 'prop' ? 'prop' : undefined,
+          height: 0 < Number(entry.height) ? Number(entry.height) : 1,
+          turn: Number(entry.turn) || 0,
+        }));
       this.update('ready', '');
     } catch (reason) {
       console.warn(reason);

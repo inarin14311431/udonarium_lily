@@ -25,6 +25,7 @@ export class GameCharacter extends TabletopObject {
   // VRMフィギュア。配信一覧のIDと身長の倍率(%)だけを持つ
   @SyncVar() modelIdentifier: string = '';
   @SyncVar() modelScale: number = 100;
+  @SyncVar() modelFlip: boolean = false; // 置物の正面を反転
   // 顔ウィンドウの表情(名前をカンマ区切り)と強さ(%)。部屋の全員で共有する
   @SyncVar() faceExpression: string = '';
   @SyncVar() faceExpressionWeight: number = 100;

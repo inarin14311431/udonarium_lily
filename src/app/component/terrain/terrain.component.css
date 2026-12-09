@@ -248,5 +248,4 @@
   transition: transform 132ms cubic-bezier(.21,.97,.75,1.25);
 }
 .prop-billboard { position: absolute; }
-.prop-hit { position: absolute; }
 .prop-shadow { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,0.65), rgba(0,0,0,0.4) 55%, rgba(0,0,0,0)); }

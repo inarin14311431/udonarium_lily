@@ -160,14 +160,8 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
     });
   }
 
-  // 絵の上でも掴めるように、置物のあたりに当たり判定を置く
-  get propHitStyle(): { [name: string]: string } {
-    let height = this.propHeight;
-    let width = Math.min(...this.propFootprint) * height * 0.8;
-    let side = height * this.prop.frame;
-    return { 'left': (side - width) / 2 + 'px', 'top': (side - height) / 2 + 'px', 'width': width + 'px', 'height': height + 'px' };
-  }
-
+  // 置物の絵は触れない(つかむのは、地形の幅×奥行きの床だけ)。
+  // 立てた板が当たり判定になると、ドラッグ中の高さの計算がその板に当たって、とても高くなる。
   get propShadowStyle(): { [name: string]: string } {
     let shape = this.prop.prop;
     let [width, depth] = [shape.width * this.propHeight * 1.15, shape.depth * this.propHeight * 1.15];

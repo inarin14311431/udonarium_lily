@@ -63,7 +63,6 @@
     <div class="prop-billboard is-pointer-events-none" [ngStyle]="propStyle">
       <vrm-figure [characterId]="terrain.identifier" [modelId]="terrain.modelIdentifier" [heightPx]="propHeight" [rotate]="terrain.rotate"
         [viewX]="viewRotateX" [viewY]="viewRotateY" [viewZ]="viewRotateZ"></vrm-figure>
-      <div class="prop-hit is-pointer-events-auto" [ngClass]="{'is-grab': !isLocked}" [ngStyle]="propHitStyle"></div>
     </div>
   </ng-container>
   <div class="is-3d" *ngIf="isAltitudeIndicate && !((isSlope || isWallExist) && -height < altitude && altitude < 0) && (terreinAltitude <= -0.5 || 0.5 <= terreinAltitude)" style="display:flex; align-items: center; border-left: 2px dashed blanchedalmond; position: absolute; transform-origin: top left"

@@ -47,6 +47,7 @@ import { OverviewPanelComponent } from 'component/overview-panel/overview-panel.
 import { PasswordCheckComponent } from 'component/password-check/password-check.component';
 import { FaceWindowComponent } from 'component/face-window/face-window.component';
 import { ModelSelectorComponent } from 'component/model-selector/model-selector.component';
+import { UploadWindowComponent } from 'component/upload-window/upload-window.component';
 import { VrmFigureComponent } from 'component/vrm-figure/vrm-figure.component';
 import { PropPickerComponent } from 'component/prop-picker/prop-picker.component';
 import { EffectViewComponent } from 'component/effect-view/effect-view.component';
@@ -170,6 +171,7 @@ import { AppComponent } from './app.component';
     PasswordCheckComponent,
     FaceWindowComponent,
     ModelSelectorComponent,
+    UploadWindowComponent,
     VrmFigureComponent,
     PropPickerComponent,
     EffectViewComponent,

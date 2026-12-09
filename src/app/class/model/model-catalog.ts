@@ -9,12 +9,17 @@ export interface ModelEntry {
   kind?: 'prop';   // 置物(骨のない GLB)。省略時は VRM
   height?: number; // 置物の高さ(マス)
   turn?: number;   // 置物の向きの補正(度)
+  uploaded?: boolean; // 利用者が投稿したもの
+  mine?: boolean;     // このブラウザから投稿したもの(削除できる)
 }
+
+export type UploadKind = 'model' | 'prop' | 'effect';
 
 // disabled: models.url が未設定 / locked: 合言葉が未入力か違う
 export type ModelCatalogState = 'disabled' | 'locked' | 'loading' | 'ready' | 'error';
 
 const KEY_STORAGE = 'udonarium-model-key';
+const OWNER_STORAGE = 'udonarium-upload-owner';
 
 // R2 に登録済みのモデル一覧(配信用 Worker の models.json)
 export class ModelCatalog {
@@ -76,7 +81,51 @@ export class ModelCatalog {
   }
 
   get requestHeaders(): { [name: string]: string } {
-    return { 'X-Model-Key': encodeURIComponent(this.accessKey) };
+    return { 'X-Model-Key': encodeURIComponent(this.accessKey), 'X-Owner-Token': this.ownerToken };
+  }
+
+  // 投稿者の目印。このブラウザにだけ保存する乱数(消すと、前に投稿したものを自分では消せなくなる)
+  private get ownerToken(): string {
+    try {
+      let token = window.localStorage.getItem(OWNER_STORAGE);
+      if (!token || token.length < 16) {
+        let bytes = crypto.getRandomValues(new Uint8Array(24));
+        token = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+        window.localStorage.setItem(OWNER_STORAGE, token);
+      }
+      return token;
+    } catch (e) {
+      console.warn(e);
+      return this.fallbackToken;
+    }
+  }
+  private fallbackToken = Math.random().toString(36).slice(2).padEnd(16, '0');
+
+  // 自分のファイルを投稿する。成功すると一覧を読み直す。失敗は理由の文を reject で返す
+  upload(kind: UploadKind, file: File, meta: { [key: string]: any }, onProgress?: (ratio: number) => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let request = new XMLHttpRequest();
+      request.open('POST', `${this.baseUrl}/upload?kind=${kind}`);
+      for (let [name, value] of Object.entries(this.requestHeaders)) request.setRequestHeader(name, value);
+      request.setRequestHeader('X-Upload-Meta', encodeURIComponent(JSON.stringify(meta)));
+      request.upload.onprogress = event => { if (event.lengthComputable) onProgress?.(event.loaded / event.total); };
+      request.onerror = () => reject('サーバーに接続できません');
+      request.onload = () => {
+        if (request.status === 201) {
+          this.load();
+          resolve();
+        } else {
+          reject(request.status === 401 ? '合言葉が違います' : request.responseText || `アップロードに失敗しました(${request.status})`);
+        }
+      };
+      request.send(file);
+    });
+  }
+
+  async removeUpload(id: string): Promise<void> {
+    let response = await fetch(`${this.baseUrl}/uploads/${encodeURIComponent(id)}`, { method: 'DELETE', headers: this.requestHeaders });
+    if (!response.ok && response.status !== 404) throw await response.text() || `削除できませんでした(${response.status})`;
+    await this.load();
   }
 
   async load(): Promise<void> {
@@ -101,6 +150,8 @@ export class ModelCatalog {
           kind: entry.kind === 'prop' ? 'prop' : undefined,
           height: 0 < Number(entry.height) ? Number(entry.height) : 1,
           turn: Number(entry.turn) || 0,
+          uploaded: entry.uploaded === true,
+          mine: entry.mine === true,
         }));
       this.update('ready', '');
     } catch (reason) {

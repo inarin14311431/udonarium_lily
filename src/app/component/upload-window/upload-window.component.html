@@ -1,0 +1,101 @@
+<div class="upload" *ngIf="catalog.isEnabled">
+  <ng-container *ngIf="catalog.state !== 'ready'">
+    <p class="hint">合言葉を入力して接続すると使えます。</p>
+    <model-selector [character]="blank"></model-selector>
+  </ng-container>
+  <ng-container *ngIf="catalog.state === 'ready'">
+    <div class="tabs">
+      <button type="button" [class.on]="kind === 'model'" (click)="setKind('model')">VRM(キャラクター)</button>
+      <button type="button" [class.on]="kind === 'prop'" (click)="setKind('prop')">置物(GLB)</button>
+      <button type="button" [class.on]="kind === 'effect'" (click)="setKind('effect')">エフェクト(画像)</button>
+    </div>
+
+    <div class="row">
+      <label class="pick">ファイルを選ぶ
+        <input type="file" [accept]="accept" (change)="choose($event)" [disabled]="busy" style="display: none;">
+      </label>
+      <span class="file" *ngIf="file">{{ file.name }}({{ (file.size / 1024 / 1024) | number: '1.1-1' }}MB)</span>
+      <span class="hint" *ngIf="!file">{{ limit }}MBまで</span>
+    </div>
+
+    <ng-container *ngIf="file">
+      <div class="row">
+        <span class="label">名前</span>
+        <input type="text" [(ngModel)]="name" [maxLength]="kind === 'effect' ? 24 : 40" [disabled]="busy" />
+        <span class="hint" *ngIf="kind === 'effect'">発言の「@名前」で呼べます(空白と @ は使えません)</span>
+      </div>
+
+      <div class="row" *ngIf="kind === 'prop'">
+        <span class="label">高さ</span>
+        <input type="number" min="0.1" max="10" step="0.1" [(ngModel)]="height" [disabled]="busy" /><span class="hint">マス(台座1のとき)</span>
+        <span class="label">向きの補正</span>
+        <select [(ngModel)]="turn" [disabled]="busy">
+          <option [ngValue]="0">なし</option><option [ngValue]="90">90°</option>
+          <option [ngValue]="-90">-90°</option><option [ngValue]="180">180°</option>
+        </select>
+      </div>
+
+      <ng-container *ngIf="kind === 'effect'">
+        <div class="row preview" *ngIf="previewUrl">
+          <img [src]="previewUrl" alt="" [class.pixel]="pixel"><span class="hint">{{ previewSize }}</span>
+        </div>
+        <div class="row">
+          <span class="label">出し方</span>
+          <select [(ngModel)]="mode" [disabled]="busy">
+            <option value="stand">立てる(足元がマスの中央)</option>
+            <option value="floor">床に平らに貼る</option>
+            <option value="attach">コマに付いて動く</option>
+          </select>
+          <span class="label">既定</span>
+          <select [(ngModel)]="life" [disabled]="busy">
+            <option value="stay">ずっと</option><option value="once">一瞬(1回再生)</option>
+          </select>
+        </div>
+        <div class="row">
+          <span class="label">大きさ</span><input type="number" min="0.1" max="20" step="0.1" [(ngModel)]="size" [disabled]="busy" /><span class="hint">マス</span>
+          <span class="label">高さ</span><input type="number" min="0" max="10" step="0.25" [(ngModel)]="lift" [disabled]="busy" /><span class="hint">マス(頭の上なら1)</span>
+        </div>
+        <div class="row">
+          <span class="label">長さ</span><input type="number" min="0" max="30" step="0.1" [(ngModel)]="seconds" [disabled]="busy" /><span class="hint">秒(0 なら絵の長さ)</span>
+          <label><input type="checkbox" [(ngModel)]="pixel" [disabled]="busy">ドット絵</label>
+          <label *ngIf="mode === 'floor'"><input type="checkbox" [checked]="blend === 'add'" (change)="blend = $any($event.target).checked ? 'add' : 'normal'" [disabled]="busy">明るく重ねる</label>
+        </div>
+        <div class="row">
+          <label><input type="checkbox" [(ngModel)]="sheet" [disabled]="busy">横に並べたスプライトシート</label>
+          <ng-container *ngIf="sheet">
+            <span class="label">コマ数</span><input type="number" min="2" max="240" [(ngModel)]="frames" [disabled]="busy" />
+            <span class="label">列数</span><input type="number" min="1" max="64" [(ngModel)]="columns" [disabled]="busy" />
+            <span class="label">毎秒</span><input type="number" min="1" max="60" [(ngModel)]="fps" [disabled]="busy" />
+          </ng-container>
+        </div>
+      </ng-container>
+
+      <label class="agree">
+        <input type="checkbox" [(ngModel)]="agreed" [disabled]="busy">
+        自作したもの、または利用条件でこの卓の参加者への共有が許されているものです
+      </label>
+      <p class="hint" *ngIf="kind === 'model'">VRMの作者や利用条件の情報は書き換えずにそのまま保存します。</p>
+      <div class="row">
+        <button type="button" (click)="upload()" [disabled]="!canUpload">アップロード</button>
+        <progress *ngIf="busy" [value]="progress" max="1"></progress>
+      </div>
+    </ng-container>
+
+    <p class="message" [class.error]="failed" *ngIf="message">{{ message }}</p>
+
+    <h3>投稿されたもの</h3>
+    <ul class="posted">
+      <li *ngFor="let entry of posted">
+        <span class="kind">{{ entry.kind === 'prop' ? '置物' : 'VRM' }}</span>{{ entry.name }}
+        <button type="button" *ngIf="entry.mine" (click)="remove(entry.id, entry.name)">削除</button>
+      </li>
+      <li *ngFor="let entry of postedEffects">
+        <span class="kind">エフェクト</span>{{ entry.label }}
+        <button type="button" *ngIf="entry.mine" (click)="remove(entry.id, entry.label)">削除</button>
+      </li>
+      <li class="hint" *ngIf="!posted.length && !postedEffects.length">まだありません</li>
+    </ul>
+    <p class="hint">削除できるのは、投稿したこのブラウザからだけです(ブラウザのデータを消すと自分では消せなくなります)。</p>
+  </ng-container>
+</div>
+<p *ngIf="!catalog.isEnabled">モデル配信サーバー(models.url)が設定されていません。</p>

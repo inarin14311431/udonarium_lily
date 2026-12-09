@@ -1,7 +1,7 @@
 <div id="app-table-layer" style="position: absolute; width: 100%; height: 100%; overflow: hidden;">
   <game-table></game-table>
 </div>
-<ui-panel [top]="0" [left]="0" [width]="105" [height]="530" [title]="'メニュー'" [showTitleButtons]="false">
+<ui-panel [top]="0" [left]="0" [width]="105" [height]="600" [title]="'メニュー'" [showTitleButtons]="false">
   <nav>
     <ul>
       <li (click)="open('PeerMenuComponent')">
@@ -54,6 +54,12 @@
             <input type="file" style="display: none;" (change)="handleFileSelect($event)" multiple
               accept="application/xml,text/xml,application/zip" />
           </label>
+        </a>
+      </li>
+      <li *ngIf="isModelServerEnabled" (click)="open('UploadWindowComponent')">
+        <a routerLink="/" routerLinkActive="active">
+          <div><i class="material-icons">cloud_upload</i></div>
+          <div>素材投稿</div>
         </a>
       </li>
       <li *ngIf="!isSaveing" (click)="save()">

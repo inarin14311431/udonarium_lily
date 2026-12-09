@@ -20,6 +20,8 @@ export interface EffectEntry {
   lift: number;               // 出したときの地面からの高さ(マス)。頭の上に出す絵なら 1 など
   footY: number;              // 足元の高さ(コマの上端0・下端1)。0 なら絵から自動で求める
   floorAspect: number;        // 床に貼るとき縦をこの倍率で伸ばす(斜めから描かれた輪を円に戻す)。0 なら自動
+  uploaded: boolean;          // 利用者が投稿したもの
+  mine: boolean;              // このブラウザから投稿したもの(削除できる)
 }
 
 // 読み込んで小さくした絵。動く画像は1コマずつ取り出してある
@@ -93,6 +95,8 @@ export class EffectCatalog {
           lift: Math.min(10, positive(entry.lift, 0)),
           footY: Math.min(1, positive(entry.footY, 0)),
           floorAspect: Math.min(4, positive(entry.floorAspect, 0)),
+          uploaded: entry.uploaded === true,
+          mine: entry.mine === true,
         }));
       this.loading.clear();
     } catch (reason) {

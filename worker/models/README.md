@@ -162,3 +162,19 @@ node shrink-glb.mjs rock01.glb rock01-small.glb 1024 --faces 30000 --name 岩 --
 wrangler r2 object put udonarium-models/effects/spark-v1.webp --file spark-v1.webp
 wrangler r2 object put udonarium-models/effects.json --file effects.json
 ```
+
+## 各自のアップロード(VRM・置物・エフェクト)
+
+合言葉を知っている人は、アプリの左メニュー「素材投稿」から、自分のファイルを登録できます。R2 に手で置く必要はなく、登録するとみんなの一覧に出ます。
+
+| 種類 | ファイル | 上限 | 確認 |
+| --- | --- | --- | --- |
+| VRM | `.vrm` | 50MB | glTF 2.0 で VRM の拡張があること |
+| 置物 | `.glb` | 30MB | glTF 2.0 であること(Draco 圧縮は不可) |
+| エフェクト | PNG・動くWebP・GIF | 3MB | 画像の先頭のバイトで判定。名前は空白と `@` 不可・重複不可 |
+
+- 投稿は `POST /upload?kind=model|prop|effect`(本体を送り、設定は `X-Upload-Meta` に URL エンコードした JSON)。保存先は `u-<乱数>.vrm` / `props/u-<乱数>.glb` / `effects/u-<乱数>.<拡張子>`、一覧に足す1件分は `user/u-<乱数>` の customMetadata に入る。`models.json` `effects.json` は、基本の一覧にこれを足して返すので、投稿が重なっても壊れない。
+- 投稿者の目印は、ブラウザが作る乱数(`X-Owner-Token`、localStorage)。Worker にはそのハッシュだけを保存する。本人のブラウザだけが `DELETE /uploads/<id>` で消せる(一覧の `mine`)。ブラウザのデータを消すと自分では消せなくなるので、そのときは管理者が `wrangler r2 object delete` で `user/<id>` と本体を消す。
+- 1人40件、全体600件まで。VRM の作者や利用条件の情報には触れず、そのまま保存する。
+- 操作する人の合言葉は共通なので、「合言葉を知っている人は信頼できる」前提の仕組み。荒らされたときは合言葉を変える。
+- 公開するには、このフォルダで `wrangler deploy`(Worker の更新)と、本体の公開し直しが必要。

@@ -3,7 +3,7 @@
 </div>
 <div class="component is-3d is-pointer-events-none"
   [style.width.px]="width * gridSize" [style.height.px]="depth * gridSize"
-  appMovable [movable.option]="movableOption" [movable.disable]="isLocked" (movable.ondragstart)="onMove()" (movable.ondragend)="onMoved()">
+  appMovable [movable.option]="movableOption" [movable.disable]="isLocked" (movable.onposition)="onPiecePosition($event)" (movable.ondragstart)="onMove()" (movable.ondragend)="onMoved()">
   <div class="component-content is-3d is-pointer-events-auto" [ngClass]="{'is-grab': !isLocked}"
     appRotable [rotable.option]="rotableOption" (rotable.ondragstart)="onMove()" (rotable.ondragend)="onMoved()" [rotable.disable]="isLocked">
     <!--置物を載せた地形は、壁と床の代わりに底面の当たり判定だけを置く-->
@@ -60,7 +60,7 @@
   </div>
   <ng-container *ngIf="prop">
     <div class="prop-shadow is-pointer-events-none" *ngIf="isDropShadow" [ngStyle]="propShadowStyle"></div>
-    <div class="prop-billboard is-pointer-events-none" [ngStyle]="propStyle">
+    <div #propBillboard class="prop-billboard is-pointer-events-none" [ngStyle]="propStyle">
       <vrm-figure [characterId]="terrain.identifier" [modelId]="terrain.modelIdentifier" [heightPx]="propHeight" [rotate]="terrain.rotate"
         [viewX]="viewRotateX" [viewY]="viewRotateY" [viewZ]="viewRotateZ"></vrm-figure>
     </div>

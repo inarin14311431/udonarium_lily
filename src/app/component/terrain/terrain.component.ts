@@ -52,6 +52,7 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
   
   @Input() terrain: Terrain = null;
   @Input() is3D: boolean = false;
+  @ViewChild('propBillboard') propBillboard: ElementRef<HTMLElement>;
   @ViewChild('gridCanvas', { static: true }) gridCanvas: ElementRef<HTMLCanvasElement>;
 
   get tableSelecter(): TableSelecter { return this.tabletopService.tableSelecter; }
@@ -145,6 +146,19 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
     return footprint(shape.width, shape.depth, ModelCatalog.instance.find(this.terrain.modelIdentifier)?.turn || 0);
   }
 
+  // つかんで動かしている間の位置(まだ地形の location には書かれていない)。引き寄せの基準を実際の位置に合わせる
+  private livePosition: { x: number, y: number, z: number } | null = null;
+
+  onPiecePosition(position: { x: number, y: number, z: number }) {
+    this.livePosition = position;
+    // 変更検知は間引かれるので、動いている間は板の位置を直接直す
+    let board = this.propBillboard?.nativeElement;
+    if (board && this.prop) {
+      let style = this.propStyle;
+      for (let name of Object.keys(style)) board.style.setProperty(name, style[name]);
+    }
+  }
+
   get propStyle(): { [name: string]: string } {
     let model = this.prop;
     let height = this.propHeight;
@@ -152,9 +166,10 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
     let center = { x: this.width * this.gridSize / 2, y: this.depth * this.gridSize / 2 };
     let foot = { x: 0, y: 0, z: this.altitude * this.gridSize };
     let view = { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ };
+    let live = this.livePosition ?? { x: this.terrain.location.x, y: this.terrain.location.y, z: this.terrain.posZ };
     return billboardStyle({
       center: center, foot: foot, offset: { x: 0, y: 0, z: 0 },
-      world: { x: this.terrain.location.x + center.x, y: this.terrain.location.y + center.y, z: this.terrain.posZ + foot.z },
+      world: { x: live.x + center.x, y: live.y + center.y, z: live.z + foot.z },
       anchor: computeFootAnchor(computeFigureView(view, this.terrain.rotate, 0), model.frame),
       side: side, pull: propPull(height, model.prop.width, model.prop.depth), view: view,
     });

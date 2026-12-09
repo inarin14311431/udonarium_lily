@@ -16,6 +16,7 @@ export interface EffectEntry {
   frames: number;             // スプライトシートのとき: コマ数・列数・毎秒のコマ数
   columns: number;
   fps: number;
+  pixel: boolean;             // ドット絵: 拡大してもぼかさない
 }
 
 // 読み込んで小さくした絵。動く画像は1コマずつ取り出してある
@@ -84,6 +85,7 @@ export class EffectCatalog {
           frames: Math.floor(positive(entry.frames, 0)),
           columns: Math.floor(positive(entry.columns, 0)),
           fps: positive(entry.fps, 12),
+          pixel: entry.pixel === true,
         }));
       this.loading.clear();
     } catch (reason) {

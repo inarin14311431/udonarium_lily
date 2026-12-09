@@ -11,8 +11,8 @@ import { CELL } from '@udonarium/model/effect-launch';
   selector: 'effect-view',
   template: `
     <div *ngIf="entry && frames" class="picture is-pointer-events-none" [ngStyle]="layout" #picture>
-      <canvas *ngIf="!frames.url" [width]="frames.size" [height]="frames.size" #canvas></canvas>
-      <img *ngIf="frames.url" [src]="frames.url" [style.object-position]="isFloor ? 'center' : 'center bottom'">
+      <canvas *ngIf="!frames.url" [width]="frames.size" [height]="frames.size" [style.image-rendering]="entry.pixel ? 'pixelated' : null" #canvas></canvas>
+      <img *ngIf="frames.url" [src]="frames.url" [style.image-rendering]="entry.pixel ? 'pixelated' : null" [style.object-position]="isFloor ? 'center' : 'center bottom'">
     </div>
   `,
   styles: [`

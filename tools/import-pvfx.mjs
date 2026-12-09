@@ -69,6 +69,9 @@ const PICKS = [
   ['holy/shield-bubble', '結界', 'attach'],
 ];
 
+// 頭の上に出す絵(出したときの高さを1マスにする)
+const LIFTED = new Set(['emotes/alert-exclaim', 'emotes/question-mark', 'emotes/heart-pop', 'emotes/sweat-drop', 'emotes/lightbulb-idea', 'emotes/anger-vein', 'emotes/music-notes', 'status/stun-stars']);
+
 const [root, out] = process.argv.slice(2);
 if (!root || !out) {
   console.error('使い方: node tools/import-pvfx.mjs <展開したフォルダ> <出力先フォルダ>');
@@ -99,6 +102,7 @@ for (const [program, label, mode = 'stand'] of PICKS) {
     columns: 8,
     fps: Math.round(manifest.frames.length / seconds * 100) / 100,
     pixel: true,
+    ...(LIFTED.has(program) ? { lift: 1 } : {}),
   });
 }
 fs.writeFileSync(path.join(out, 'effects.json'), JSON.stringify(list, null, 2));

@@ -16,6 +16,7 @@ export interface EffectShot {
   z: number;
   size: number;
   rotate: number;
+  lift: number;           // 地面からの高さ(px)
   targetIdentifier: string; // コマに付いて動くとき
   startedAt: number;
 }
@@ -75,7 +76,7 @@ export function launchEffect(entry: EffectEntry, place: EffectPlace, target: Gam
   let attach = entry.mode === 'attach' && target ? target : null;
   if ((life || entry.life) === 'once') {
     EventSystem.call('EFFECT_SHOT', {
-      effectIdentifier: entry.id, x: place.x, y: place.y, z: place.z, size: entry.size, rotate: 0,
+      effectIdentifier: entry.id, x: place.x, y: place.y, z: place.z, size: entry.size, rotate: 0, lift: entry.lift * CELL,
       targetIdentifier: attach ? attach.identifier : ''
     });
     return null;
@@ -83,6 +84,7 @@ export function launchEffect(entry: EffectEntry, place: EffectPlace, target: Gam
   let table = TableSelecter.instance.viewTable;
   if (!table) return null;
   let effect = EffectObject.create(entry.id, entry.size);
+  effect.lift = entry.lift * CELL;
   effect.location.x = place.x;
   effect.location.y = place.y;
   effect.posZ = place.z;

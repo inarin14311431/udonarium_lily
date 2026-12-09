@@ -11,7 +11,7 @@ import { CELL, EffectShot, EffectShots, placeOf } from '@udonarium/model/effect-
   template: `
     <div class="dummy"></div>
     <div class="cell is-3d" *ngFor="let shot of shots; trackBy: trackById" [style.transform]="transform(shot)">
-      <effect-view [effectIdentifier]="shot.effectIdentifier" [size]="shot.size" [rotate]="shot.rotate" [startedAt]="shot.startedAt" [world]="world(shot)"></effect-view>
+      <effect-view [effectIdentifier]="shot.effectIdentifier" [size]="shot.size" [rotate]="shot.rotate" [startedAt]="shot.startedAt" [lift]="shot.lift" [world]="world(shot)"></effect-view>
     </div>
   `,
   styles: [`

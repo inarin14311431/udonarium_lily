@@ -12,6 +12,8 @@ import { ContextMenuSeparator, ContextMenuService } from 'service/context-menu.s
 import { PointerDeviceService } from 'service/pointer-device.service';
 
 const SIZES = [0.5, 1, 1.5, 2, 3, 4, 6];
+// 高さの選び方(px)。コマの背はおよそ1マス(50px)
+const LIFTS: [string, number][] = [['地面', 0], ['腰(0.5マス)', 25], ['頭の上(1マス)', 50], ['頭の上より高く(1.5マス)', 75], ['2マス', 100], ['3マス', 150]];
 
 // 盤面に置いたエフェクト。つかむ場所は置いたマスだけで、絵の上は素通りする(下の地形やコマを触れるように)。
 // コマに付けたものは、そのコマに付いて動く。
@@ -111,6 +113,11 @@ export class EffectObjectComponent implements OnInit, OnDestroy {
       {
         name: '大きさ', action: null, subActions: SIZES.map(size => ({
           name: `${this.effect.size === size ? '◉' : '○'} ${size}マス`, action: () => { this.effect.size = size; }
+        }))
+      },
+      {
+        name: '高さ', action: null, subActions: LIFTS.map(([label, lift]) => ({
+          name: `${Math.abs(this.effect.lift - lift) < 1 ? '◉' : '○'} ${label}`, action: () => { this.effect.lift = lift; }
         }))
       },
       ...(entry && entry.mode === 'floor' ? [{

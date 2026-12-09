@@ -27,6 +27,7 @@ export class EffectViewComponent implements OnInit, OnChanges, OnDestroy, Effect
   @Input() effectIdentifier = '';
   @Input() size = 1;            // マス
   @Input() rotate = 0;          // 床に貼るときの向き
+  @Input() lift = 0;            // 地面からの高さ(px)
   @Input() persistent = false;  // 置いたまま残るもの(1回で終わる絵も、くり返す)
   @Input() startedAt = 0;       // 再生を始めた時刻(ミリ秒)
   @Input() world = { x: 0, y: 0, z: 0 }; // 置いたマスの中央の盤面上の座標
@@ -65,13 +66,13 @@ export class EffectViewComponent implements OnInit, OnChanges, OnDestroy, Effect
     let style: { [name: string]: string } = this.isFloor
       ? {
         'left': (CELL - side) / 2 + 'px', 'top': (CELL - side) / 2 + 'px', 'width': side + 'px', 'height': side + 'px',
-        'transform': `translateZ(1px) rotateZ(${this.rotate}deg)`
+        'transform': `translateZ(${1 + this.lift}px) rotateZ(${this.rotate}deg)`
       }
       // 立てるものは、ユドナリウムの立ち絵と同じに、地面に垂直に立てて視点の向き(水平方向)にだけ正面を向ける
       : {
         'left': (CELL - side) / 2 + 'px', 'top': CELL / 2 - side + 'px', 'width': side + 'px', 'height': side + 'px',
         'transform-origin': '50% 100%',
-        'transform': `rotateZ(${-this.viewRotateZ}deg) rotateX(-90deg)`
+        'transform': `translateZ(${this.lift}px) rotateZ(${-this.viewRotateZ}deg) rotateX(-90deg)`
       };
     // 光るものは、背景に足して明るくする。立てた絵に使うと平らに潰れるので、床に貼るものだけ
     if (this.isFloor && this.entry.blend === 'add') style['mix-blend-mode'] = 'plus-lighter';

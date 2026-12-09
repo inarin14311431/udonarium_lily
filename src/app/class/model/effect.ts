@@ -17,6 +17,7 @@ export interface EffectEntry {
   columns: number;
   fps: number;
   pixel: boolean;             // ドット絵: 拡大してもぼかさない
+  lift: number;               // 出したときの地面からの高さ(マス)。頭の上に出す絵なら 1 など
   footY: number;              // 足元の高さ(コマの上端0・下端1)。0 なら絵から自動で求める
   floorAspect: number;        // 床に貼るとき縦をこの倍率で伸ばす(斜めから描かれた輪を円に戻す)。0 なら自動
 }
@@ -89,6 +90,7 @@ export class EffectCatalog {
           columns: Math.floor(positive(entry.columns, 0)),
           fps: positive(entry.fps, 12),
           pixel: entry.pixel === true,
+          lift: Math.min(10, positive(entry.lift, 0)),
           footY: Math.min(1, positive(entry.footY, 0)),
           floorAspect: Math.min(4, positive(entry.floorAspect, 0)),
         }));

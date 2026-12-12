@@ -14,7 +14,7 @@ export interface FigureView {
 export const FRAME_SCALE = 1.15;
 
 // 盤面の現在の視点(度)。GameTableComponent が更新する
-export const tableView = { x: 50, y: 0, z: 10 };
+export const tableView = { x: 50, y: 0, z: 10, eye: { x: 500, y: 1200, z: 800 } };
 
 const RAD = Math.PI / 180;
 
@@ -82,4 +82,69 @@ export function computeFootAnchor(view: FigureView, frame = FRAME_SCALE): { x: n
   let foot = { x: -0.5 * Math.sin(view.roll * RAD), y: -0.5 * Math.cos(view.roll * RAD), z: 0 };
   let dot = (a: Vector, b: Vector) => a.x * b.x + a.y * b.y + a.z * b.z;
   return { x: 0.5 + dot(foot, right) / frame, y: 0.5 - dot(foot, u) / frame };
+}
+
+// 置物を「本物の3Dをその視点から見た絵」にするための計算。長さは置物の高さを1とする(three.js の座標)。
+// 板は画面と平行で足元を通る面に置き、視点を中心にその面へ投影した絵を描くので、
+// 画面上ではどの角度・位置から見ても、盤面に本物の立体を置いたのと同じ形になる。
+export interface PropProjection {
+  eye: Vector;                 // 視点の位置
+  right: Vector;               // 板の右方向
+  up: Vector;                  // 板の上方向
+  normal: Vector;              // 板から視点のほうへ向く向き
+  light: Vector;               // 光の向き(盤面に固定。視点を回しても陰の付き方は変わらない)
+  distance: number;            // 視点から板までの距離
+  left: number; top: number; width: number; height: number; // 板の中の描く範囲(足元が原点)
+  pull: number;                // 板が床に埋まらないように視点へ寄せる割合
+}
+
+export interface PropBox { width: number; depth: number; top: number; } // 高さ1に対する大きさ。底面は -0.5
+
+const TABLE_LIGHT = { x: -0.35, y: 0.55, z: 0.75 }; // 盤面の (右, 手前, 高さ)
+const MAX_EXTENT = 14;
+
+export function computePropProjection(
+  view: { x: number, y: number, z: number }, rotate: number, turn: number,
+  eye: Vector, foot: Vector, heightPx: number, box: PropBox
+): PropProjection {
+  // 盤面の向きから置物の向きへ: 置物の回転を戻して、(右, 手前, 高さ) を (右, 高さ, 手前) にする
+  let [s, c] = [Math.sin(-rotate * RAD), Math.cos(-rotate * RAD)];
+  let toPiece = (v: Vector): Vector => ({ x: c * v.x - s * v.y, y: v.z, z: s * v.x + c * v.y });
+  let dot = (a: Vector, b: Vector) => a.x * b.x + a.y * b.y + a.z * b.z;
+
+  let { direction: normal, up } = computeFigureView(view, rotate, 0);
+  let right = { x: up.y * normal.z - up.z * normal.y, y: up.z * normal.x - up.x * normal.z, z: up.x * normal.y - up.y * normal.x };
+
+  let relative = toPiece({ x: (eye.x - foot.x) / heightPx, y: (eye.y - foot.y) / heightPx, z: (eye.z - foot.z) / heightPx });
+  let distance = Math.max(0.1, dot(relative, normal));
+  let [eyeU, eyeV] = [dot(relative, right), dot(relative, up)];
+
+  // 外接箱の8つの角を板へ投影して、描く範囲を決める
+  let [st, ct] = [Math.sin(turn * RAD), Math.cos(turn * RAD)];
+  let [u0, u1, v0, v1] = [0, 0, 0, 0];
+  for (let sx of [-0.5, 0.5]) {
+    for (let sz of [-0.5, 0.5]) {
+      for (let y of [-0.5, box.top]) {
+        let [x, z] = [sx * box.width, sz * box.depth];
+        let corner = { x: ct * x + st * z, y: y + 0.5, z: -st * x + ct * z }; // 足元(底面の中心)からの位置
+        let depth = Math.max(distance * 0.15, distance - dot(corner, normal));
+        let scale = distance / depth;
+        let u = Math.min(MAX_EXTENT, Math.max(-MAX_EXTENT, eyeU + (dot(corner, right) - eyeU) * scale));
+        let v = Math.min(MAX_EXTENT, Math.max(-MAX_EXTENT, eyeV + (dot(corner, up) - eyeV) * scale));
+        [u0, u1, v0, v1] = [Math.min(u0, u), Math.max(u1, u), Math.min(v0, v), Math.max(v1, v)];
+      }
+    }
+  }
+  [u0, u1, v0, v1] = [u0 - 0.03, u1 + 0.03, v0 - 0.03, v1 + 0.03];
+
+  // 板の一番低い所が床より上になる分だけ、視点へ寄せる(見た目の位置と大きさは変わらない)
+  let lowest = (Math.min(u0 * right.y, u1 * right.y) + Math.min(v0 * up.y, v1 * up.y)) * heightPx;
+  let eyeHeight = eye.z - foot.z;
+  let pull = eyeHeight - lowest > 1 ? (1 - lowest) / (eyeHeight - lowest) : 0;
+  pull = Math.min(0.6, Math.max(0.02, pull));
+
+  let length = Math.hypot(TABLE_LIGHT.x, TABLE_LIGHT.y, TABLE_LIGHT.z);
+  let light = toPiece({ x: TABLE_LIGHT.x / length, y: TABLE_LIGHT.y / length, z: TABLE_LIGHT.z / length });
+  let from = { x: relative.x, y: relative.y - 0.5, z: relative.z };
+  return { eye: from, right, up, normal, light, distance, left: u0, top: v1, width: u1 - u0, height: v1 - v0, pull };
 }

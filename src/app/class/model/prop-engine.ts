@@ -11,6 +11,7 @@ export interface PropShape {
   frame: number;        // 描く正方形の一辺 / 高さ(横長でも切れない大きさ)
   width: number;        // 横幅 / 高さ
   depth: number;        // 奥行き / 高さ
+  top: number;          // 上の面の位置(底面が -0.5)
 }
 
 const MAX_FRAME = 6;
@@ -55,5 +56,5 @@ export async function parseProp(data: ArrayBuffer): Promise<PropShape> {
   let width = size.x / height;
   let depth = size.z / height;
   let frame = Math.min(MAX_FRAME, Math.max(1.15, Math.hypot(width, 1, depth) * 1.04));
-  return { scene: scene, pivot: pivot, content: content, light: light, frame: frame, width: width, depth: depth };
+  return { scene: scene, pivot: pivot, content: content, light: light, frame: frame, width: width, depth: depth, top: size.y / height - 0.5 };
 }

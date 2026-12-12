@@ -35,7 +35,7 @@ import { TableSelecter } from '@udonarium/table-selecter';
 import { FilterType, GameTable, GridType } from '@udonarium/game-table';
 
 import { Config } from '@udonarium/config';
-import { billboardStyle, computeFigureView, computeFootAnchor, footprint, propPull, tableView } from '@udonarium/model/figure-view';
+import { billboardStyle, computePropProjection, footprint, PropProjection, tableView } from '@udonarium/model/figure-view';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import type { LoadedModel } from '@udonarium/model/model-engine';
 import { ModelStore } from '@udonarium/model/model-store';
@@ -52,7 +52,6 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
   
   @Input() terrain: Terrain = null;
   @Input() is3D: boolean = false;
-  @ViewChild('propBillboard') propBillboard: ElementRef<HTMLElement>;
   @ViewChild('gridCanvas', { static: true }) gridCanvas: ElementRef<HTMLCanvasElement>;
 
   get tableSelecter(): TableSelecter { return this.tabletopService.tableSelecter; }
@@ -151,28 +150,55 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
 
   onPiecePosition(position: { x: number, y: number, z: number }) {
     this.livePosition = position;
-    // 変更検知は間引かれるので、動いている間は板の位置を直接直す
-    let board = this.propBillboard?.nativeElement;
-    if (board && this.prop) {
-      let style = this.propStyle;
-      for (let name of Object.keys(style)) board.style.setProperty(name, style[name]);
+    // 変更検知は間引かれるので、動いている間はこの地形だけ直接更新する(板の位置と絵の両方)
+    if (this.prop) this.changeDetector.detectChanges();
+  }
+
+  private get propWorld(): { x: number, y: number, z: number } {
+    let live = this.livePosition ?? { x: this.terrain.location.x, y: this.terrain.location.y, z: this.terrain.posZ };
+    return {
+      x: live.x + this.width * this.gridSize / 2,
+      y: live.y + this.depth * this.gridSize / 2,
+      z: live.z + this.altitude * this.gridSize,
+    };
+  }
+
+  // 置物は盤面の視点そのものから描く。視点・位置・向きが変わったときだけ計算し直す
+  private projectionKey = '';
+  private projectionValue: PropProjection = null;
+
+  get propProjection(): PropProjection {
+    let shape = this.prop.prop;
+    let turn = (ModelCatalog.instance.find(this.terrain.modelIdentifier)?.turn || 0) % 360;
+    let view = { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ };
+    let world = this.propWorld;
+    let key = [view.x, view.y, view.z, this.terrain.rotate, turn, tableView.eye.x, tableView.eye.y, tableView.eye.z,
+      world.x, world.y, world.z, this.propHeight, this.terrain.modelIdentifier].join();
+    if (key !== this.projectionKey) {
+      this.projectionKey = key;
+      this.projectionValue = computePropProjection(view, this.terrain.rotate, turn, tableView.eye, world, this.propHeight, shape);
     }
+    return this.projectionValue;
   }
 
   get propStyle(): { [name: string]: string } {
-    let model = this.prop;
+    let projection = this.propProjection;
     let height = this.propHeight;
-    let side = height * model.frame;
+    let [width, tall] = [projection.width * height, projection.height * height];
     let center = { x: this.width * this.gridSize / 2, y: this.depth * this.gridSize / 2 };
-    let foot = { x: 0, y: 0, z: this.altitude * this.gridSize };
-    let view = { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ };
-    let live = this.livePosition ?? { x: this.terrain.location.x, y: this.terrain.location.y, z: this.terrain.posZ };
-    return billboardStyle({
-      center: center, foot: foot, offset: { x: 0, y: 0, z: 0 },
-      world: { x: live.x + center.x, y: live.y + center.y, z: live.z + foot.z },
-      anchor: computeFootAnchor(computeFigureView(view, this.terrain.rotate, 0), model.frame),
-      side: side, pull: propPull(height, model.prop.width, model.prop.depth), view: view,
+    let style = billboardStyle({
+      center: center, foot: { x: 0, y: 0, z: this.altitude * this.gridSize }, offset: { x: 0, y: 0, z: 0 },
+      world: this.propWorld, anchor: { x: 0, y: 0 }, side: 0, pull: projection.pull,
+      view: { x: this.viewRotateX, y: this.viewRotateY, z: this.viewRotateZ },
     });
+    // 板は正方形ではないので、足元(原点)の位置を基準に大きさを入れ直す
+    let [left, top] = [-projection.left * height, projection.top * height];
+    style['left'] = (center.x - left) + 'px';
+    style['top'] = (center.y - top) + 'px';
+    style['width'] = width + 'px';
+    style['height'] = tall + 'px';
+    style['transform-origin'] = `${left}px ${top}px`;
+    return style;
   }
 
   // 置物の絵は触れない(つかむのは、地形の幅×奥行きの床だけ)。
@@ -266,6 +292,7 @@ export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{
           this.changeDetector.markForCheck();
         });
       })
+      .on('TABLE_EYE_MOVED', -1000, () => { if (this.prop) this.changeDetector.detectChanges(); })
       .on('MODEL_STATE_CHANGED', () => { if (this.terrain?.modelIdentifier) this.changeDetector.markForCheck(); })
       .on('MODEL_CATALOG_UPDATED', () => { if (this.terrain?.modelIdentifier) this.changeDetector.markForCheck(); });
     this.movableOption = {

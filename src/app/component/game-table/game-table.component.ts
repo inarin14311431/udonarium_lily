@@ -332,6 +332,9 @@ export class GameTableComponent implements OnInit, OnDestroy, AfterViewInit {
     target.setProperty('--table-eye-x', eye.x.toFixed(1) + 'px');
     target.setProperty('--table-eye-y', eye.y.toFixed(1) + 'px');
     target.setProperty('--table-eye-z', eye.z.toFixed(1) + 'px');
+    // 地形の置物は視点の位置から描き直す(移動・拡大でも見え方が変わる)
+    tableView.eye = { x: eye.x, y: eye.y, z: eye.z };
+    EventSystem.trigger('TABLE_EYE_MOVED', {});
   }
 
   private setTransform(transformX: number, transformY: number, transformZ: number, rotateX: number, rotateY: number, rotateZ: number) {

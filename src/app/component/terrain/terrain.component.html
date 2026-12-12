@@ -60,8 +60,8 @@
   </div>
   <ng-container *ngIf="prop">
     <div class="prop-shadow is-pointer-events-none" *ngIf="isDropShadow" [ngStyle]="propShadowStyle"></div>
-    <div #propBillboard class="prop-billboard is-pointer-events-none" [ngStyle]="propStyle">
-      <vrm-figure [characterId]="terrain.identifier" [modelId]="terrain.modelIdentifier" [heightPx]="propHeight" [rotate]="terrain.rotate"
+    <div class="prop-billboard is-pointer-events-none" [ngStyle]="propStyle">
+      <vrm-figure [characterId]="terrain.identifier" [modelId]="terrain.modelIdentifier" [heightPx]="propHeight" [projection]="propProjection" [rotate]="terrain.rotate"
         [viewX]="viewRotateX" [viewY]="viewRotateY" [viewZ]="viewRotateZ"></vrm-figure>
     </div>
   </ng-container>

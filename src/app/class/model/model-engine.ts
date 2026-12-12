@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
 import type { ActionLayer } from './action';
 import { actionExpressions, applyActionBones } from './action-engine';
-import { FigureView, FRAME_SCALE } from './figure-view';
+import { FigureView, FRAME_SCALE, PropProjection } from './figure-view';
 import { Gait, MOTION_TUNE } from './piece-motion';
 import type { PoseLayer } from './pose';
 import { applyPose, buildRig, resetPose, Rig } from './pose-engine';
@@ -206,9 +206,10 @@ function shrinkTextures(root: THREE.Object3D, maxSize: number) {
 // WebGL の描画器は1つだけ持ち、結果を各コマの 2D canvas にコピーする
 let renderer: THREE.WebGLRenderer = null;
 let camera: THREE.OrthographicCamera = null;
-let rendererSize = 0;
+let rendererSize = '';
+let propCamera: THREE.PerspectiveCamera = null;
 
-function getRenderer(size: number): THREE.WebGLRenderer {
+function getRenderer(size: number, height: number = size): THREE.WebGLRenderer {
   if (!renderer) {
     renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
     renderer.setPixelRatio(1);
@@ -216,9 +217,9 @@ function getRenderer(size: number): THREE.WebGLRenderer {
     camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 40);
     renderer.domElement.addEventListener('webglcontextrestored', () => environment = null);
   }
-  if (rendererSize !== size) {
-    renderer.setSize(size, size, false);
-    rendererSize = size;
+  if (rendererSize !== `${size}x${height}`) {
+    renderer.setSize(size, height, false);
+    rendererSize = `${size}x${height}`;
   }
   return renderer;
 }
@@ -261,6 +262,44 @@ export function renderProp(model: LoadedModel, view: FigureView, target: HTMLCan
   model.scene.environment = environment;
   model.prop.content.rotation.y = turn * Math.PI / 180;
   capture(model, view, target, size, model.frame / 2);
+}
+
+// 地形の置物は、盤面の視点そのものから透視投影で描く(projection は figure-view の computePropProjection)
+export function renderPropView(model: LoadedModel, projection: PropProjection, target: HTMLCanvasElement, width: number, height: number, turn: number) {
+  let webgl = getRenderer(width, height);
+  if (!environment) {
+    let generator = new THREE.PMREMGenerator(webgl);
+    environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
+    generator.dispose();
+  }
+  model.scene.environment = environment;
+  model.prop.content.rotation.y = turn * Math.PI / 180;
+  model.pivot.rotation.z = 0;
+
+  let { eye, right, up, normal, light, distance, left, top } = projection;
+  if (!propCamera) propCamera = new THREE.PerspectiveCamera();
+  let basis = new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(right.x, right.y, right.z), new THREE.Vector3(up.x, up.y, up.z), new THREE.Vector3(normal.x, normal.y, normal.z));
+  propCamera.quaternion.setFromRotationMatrix(basis);
+  propCamera.position.set(eye.x, eye.y, eye.z);
+  let near = Math.max(0.01, distance * 0.05);
+  let far = distance + 40;
+  // 視点から見た板の上の範囲(視点が中心にないので、非対称の視錐台にする)
+  let relative = new THREE.Vector3(eye.x, eye.y + 0.5, eye.z);
+  let eyeU = relative.dot(new THREE.Vector3(right.x, right.y, right.z));
+  let eyeV = relative.dot(new THREE.Vector3(up.x, up.y, up.z));
+  let k = near / distance;
+  propCamera.projectionMatrix.makePerspective(
+    (left - eyeU) * k, (left + projection.width - eyeU) * k, (top - eyeV) * k, (top - projection.height - eyeV) * k, near, far);
+  propCamera.projectionMatrixInverse.copy(propCamera.projectionMatrix).invert();
+
+  model.light.position.set(light.x, light.y, light.z);
+  webgl.render(model.scene, propCamera);
+
+  if (target.width !== width || target.height !== height) [target.width, target.height] = [width, height];
+  let context = target.getContext('2d');
+  context.clearRect(0, 0, width, height);
+  context.drawImage(webgl.domElement, 0, 0);
 }
 
 // 指定の角度から平行投影で描いて、コマの canvas に写す

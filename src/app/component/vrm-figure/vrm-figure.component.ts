@@ -6,7 +6,7 @@ import { EventSystem } from '@udonarium/core/system';
 import { ActionSource } from '@udonarium/model/action';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { FaceMotionSource } from '@udonarium/model/face-motion';
-import { computeFigureView, FRAME_SCALE } from '@udonarium/model/figure-view';
+import { computeFigureView, FRAME_SCALE, PropProjection } from '@udonarium/model/figure-view';
 import { ModelStore } from '@udonarium/model/model-store';
 import type { LoadedModel } from '@udonarium/model/model-engine';
 import { PieceMotion } from '@udonarium/model/piece-motion';
@@ -29,6 +29,7 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
   @Input() characterId = '';
   @Input() modelId = '';
   @Input() heightPx = 100;
+  @Input() projection: PropProjection = null; // 地形の置物: 視点からの透視投影で描く
   @Input() rotate = 0;
   @Input() roll = 0;
   @Input() viewX = 50;
@@ -175,6 +176,7 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
 
   // 置物は動かないので、視点・向き・大きさが変わったときだけ描く。戻り値は実際に描いたか
   private drawProp(engine: typeof import('@udonarium/model/model-engine'), model: LoadedModel): boolean {
+    if (this.projection) return this.drawProjected(engine, model);
     let view = computeFigureView({ x: this.viewX, y: this.viewY, z: this.viewZ }, this.rotate, this.roll);
     let size = Math.round(this.heightPx * model.frame * window.devicePixelRatio * 2 / 64) * 64;
     size = Math.min(1024, Math.max(256, size));
@@ -202,6 +204,23 @@ export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
     context.clearRect(0, 0, size, size);
     context.drawImage(picture, 0, 0);
     return rendered;
+  }
+
+  private drawProjected(engine: typeof import('@udonarium/model/model-engine'), model: LoadedModel): boolean {
+    let projection = this.projection;
+    let turn = ((ModelCatalog.instance.find(this.modelId)?.turn || 0) + (this.flip ? 180 : 0)) % 360;
+    let [widthPx, heightPx] = [projection.width * this.heightPx, projection.height * this.heightPx];
+    let scale = Math.min(2 * window.devicePixelRatio, 1536 / Math.max(widthPx, heightPx));
+    let width = Math.max(16, Math.round(widthPx * scale / 16) * 16);
+    let height = Math.max(16, Math.round(heightPx * scale / 16) * 16);
+    let key = JSON.stringify([this.modelId, projection, width, height, turn],
+      (_, value) => typeof value === 'number' ? Math.round(value * 1000) / 1000 : value);
+    if (key === this.drawn) return false;
+    this.drawn = key;
+    let canvas = this.canvasRef.nativeElement;
+    canvas.style.transform = '';
+    engine.renderPropView(model, projection, canvas, width, height, turn);
+    return true;
   }
 
   private draw(engine: typeof import('@udonarium/model/model-engine')): boolean {

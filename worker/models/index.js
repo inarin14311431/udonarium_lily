@@ -1,6 +1,7 @@
 // VRMモデルの配信用 Worker。
 // R2 は非公開のまま、合言葉が合う相手にだけ models.json と VRM、actions.json と VRMA を返す。
 // 合言葉は Worker の Secret(ACCESS_KEY)に置き、ここには書かない。
+// 例外: 基本の一覧で "public": true を付けたものは、合言葉なしでも一覧と本体を返す(投稿されたものは公開にならない)。
 // 合言葉を知っている人は、VRM・置物(GLB)・エフェクト画像を自分で投稿できる(POST /upload)。
 // 投稿は user/<id> に「中身のない目印+メタ情報」として置き、一覧(models.json / effects.json)に自動で足して返す。
 
@@ -17,9 +18,11 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!['GET', 'POST', 'DELETE'].includes(request.method)) return reply(405, 'method not allowed', cors);
     if (!env.ACCESS_KEY) return reply(500, 'ACCESS_KEY is not set', cors);
+    const path = new URL(request.url).pathname;
+    // 合言葉を送ってこない人には、公開にしたものだけを返す。違う合言葉は断る
+    if (request.method === 'GET' && !request.headers.get('X-Model-Key')) return guest(env, path, cors);
     if (!(await isAllowed(request, env.ACCESS_KEY))) return reply(401, 'unauthorized', cors);
 
-    const path = new URL(request.url).pathname;
     const owner = await ownerHash(request);
 
     // 各自のアップロード(合言葉を知っている人が投稿でき、投稿した本人だけが消せる)
@@ -53,6 +56,50 @@ export default {
     return reply(404, 'not found', cors);
   }
 };
+
+// 合言葉なし。公開にしていないものは、あるかどうかも分からないように 401 を返す
+async function guest(env, path, cors) {
+  const list = path.match(/^\/(models|actions|effects)\.json$/);
+  if (list) {
+    return new Response(JSON.stringify(await publicEntries(env, `${list[1]}.json`)), {
+      headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+  }
+  const cache = 'private, max-age=31536000, immutable';
+  const file = path.match(/^\/files\/(.+)$/);
+  if (file && (FILE_NAME.test(file[1]) || PROP_NAME.test(file[1]))) {
+    const entries = await publicEntries(env, 'models.json');
+    if (entries.some(entry => entry.file === file[1] || entry.hqFile === file[1])) {
+      return serve(env, file[1], 'model/gltf-binary', cache, cors);
+    }
+  }
+  const action = path.match(/^\/actions\/([^/]+)$/);
+  if (action && ACTION_NAME.test(action[1])) {
+    const key = `actions/${action[1]}`;
+    if ((await publicEntries(env, 'actions.json')).some(entry => entry.file === key)) {
+      return serve(env, key, 'model/gltf-binary', cache, cors);
+    }
+  }
+  const effect = path.match(/^\/effects\/([^/]+)$/);
+  if (effect && EFFECT_NAME.test(effect[1])) {
+    const key = `effects/${effect[1]}`;
+    if ((await publicEntries(env, 'effects.json')).some(entry => entry.file === key)) {
+      return serve(env, key, EFFECT_TYPES[key.slice(key.lastIndexOf('.') + 1).toLowerCase()], cache, cors);
+    }
+  }
+  return reply(401, 'unauthorized', cors);
+}
+
+async function publicEntries(env, key) {
+  const object = await env.MODELS.get(key);
+  if (!object) return [];
+  try {
+    const list = JSON.parse(await object.text());
+    return Array.isArray(list) ? list.filter(entry => entry && entry.public === true) : [];
+  } catch (e) {
+    return [];
+  }
+}
 
 async function serve(env, key, type, cacheControl, cors) {
   const object = await env.MODELS.get(key);

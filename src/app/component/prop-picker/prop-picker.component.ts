@@ -16,6 +16,7 @@ import { PanelService } from 'service/panel.service';
         <button type="button" *ngFor="let entry of props" (click)="select(entry)">{{ entry.name }}</button>
         <p *ngIf="!props.length">置物が登録されていません</p>
         <button type="button" class="reload" (click)="catalog.load()">一覧を更新</button>
+        <model-selector *ngIf="catalog.guest" [character]="blank" [keyOnly]="true"></model-selector>
       </ng-container>
     </ng-container>
   `,

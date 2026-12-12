@@ -14,6 +14,7 @@ export class ModelSelectorComponent implements OnInit, OnDestroy {
   // キャラクターのほか、置物を載せる地形にも使う(modelScale のない対象は大きさの欄を出さない)
   @Input() character: { modelIdentifier: string, modelScale?: number, modelFlip?: boolean } = null;
   @Input() propsOnly = false;
+  @Input() keyOnly = false; // 合言葉の入力欄だけを出す
 
   accessKey = '';
   catalog = ModelCatalog.instance;

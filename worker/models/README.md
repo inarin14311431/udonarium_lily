@@ -31,6 +31,18 @@ npm install
 node shrink-vrm.mjs 元.vrm pluke-v1.vrm 2048
 ```
 
+## 合言葉なしで使えるようにする
+
+`models.json` `effects.json` `actions.json` の項目に `"public": true` を付けると、その項目だけは合言葉なしでも一覧に出て、本体も取得できます。
+
+```json
+{ "id": "rock01", "name": "岩", "file": "props/rock01-small.glb", "kind": "prop", "public": true }
+```
+
+- 公開にしたファイルは、URLを知っていれば誰でもダウンロードできます。**配ってよい素材だけ**に付けてください(VRM は作者の利用条件を確認する)。
+- 利用者が投稿したものは公開になりません(投稿時に `public` は保存されません)。
+- 公開にしたモデルで使うアクションやエフェクトも、合言葉なしで出したいなら、そちらの項目にも付けます。
+
 ## 公開
 
 1. Cloudflare の管理画面で R2 を有効にする(支払い方法の登録が必要になることがある)

@@ -86,7 +86,7 @@ export class ModelStore {
     let entry = catalog.find(id);
     if (!entry) {
       record.state = 'error';
-      record.message = '登録されていないモデルです';
+      record.message = catalog.guest ? '合言葉が必要なモデルです' : '登録されていないモデルです';
       return record;
     }
     record.state = 'loading';

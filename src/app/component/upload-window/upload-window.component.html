@@ -1,9 +1,9 @@
 <div class="upload" *ngIf="catalog.isEnabled">
-  <ng-container *ngIf="catalog.state !== 'ready'">
+  <ng-container *ngIf="catalog.state !== 'ready' || catalog.guest">
     <p class="hint">合言葉を入力して接続すると使えます。</p>
-    <model-selector [character]="blank"></model-selector>
+    <model-selector [character]="blank" [keyOnly]="true"></model-selector>
   </ng-container>
-  <ng-container *ngIf="catalog.state === 'ready'">
+  <ng-container *ngIf="catalog.state === 'ready' && !catalog.guest">
     <div class="tabs">
       <button type="button" [class.on]="kind === 'model'" (click)="setKind('model')">VRM(キャラクター)</button>
       <button type="button" [class.on]="kind === 'prop'" (click)="setKind('prop')">置物(GLB)</button>

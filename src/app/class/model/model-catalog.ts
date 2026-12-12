@@ -32,6 +32,7 @@ export class ModelCatalog {
   state: ModelCatalogState = 'disabled';
   message = '';
   entries: ModelEntry[] = [];
+  guest = false; // 合言葉なし(または違う)で、公開されているものだけを使っている
 
   private baseUrl = '';
   private accessKey = '';
@@ -81,7 +82,9 @@ export class ModelCatalog {
   }
 
   get requestHeaders(): { [name: string]: string } {
-    return { 'X-Model-Key': encodeURIComponent(this.accessKey), 'X-Owner-Token': this.ownerToken };
+    let headers: { [name: string]: string } = { 'X-Owner-Token': this.ownerToken };
+    if (this.accessKey && !this.guest) headers['X-Model-Key'] = encodeURIComponent(this.accessKey);
+    return headers;
   }
 
   // 投稿者の目印。このブラウザにだけ保存する乱数(消すと、前に投稿したものを自分では消せなくなる)
@@ -131,13 +134,21 @@ export class ModelCatalog {
   async load(): Promise<void> {
     if (!this.isEnabled) return;
     let generation = ++this.generation;
-    if (!this.accessKey) return this.update('locked', '合言葉を入力してください');
+    this.guest = !this.accessKey;
     this.update('loading', 'モデル一覧を読み込んでいます');
 
     try {
       let response = await fetch(`${this.baseUrl}/models.json`, { headers: this.requestHeaders, cache: 'no-store' });
       if (generation !== this.generation) return;
-      if (response.status === 401) return this.update('locked', '合言葉が違います');
+      let rejected = false;
+      if (response.status === 401 && !this.guest) {
+        // 合言葉が違っても、公開されているものは使えるようにする
+        rejected = true;
+        this.guest = true;
+        response = await fetch(`${this.baseUrl}/models.json`, { headers: this.requestHeaders, cache: 'no-store' });
+        if (generation !== this.generation) return;
+      }
+      if (response.status === 401) return this.update('locked', rejected ? '合言葉が違います' : '合言葉を入力してください');
       if (!response.ok) return this.update('error', `モデル一覧を読み込めません(${response.status})`);
 
       let list = await response.json();
@@ -153,7 +164,9 @@ export class ModelCatalog {
           uploaded: entry.uploaded === true,
           mine: entry.mine === true,
         }));
-      this.update('ready', '');
+      if (this.guest && !this.entries.length) return this.update('locked', rejected ? '合言葉が違います' : '合言葉を入力してください');
+      let notice = (rejected ? '合言葉が違います。' : '') + '公開されているものだけを表示しています';
+      this.update('ready', this.guest ? notice : '');
     } catch (reason) {
       console.warn(reason);
       if (generation === this.generation) this.update('error', 'モデル一覧のサーバーに接続できません');

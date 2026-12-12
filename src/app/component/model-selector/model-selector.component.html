@@ -1,7 +1,7 @@
 <div class="model-selector" *ngIf="catalog.isEnabled">
   <div class="row">
     <span>{{ propsOnly ? '置物' : 'VRMフィギュア' }}</span>
-    <ng-container *ngIf="catalog.state === 'ready'">
+    <ng-container *ngIf="catalog.state === 'ready' && !keyOnly">
       <select name="modelIdentifier" [(ngModel)]="character.modelIdentifier">
         <option value="">{{ propsOnly ? '使わない' : '使わない(画像を表示)' }}</option>
         <option *ngFor="let entry of entries" [value]="entry.id">{{ entry.kind === 'prop' ? '［置物］' : '' }}{{ entry.name }}</option>
@@ -9,14 +9,14 @@
       </select>
       <button type="button" (click)="catalog.load()">一覧を更新</button>
     </ng-container>
-    <ng-container *ngIf="catalog.state === 'locked' || catalog.state === 'error'">
+    <ng-container *ngIf="catalog.state === 'locked' || catalog.state === 'error' || (catalog.state === 'ready' && catalog.guest)">
       <input class="is-caret" type="password" name="modelAccessKey" placeholder="合言葉" autocomplete="off"
         [(ngModel)]="accessKey" (keydown.enter)="connect()">
       <button type="button" (click)="connect()" [disabled]="!accessKey">接続</button>
     </ng-container>
     <span class="message">{{ catalog.message }}</span>
   </div>
-  <div class="row" *ngIf="character.modelIdentifier && hasScale">
+  <div class="row" *ngIf="!keyOnly && character.modelIdentifier && hasScale">
     <span>{{ isProp ? '大きさ' : '身長' }}</span>
     <input type="range" name="modelScale" min="50" max="200" step="5" [(ngModel)]="character.modelScale">
     <span>{{ character.modelScale }}%</span>

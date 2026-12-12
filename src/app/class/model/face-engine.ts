@@ -9,6 +9,7 @@ import type { PoseLayer } from './pose';
 import { applyPose, resetPose } from './pose-engine';
 
 export interface FaceFrame {
+  character: string; // 表示するキャラクター
   time: number;     // 秒
   delta: number;    // 前の描画からの秒
   expressions: { [name: string]: number }; // 手動で選んだ表情
@@ -123,9 +124,15 @@ function pose(model: LoadedModel, frame: FaceFrame) {
   vrm.lookAt?.update(frame.delta);
   manager?.update();
   vrm.nodeConstraintManager?.update();
+  if (lastPosed.has(model) && lastPosed.get(model) !== frame.character) vrm.springBoneManager?.reset();
+  lastPosed.set(model, frame.character);
   vrm.springBoneManager?.update(Math.min(frame.delta, 1 / 20));
   vrm.materials?.forEach((material: any) => material.update?.(frame.delta));
 }
+
+// 同じ VRM を使うキャラクターを並べて表示すると、1つのモデルを交互に動かすことになる。
+// 髪などの揺れが相手の姿勢に引っ張られて暴れないように、切り替わったら揺れを最初の状態に戻す
+const lastPosed = new WeakMap<LoadedModel, string>();
 
 const strength = (layers: { weight: number }[]) => Math.min(1, layers.reduce((sum, layer) => sum + layer.weight, 0));
 

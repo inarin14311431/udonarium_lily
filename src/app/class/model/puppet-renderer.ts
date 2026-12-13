@@ -6,6 +6,15 @@ import { Puppet, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
 
 interface Box { x: number; y: number; w: number; h: number; }
 
+// 口の形。唇の絵から、列ごとの線の高さを読んで持つ
+interface Mouth {
+  left: number;        // 口の左端
+  width: number;
+  upper: Float32Array; // 列ごとの上唇の線の高さ
+  lower: Float32Array; // 列ごとの下唇の線の高さ
+  color: string;       // 口の中の地の色
+}
+
 // 首を振ったときに、どれだけ横にずれるか(顔を 0 とした奥行き)。正は手前
 const DEPTH: { [role in PuppetRole]: number } = {
   hairBack: -0.7, ear: -0.35, face: 0, neck: 0, blush: 0.25, nose: 0.55,
@@ -33,7 +42,8 @@ export class PuppetRenderer {
   private whole: Box;       // 全体
   private pivot: { x: number, y: number }; // 首の付け根(首を傾ける中心)
   private eyes: { [side: string]: { white: number, box: Box, top: number, bottom: number, travel: number, upper: number } } = {};
-  private mouth: { box: Box, centerX: number, lineY: number, width: number } = null;
+  private mouth: Mouth = null;
+  private lipWork: HTMLCanvasElement; // 下唇を曲げて描くための作業用
   private chinShadow: { canvas: HTMLCanvasElement, x: number, y: number } = null; // 顎が首に落とす影(自動)
   private work: HTMLCanvasElement;
   private workContext: CanvasRenderingContext2D;
@@ -64,16 +74,8 @@ export class PuppetRenderer {
       let travel = lash ? (lower ? lower.y + lower.h * 0.35 : eyeBox.y + eyeBox.h * 0.85) - (lash.y + lash.h * 0.82) : 0;
       this.eyes[side] = { white: white, box: expand(eyeBox, 0.25), top: eyeBox.y, bottom: bottom, travel: Math.max(0, travel), upper: upper };
     }
-    let upperLip = this.find('lipUpper', '');
-    let lowerLip = this.find('lipLower', '');
-    let lips = upperLip || lowerLip;
-    if (lips) {
-      let inside = boxes(layer => MOUTH.has(layer.role));
-      this.mouth = {
-        box: inside || lips, centerX: lips.x + lips.w / 2,
-        lineY: upperLip ? upperLip.y + upperLip.h * 0.7 : lips.y, width: (upperLip || lips).w,
-      };
-    }
+    this.mouth = this.makeMouth();
+    this.lipWork = document.createElement('canvas');
     this.work = document.createElement('canvas');
     this.workContext = this.work.getContext('2d');
     this.chinShadow = this.makeChinShadow();
@@ -183,7 +185,7 @@ export class PuppetRenderer {
         if (!doneMouth) this.drawMouthInside(context, m, dx, dy);
         doneMouth = true;
       } else if (role === 'lipLower' && this.mouth) {
-        context.drawImage(image, layer.x + dx, layer.y + dy + m.mouth * 24 * u);
+        this.drawLowerLip(context, image, layer, m, dx, dy);
       } else if (role === 'brow') {
         context.drawImage(image, layer.x + dx, layer.y + dy - m.browUp * 6 * u - (1 - Math.min(m.openL, m.openR)) * 2 * u);
       } else if (HAIR.has(role)) {
@@ -252,28 +254,107 @@ export class PuppetRenderer {
     context.drawImage(this.work, 0, 0, width, height, box.x + dx, box.y + dy, width, height);
   }
 
-  // 口の中は、開いた分だけの楕円で切り抜く
+  private makeMouth(): Mouth {
+    let upperIndex = this.layers.findIndex(layer => layer.role === 'lipUpper');
+    let lowerIndex = this.layers.findIndex(layer => layer.role === 'lipLower');
+    let main = 0 <= upperIndex ? upperIndex : lowerIndex;
+    if (main < 0) return null;
+    let left = this.layers[main].x;
+    let width = this.layers[main].w;
+    let upper = this.lipLine(main, left, width);
+    let lower = 0 <= lowerIndex && lowerIndex !== main ? this.lipLine(lowerIndex, left, width) : upper;
+    let inside = this.layers.findIndex(layer => layer.role === 'mouthInside');
+    return { left: left, width: width, upper: upper, lower: lower, color: 0 <= inside ? averageColor(this.images[inside]) : '#7a2e36' };
+  }
+
+  // 唇の絵の、列ごとの中心の高さ。絵のない列は隣の値でつなぐ
+  private lipLine(index: number, left: number, width: number): Float32Array {
+    let layer = this.layers[index];
+    let data = pixels(this.images[index]);
+    let line = new Float32Array(width).fill(NaN);
+    for (let column = 0; column < width; column++) {
+      let x = left + column - layer.x;
+      if (!data || x < 0 || data.width <= x) continue;
+      let sum = 0, weight = 0;
+      for (let y = 0; y < data.height; y++) {
+        let alpha = data.data[(y * data.width + x) * 4 + 3];
+        if (alpha < 32) continue;
+        sum += y * alpha;
+        weight += alpha;
+      }
+      if (weight) line[column] = layer.y + sum / weight;
+    }
+    let last = line.find(value => !isNaN(value)) ?? layer.y + layer.h / 2;
+    for (let column = 0; column < width; column++) {
+      if (isNaN(line[column])) line[column] = last;
+      else last = line[column];
+    }
+    return line;
+  }
+
+  // 口が開く量。口の端は動かさず、中央ほど大きく下げる。「う」「お」は開く幅を内側に寄せる
+  private drop(x: number, m: Parameters): number {
+    let mouth = this.mouth;
+    let span = Math.min(1, Math.max(0.6, m.wide));
+    let t = ((x - mouth.left) / mouth.width - 0.5) * 2 / span;
+    if (1 <= Math.abs(t)) return 0;
+    return m.mouth * 24 * this.unit * Math.pow(1 - t * t, 1 === m.wide ? 0.75 : 0.55);
+  }
+
+  // 下唇は列ごとに下げて曲げる(回転中に継ぎ目が出ないよう、先に作業用の絵を作る)
+  private drawLowerLip(context: CanvasRenderingContext2D, image: ImageBitmap, layer: PuppetLayer, m: Parameters, dx: number, dy: number) {
+    if (m.mouth <= 0.04) {
+      context.drawImage(image, layer.x + dx, layer.y + dy);
+      return;
+    }
+    let width = layer.w, height = layer.h + Math.ceil(24 * this.unit);
+    if (this.lipWork.width < width || this.lipWork.height < height) {
+      this.lipWork.width = Math.max(this.lipWork.width, width);
+      this.lipWork.height = Math.max(this.lipWork.height, height);
+    }
+    let work = this.lipWork.getContext('2d');
+    work.clearRect(0, 0, this.lipWork.width, this.lipWork.height);
+    for (let column = 0; column < width; column++) {
+      work.drawImage(image, column, 0, 1, layer.h, column, this.drop(layer.x + column + 0.5, m), 1, layer.h);
+    }
+    context.drawImage(this.lipWork, 0, 0, width, height, layer.x + dx, layer.y + dy, width, height);
+  }
+
+  // 口の中は、上唇の線と下げた下唇の線にはさまれた形で切り抜く
   private drawMouthInside(context: CanvasRenderingContext2D, m: Parameters, dx: number, dy: number) {
     if (!this.mouth || m.mouth <= 0.04) return;
     let u = this.unit;
-    let open = m.mouth * 24 * u;
     let mouth = this.mouth;
+    let open = m.mouth * 24 * u;
+    let bottomOf = (column: number) => {
+      let gap = Math.min(4 * u, Math.max(0, mouth.lower[column] - mouth.upper[column]));
+      return mouth.upper[column] + gap + this.drop(mouth.left + column + 0.5, m);
+    };
+    let top = Infinity, bottom = -Infinity;
+
     context.save();
     context.beginPath();
-    let rx = mouth.width * 0.42 * (0.75 + 0.25 * m.mouth) * m.wide;
-    let ry = Math.max(1, open * 0.55 + 2 * u);
-    context.ellipse(mouth.centerX + dx, mouth.lineY + open * 0.5 + dy, rx, ry, 0, 0, Math.PI * 2);
+    for (let column = 0; column < mouth.width; column++) {
+      context.lineTo(mouth.left + column + 0.5 + dx, mouth.upper[column] + dy);
+      top = Math.min(top, mouth.upper[column]);
+    }
+    for (let column = mouth.width - 1; 0 <= column; column--) {
+      let y = bottomOf(column);
+      context.lineTo(mouth.left + column + 0.5 + dx, y + dy);
+      bottom = Math.max(bottom, y);
+    }
+    context.closePath();
     context.clip();
+
+    context.fillStyle = mouth.color;
+    context.fillRect(mouth.left + dx, top + dy, mouth.width, bottom - top);
     this.layers.forEach((layer, index) => {
       if (!MOUTH.has(layer.role)) return;
       let image = this.images[index];
       context.globalCompositeOperation = COMPOSITE[layer.blend] || 'source-over';
       if (layer.role === 'mouthInside') {
-        context.save();
-        context.translate(layer.x + dx, mouth.lineY + dy);
-        context.scale(1, Math.max(0.15, m.mouth));
-        context.drawImage(image, 0, layer.y - mouth.lineY - 6 * u);
-        context.restore();
+        // 開いた形いっぱいに広げる
+        context.drawImage(image, mouth.left + dx, top + dy, mouth.width, bottom - top);
       } else if (layer.role === 'teethUpper') {
         context.drawImage(image, layer.x + dx, layer.y + dy + 6 * u);
       } else if (layer.role === 'teethLower') {
@@ -284,6 +365,28 @@ export class PuppetRenderer {
     });
     context.restore();
   }
+}
+
+// 絵の画素を読む(読めなければ null)
+function pixels(image: ImageBitmap): ImageData {
+  if (!image || !image.width || !image.height) return null;
+  let canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  let context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0);
+  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+function averageColor(image: ImageBitmap): string {
+  let data = pixels(image);
+  let sum = [0, 0, 0], weight = 0;
+  for (let i = 0; data && i < data.data.length; i += 4) {
+    let alpha = data.data[i + 3];
+    for (let c = 0; c < 3; c++) sum[c] += data.data[i + c] * alpha;
+    weight += alpha;
+  }
+  return weight ? `rgb(${sum.map(value => Math.round(value / weight)).join(', ')})` : '#7a2e36';
 }
 
 interface Parameters {

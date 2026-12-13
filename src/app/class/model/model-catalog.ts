@@ -6,14 +6,14 @@ export interface ModelEntry {
   file: string;
   size?: number;
   hqFile?: string;
-  kind?: 'prop';   // 置物(骨のない GLB)。省略時は VRM
+  kind?: 'prop' | 'face2d'; // 置物(骨のない GLB) / 2Dの顔(.p2d。顔ウィンドウだけで使う)。省略時は VRM
   height?: number; // 置物の高さ(マス)
   turn?: number;   // 置物の向きの補正(度)
   uploaded?: boolean; // 利用者が投稿したもの
   mine?: boolean;     // このブラウザから投稿したもの(削除できる)
 }
 
-export type UploadKind = 'model' | 'prop' | 'effect' | 'action';
+export type UploadKind = 'model' | 'prop' | 'effect' | 'action' | 'face2d';
 
 // disabled: models.url が未設定 / locked: 合言葉が未入力か違う
 export type ModelCatalogState = 'disabled' | 'locked' | 'loading' | 'ready' | 'error';
@@ -70,6 +70,10 @@ export class ModelCatalog {
 
   isProp(id: string): boolean {
     return this.find(id)?.kind === 'prop';
+  }
+
+  isFace2d(id: string): boolean {
+    return this.find(id)?.kind === 'face2d';
   }
 
   fileUrl(file: string): string {
@@ -158,7 +162,7 @@ export class ModelCatalog {
         .map(entry => ({
           ...entry,
           name: String(entry.name || entry.id),
-          kind: entry.kind === 'prop' ? 'prop' : undefined,
+          kind: entry.kind === 'prop' || entry.kind === 'face2d' ? entry.kind : undefined,
           height: 0 < Number(entry.height) ? Number(entry.height) : 1,
           turn: Number(entry.turn) || 0,
           uploaded: entry.uploaded === true,

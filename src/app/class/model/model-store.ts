@@ -118,7 +118,8 @@ export class ModelStore {
     this.notify(id);
   }
 
-  private async download(url: string, expectedSize: number, onProgress: (percent: number) => void): Promise<ArrayBuffer> {
+  // 2Dの顔(puppet-store)も同じ保存先を使う
+  async download(url: string, expectedSize: number, onProgress: (percent: number) => void): Promise<ArrayBuffer> {
     let cache: Cache = null;
     try {
       cache = await window.caches.open(CACHE_NAME);

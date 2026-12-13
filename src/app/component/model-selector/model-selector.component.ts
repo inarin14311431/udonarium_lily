@@ -12,7 +12,7 @@ import { ModelStore } from '@udonarium/model/model-store';
 })
 export class ModelSelectorComponent implements OnInit, OnDestroy {
   // キャラクターのほか、置物を載せる地形にも使う(modelScale のない対象は大きさの欄を出さない)
-  @Input() character: { modelIdentifier: string, modelScale?: number, modelFlip?: boolean } = null;
+  @Input() character: { modelIdentifier: string, modelScale?: number, modelFlip?: boolean, faceIdentifier?: string } = null;
   @Input() propsOnly = false;
   @Input() keyOnly = false; // 合言葉の入力欄だけを出す
 
@@ -30,7 +30,14 @@ export class ModelSelectorComponent implements OnInit, OnDestroy {
     EventSystem.unregister(this);
   }
 
-  get entries() { return this.propsOnly ? this.catalog.entries.filter(entry => entry.kind === 'prop') : this.catalog.entries; }
+  get entries() {
+    return this.propsOnly ? this.catalog.entries.filter(entry => entry.kind === 'prop') : this.catalog.entries.filter(entry => entry.kind !== 'face2d');
+  }
+  get faces() { return this.catalog.entries.filter(entry => entry.kind === 'face2d'); }
+  get hasFace(): boolean { return this.character.faceIdentifier !== undefined && !this.propsOnly; }
+  get isUnknownFace(): boolean {
+    return !!this.character.faceIdentifier && !this.catalog.isFace2d(this.character.faceIdentifier);
+  }
   get hasScale(): boolean { return this.character.modelScale !== undefined; }
 
   get isUnknownModel(): boolean {

@@ -16,6 +16,15 @@
     </ng-container>
     <span class="message">{{ catalog.message }}</span>
   </div>
+  <div class="row" *ngIf="!keyOnly && hasFace && catalog.state === 'ready'">
+    <span>2Dの顔</span>
+    <select name="faceIdentifier" [(ngModel)]="character.faceIdentifier" title="顔ウィンドウに出す2Dの顔。選ぶとVRMより優先します">
+      <option value="">使わない</option>
+      <option *ngFor="let entry of faces" [value]="entry.id">{{ entry.name }}</option>
+      <option *ngIf="isUnknownFace" [value]="character.faceIdentifier">登録されていない2Dの顔</option>
+    </select>
+    <span class="message" *ngIf="!faces.length">投稿画面の「2Dの顔」から登録できます</span>
+  </div>
   <div class="row" *ngIf="!keyOnly && character.modelIdentifier && hasScale">
     <span>{{ isProp ? '大きさ' : '身長' }}</span>
     <input type="range" name="modelScale" min="50" max="200" step="5" [(ngModel)]="character.modelScale">

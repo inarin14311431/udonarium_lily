@@ -403,7 +403,7 @@ export class GameCharacterComponent implements OnInit, OnDestroy, AfterViewInit 
       },
       ContextMenuSeparator,
       { name: '詳細を表示', action: () => { this.showDetail(this.gameCharacter); } },
-      ...(this.gameCharacter.modelIdentifier && ModelCatalog.instance.isEnabled && !this.isProp
+      ...((this.gameCharacter.modelIdentifier || this.gameCharacter.faceIdentifier) && ModelCatalog.instance.isEnabled && !this.isProp
         ? [{ name: '顔ウィンドウを開く', action: () => { FaceWindowComponent.open(this.panelService, this.gameCharacter, position); } }]
         : []),
       ...(this.isProp ? [] : this.ownerMenu()),

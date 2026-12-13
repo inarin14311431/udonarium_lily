@@ -26,6 +26,8 @@ export class GameCharacter extends TabletopObject {
   @SyncVar() modelIdentifier: string = '';
   @SyncVar() modelScale: number = 100;
   @SyncVar() modelFlip: boolean = false; // 置物の正面を反転
+  // 顔ウィンドウに出す2Dの顔(.p2d)。あればVRMより優先する
+  @SyncVar() faceIdentifier: string = '';
   // 顔ウィンドウの表情(名前をカンマ区切り)と強さ(%)。部屋の全員で共有する
   @SyncVar() faceExpression: string = '';
   @SyncVar() faceExpressionWeight: number = 100;

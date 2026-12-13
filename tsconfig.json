@@ -19,6 +19,9 @@
       "dom"
     ],
     "paths": {
+      "util": [
+        "src/shims/util.ts"
+      ],
       "@udonarium/*": [
         "src/app/class/*"
       ],

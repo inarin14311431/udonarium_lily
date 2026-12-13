@@ -1,12 +1,15 @@
 import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 
 import { EventSystem } from '@udonarium/core/system';
 import { ActionCatalog } from '@udonarium/model/action';
 import { EffectCatalog } from '@udonarium/model/effect';
 import { ModelCatalog, UploadKind } from '@udonarium/model/model-catalog';
+import { isPuppetData, readPuppetHeader } from '@udonarium/model/puppet-format';
 
-const LIMIT_MB = { model: 50, prop: 30, effect: 3, action: 10 };
-const ACCEPT = { model: '.vrm', prop: '.glb', effect: '.png,.webp,.gif,image/png,image/webp,image/gif', action: '.vrma' };
+const LIMIT_MB = { model: 50, prop: 30, effect: 3, action: 10, face2d: 20 };
+const PSD_LIMIT_MB = 300; // PSDはこの画面で .p2d に変換してから送る
+const ACCEPT = { model: '.vrm', prop: '.glb', effect: '.png,.webp,.gif,image/png,image/webp,image/gif', action: '.vrma', face2d: '.psd,.p2d' };
 
 // VRM・置物(GLB)・エフェクト画像・アクション(VRMA)を、各自が投稿する画面。合言葉が合っている人だけが使える
 @Component({
@@ -39,12 +42,26 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
   end = 'hold';
   view = 'full';
   agreed = false;
+  converting = false;
+  warnings: string[] = [];
+  layerCount = 0;
 
   progress = -1;
   message = '';
   failed = false;
 
-  constructor(private changeDetector: ChangeDetectorRef) { }
+  constructor(private changeDetector: ChangeDetectorRef, private sanitizer: DomSanitizer) { }
+
+  // blob: の URL は Angular に unsafe 扱いされるので、自分で作ったものだけ通す
+  private safePreview: SafeUrl = null;
+  private safePreviewOf = '';
+  get previewSrc(): SafeUrl {
+    if (this.safePreviewOf !== this.previewUrl) {
+      this.safePreviewOf = this.previewUrl;
+      this.safePreview = this.previewUrl ? this.sanitizer.bypassSecurityTrustUrl(this.previewUrl) : null;
+    }
+    return this.safePreview;
+  }
 
   ngOnInit() {
     EventSystem.register(this)
@@ -60,7 +77,8 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
 
   get accept(): string { return ACCEPT[this.kind]; }
   get limit(): number { return LIMIT_MB[this.kind]; }
-  get busy(): boolean { return 0 <= this.progress; }
+  get psdLimit(): number { return PSD_LIMIT_MB; }
+  get busy(): boolean { return 0 <= this.progress || this.converting; }
   get named(): boolean { return this.kind === 'effect' || this.kind === 'action'; } // 「@名前」で呼ぶ種類
   get canUpload(): boolean { return !!this.file && !!this.name.trim() && this.agreed && !this.busy; }
 
@@ -84,6 +102,7 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
     this.clearPreview();
     this.file = null;
     if (!file) return;
+    if (this.kind === 'face2d') return this.chooseFace(file);
     if (this.limit * 1024 * 1024 < file.size) return this.fail(`大きすぎます(${this.limit}MBまで)`);
     this.file = file;
     this.name = file.name.replace(/\.[^.]+$/, '').slice(0, this.named ? 24 : 40);
@@ -96,6 +115,42 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
         this.changeDetector.markForCheck();
       };
       image.src = this.previewUrl;
+    }
+  }
+
+  // 2Dの顔: PSD はこの場で .p2d に変換する。.p2d はそのまま送る
+  private async chooseFace(file: File) {
+    let name = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
+    this.warnings = [];
+    this.layerCount = 0;
+    try {
+      if (/\.psd$/i.test(file.name)) {
+        if (PSD_LIMIT_MB * 1024 * 1024 < file.size) return this.fail(`PSDが大きすぎます(${PSD_LIMIT_MB}MBまで)`);
+        this.converting = true;
+        this.message = 'PSDを読み込んでいます…';
+        this.changeDetector.markForCheck();
+        let { convertPsd } = await import('@udonarium/model/psd-to-puppet');
+        let result = await convertPsd(file, name);
+        if (this.limit * 1024 * 1024 < result.blob.size) return this.fail(`変換後も大きすぎます(${this.limit}MBまで)。PSDの解像度を下げてください`);
+        this.file = new File([result.blob], name + '.p2d', { type: 'application/octet-stream' });
+        this.warnings = result.warnings;
+        this.layerCount = result.layers.length;
+        this.previewUrl = URL.createObjectURL(result.preview);
+        this.message = '';
+      } else {
+        if (this.limit * 1024 * 1024 < file.size) return this.fail(`大きすぎます(${this.limit}MBまで)`);
+        let data = await file.arrayBuffer();
+        if (!isPuppetData(data)) return this.fail('2Dの顔(.p2d)のファイルではありません');
+        this.layerCount = readPuppetHeader(data).header.layers.length;
+        this.file = file;
+      }
+      this.name = name;
+    } catch (reason) {
+      console.warn(reason);
+      this.fail('PSDを変換できませんでした: ' + String(reason?.message || reason));
+    } finally {
+      this.converting = false;
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -146,6 +201,8 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
     this.file = null;
     this.name = '';
     this.agreed = false;
+    this.warnings = [];
+    this.layerCount = 0;
     if (!keepMessage) { this.message = ''; this.failed = false; }
   }
 

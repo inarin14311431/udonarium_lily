@@ -16,6 +16,7 @@ import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
 import { findPose, POSES, PoseSource } from '@udonarium/model/pose';
 import { PoseLink } from '@udonarium/model/pose-link';
+import { PuppetRecord, PuppetStore } from '@udonarium/model/puppet-store';
 import { PanelOption, PanelService } from 'service/panel.service';
 
 type FaceEngine = typeof import('@udonarium/model/face-engine');
@@ -60,6 +61,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   private static lastTime = 0;
 
   private modelId = '';
+  private puppetId = '';
+  private puppet: PuppetRecord = null; // 2Dの顔。髪の揺れなどを窓ごとに持つ
   private idle = new IdleMotion();
   private expressionCache: { record: ModelRecord, list: ExpressionInfo[] } = { record: null, list: [] };
 
@@ -104,12 +107,17 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     return FaceWindowComponent.windows.some(item => item !== except && item.characterIdentifier === identifier);
   }
 
-  // 盤面にいるVRMのキャラクター
+  // 盤面にいる、VRMか2Dの顔を持つキャラクター
   get characters(): GameCharacter[] {
     return ObjectStore.instance.getObjects<GameCharacter>(GameCharacter)
-      .filter(character => character.modelIdentifier && character.location.name === 'table'
-        && !ModelCatalog.instance.isProp(character.modelIdentifier));
+      .filter(character => character.location.name === 'table' && (character.faceIdentifier
+        || (character.modelIdentifier && !ModelCatalog.instance.isProp(character.modelIdentifier))));
   }
+
+  // 2Dの顔を出しているか(VRMより優先する)
+  get isPuppet(): boolean { return !!this.character?.faceIdentifier; }
+  // VRMのポーズやアクションが使えるか(2Dの顔だけのキャラクターでは使えない)
+  get hasFigure(): boolean { return !!this.character?.modelIdentifier; }
 
   get isMine(): boolean { return isMyCharacter(this.character); }
   get canControl(): boolean { return canControlFace(this.character); }
@@ -188,16 +196,22 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
       return this.characterIdentifier ? 'このキャラクターは削除されました'
         : '盤面にVRMのキャラクターがいません。キャラクターシートの「VRMフィギュア」欄で割り当ててください';
     }
-    if (!character.modelIdentifier) return 'VRMが割り当てられていません';
+    if (!character.modelIdentifier && !character.faceIdentifier) return 'VRMも2Dの顔も割り当てられていません';
     let catalog = ModelCatalog.instance;
     if (!catalog.isEnabled) return 'VRMの配信先が設定されていません';
     if (catalog.state === 'locked') return `${catalog.message}(キャラクターシートのVRMフィギュア欄)`;
+    if (character.faceIdentifier) {
+      let puppet = this.puppet;
+      if (!puppet || puppet.state === 'ready') return '';
+      return puppet.state === 'loading' ? `2Dの顔を読込中 ${puppet.progress}%` : puppet.message;
+    }
     let record = this.record;
     if (!record || record.state === 'ready') return '';
     return record.state === 'loading' ? `モデル読込中 ${record.progress}%` : record.message;
   }
 
   get expressions(): ExpressionInfo[] {
+    if (this.isPuppet) return []; // 2Dの顔には、名前で選ぶ表情がない
     let record = this.record;
     if (!record || record.state !== 'ready') return [];
     if (this.expressionCache.record !== record) {
@@ -285,6 +299,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
       this.camera.stop();
     }
     this.useModel('');
+    this.usePuppet('');
     if (FaceWindowComponent.windows.length) return;
     this.camera.stop();
     cancelAnimationFrame(FaceWindowComponent.frame);
@@ -299,6 +314,13 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (id) ModelStore.instance.retain(id);
   }
 
+  private usePuppet(id: string) {
+    if (id === this.puppetId && (this.puppet?.state !== 'waiting' || !id)) return;
+    this.puppet?.renderer?.dispose();
+    this.puppetId = id;
+    this.puppet = id ? PuppetStore.instance.open(id) : null;
+  }
+
   // 約30fpsで描く。裏のタブでは requestAnimationFrame が止まる
   private static tick = (now: number) => {
     FaceWindowComponent.frame = requestAnimationFrame(FaceWindowComponent.tick);
@@ -311,7 +333,9 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private draw(time: number, delta: number) {
     let character = this.character;
-    this.useModel(character && ModelCatalog.instance.isEnabled ? character.modelIdentifier : '');
+    let enabled = character && ModelCatalog.instance.isEnabled;
+    this.usePuppet(enabled ? character.faceIdentifier : '');
+    this.useModel(enabled && !character.faceIdentifier ? character.modelIdentifier : '');
     let record = this.record;
 
     // 時間で戻ったポーズのボタン表示を合わせる
@@ -331,6 +355,14 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
+    }
+
+    if (this.puppet) {
+      let renderer = this.puppet.state === 'ready' ? this.puppet.renderer : null;
+      if (!renderer) return canvas.getContext('2d').clearRect(0, 0, width, height);
+      let received = FaceMotionSource.get(character.identifier);
+      renderer.draw(canvas, received || this.idle.next(time, true), { zoom: this.zoom / 100, time: time, delta: delta });
+      return;
     }
 
     if (!record || record.state !== 'ready') {

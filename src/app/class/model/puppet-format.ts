@@ -1,0 +1,142 @@
+// 2Dの顔(パーツ分けした立ち絵)の独自形式 .p2d。three.js を使わない。
+//
+// ファイルの並び: "P2D1" / ヘッダーの長さ(uint32, little endian) / ヘッダー(UTF-8 の JSON) / 画像を順に連結
+// 画像はレイヤーごとに、不透明な範囲だけを切り出した PNG か WebP。位置はヘッダーの x, y(キャンバス上の左上)。
+// レイヤーは PSD と同じく、奥から手前の順に並べる。
+
+export const PUPPET_MAGIC = 'P2D1';
+export const PUPPET_VERSION = 1;
+
+// 動かし方を決める役割。PSD のレイヤー名から判定する(roleOf)。L / R は「向かって左 / 右」
+export type PuppetRole =
+  | 'face' | 'ear' | 'blush' | 'nose' | 'neck'
+  | 'eyeWhite' | 'iris' | 'pupil' | 'eyeHighlight' | 'lashUpper' | 'lashLower' | 'crease' | 'brow'
+  | 'lipUpper' | 'lipLower' | 'teethUpper' | 'teethLower' | 'tongue' | 'mouthInside'
+  | 'hairFront' | 'hairSide' | 'hairBack' | 'hairHighlight' | 'hairShadow' | 'hat'
+  | 'body';
+
+export type PuppetSide = 'L' | 'R' | '';
+export type PuppetBlend = 'normal' | 'multiply' | 'add' | 'screen';
+
+export interface PuppetLayer {
+  name: string;
+  role: PuppetRole;
+  side: PuppetSide;
+  blend: PuppetBlend;
+  opacity: number; // 0〜1
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  offset: number; // 画像の位置(画像の並びの先頭から)
+  length: number;
+  mime: string;
+}
+
+export interface PuppetHeader {
+  format: 'p2d';
+  version: number;
+  name: string;
+  width: number;
+  height: number;
+  layers: PuppetLayer[];
+}
+
+export interface Puppet {
+  header: PuppetHeader;
+  images: ImageBitmap[]; // layers と同じ順
+}
+
+// 役割の判定。上から順に試し、最初に当てはまったものを使う。日本語の名前(Live2D-Parts-Splitter の名前を含む)と英語の名前を受け付ける
+const RULES: [PuppetRole, RegExp][] = [
+  ['eyeHighlight', /瞳ハイライト|目ハイライト|eye.?h(igh)?l(ight)?|catch.?light/i],
+  ['hairHighlight', /髪ハイライト|天使の輪|hair.?h(igh)?l(ight)?|angel.?ring/i],
+  ['hairShadow', /前髪.*影|影.*前髪|髪.*影|影.*髪|sh(adow)?.?bang|hair.?shadow/i],
+  ['pupil', /瞳孔|pupil/i],
+  ['iris', /虹彩|瞳|iris/i],
+  ['eyeWhite', /白目|sclera|eye.?white/i],
+  ['lashLower', /下まつ毛|下睫毛|涙袋|lash.?low|lower.?lash/i],
+  ['lashUpper', /上まつ毛|上睫毛|まつ毛|睫毛|アイライン|lash|eyeliner/i],
+  ['crease', /二重|crease/i],
+  ['brow', /眉|brow/i],
+  ['teethLower', /下の歯|teeth.?low|lower.?teeth/i],
+  ['teethUpper', /歯|teeth/i],
+  ['tongue', /舌|tongue/i],
+  ['mouthInside', /口内|口の中|mouth.?(in|cavity)/i],
+  ['lipLower', /下唇|lip.?low|lower.?lip/i],
+  ['lipUpper', /上唇|唇|lip/i],
+  ['blush', /頬|チーク|blush|cheek/i],
+  ['nose', /鼻|nose/i],
+  ['ear', /耳|ear/i],
+  ['hat', /帽子|ベレー|頭飾り|hat|beret|cap\b/i],
+  ['hairBack', /後ろ髪|後髪|髪.*後|hair.?back|back.?hair/i],
+  ['hairSide', /横髪|もみあげ|side.?(hair|lock)|temple/i],
+  ['hairFront', /前髪|頭頂|アホ毛|ヘアピン|髪|bang|crown|ahoge|hair/i],
+  ['neck', /首|顎|neck|chin/i],
+  ['face', /顔|輪郭|face|skin/i],
+];
+
+export function roleOf(name: string): { role: PuppetRole, side: PuppetSide } {
+  let text = name.normalize('NFKC');
+  let role: PuppetRole = 'body';
+  // 首の影・首元のリボンは体として扱う
+  if (!/影.*首|首.*影|首元|リボン|ribbon|collar|襟/i.test(text) || /顎|chin/i.test(text)) {
+    for (let [candidate, pattern] of RULES) {
+      if (pattern.test(text)) { role = candidate; break; }
+    }
+  }
+  return { role: role, side: sideOf(text) };
+}
+
+function sideOf(text: string): PuppetSide {
+  if (/向かって左|画面左|viewer.?s?.?left|(^|[_\-\s])L($|[_\-\s.])|_l$|left/i.test(text)) return 'L';
+  if (/向かって右|画面右|viewer.?s?.?right|(^|[_\-\s])R($|[_\-\s.])|_r$|right/i.test(text)) return 'R';
+  return '';
+}
+
+export function blendOf(mode: string): PuppetBlend {
+  mode = (mode || '').toLowerCase();
+  if (mode.includes('multiply')) return 'multiply';
+  if (mode.includes('screen')) return 'screen';
+  if (mode.includes('add') || mode.includes('dodge') || mode.includes('lighter')) return 'add';
+  return 'normal';
+}
+
+// 1つのファイルにまとめる
+export async function encodePuppet(header: Omit<PuppetHeader, 'format' | 'version'>, images: Blob[]): Promise<Blob> {
+  let offset = 0;
+  let layers = header.layers.map((layer, index) => {
+    let item = { ...layer, offset: offset, length: images[index].size, mime: images[index].type || 'image/png' };
+    offset += images[index].size;
+    return item;
+  });
+  let json = new TextEncoder().encode(JSON.stringify({ ...header, format: 'p2d', version: PUPPET_VERSION, layers: layers }));
+  let head = new Uint8Array(8);
+  head.set(new TextEncoder().encode(PUPPET_MAGIC), 0);
+  new DataView(head.buffer).setUint32(4, json.byteLength, true);
+  return new Blob([head, json, ...images], { type: 'application/octet-stream' });
+}
+
+export function isPuppetData(data: ArrayBuffer): boolean {
+  return 8 <= data.byteLength && new TextDecoder().decode(new Uint8Array(data, 0, 4)) === PUPPET_MAGIC;
+}
+
+export function readPuppetHeader(data: ArrayBuffer): { header: PuppetHeader, imageStart: number } {
+  if (!isPuppetData(data)) throw new Error('not a p2d file');
+  let length = new DataView(data).getUint32(4, true);
+  if (data.byteLength < 8 + length) throw new Error('broken p2d header');
+  let header = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 8, length))) as PuppetHeader;
+  if (header.format !== 'p2d' || !Array.isArray(header.layers) || !(0 < header.width) || !(0 < header.height)) {
+    throw new Error('unsupported p2d header');
+  }
+  return { header: header, imageStart: 8 + length };
+}
+
+export async function decodePuppet(data: ArrayBuffer): Promise<Puppet> {
+  let { header, imageStart } = readPuppetHeader(data);
+  let images = await Promise.all(header.layers.map(layer => {
+    let blob = new Blob([new Uint8Array(data, imageStart + layer.offset, layer.length)], { type: layer.mime });
+    return createImageBitmap(blob);
+  }));
+  return { header: header, images: images };
+}

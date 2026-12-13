@@ -9,6 +9,7 @@
       <button type="button" [class.on]="kind === 'prop'" (click)="setKind('prop')">置物(GLB)</button>
       <button type="button" [class.on]="kind === 'effect'" (click)="setKind('effect')">エフェクト(画像)</button>
       <button type="button" [class.on]="kind === 'action'" (click)="setKind('action')">アクション(VRMA)</button>
+      <button type="button" [class.on]="kind === 'face2d'" (click)="setKind('face2d')">2Dの顔(PSD)</button>
     </div>
 
     <div class="row">
@@ -16,8 +17,13 @@
         <input type="file" [accept]="accept" (change)="choose($event)" [disabled]="busy" style="display: none;">
       </label>
       <span class="file" *ngIf="file">{{ file.name }}({{ (file.size / 1024 / 1024) | number: '1.1-1' }}MB)</span>
-      <span class="hint" *ngIf="!file">{{ limit }}MBまで</span>
+      <span class="hint" *ngIf="!file && kind !== 'face2d'">{{ limit }}MBまで</span>
+      <span class="hint" *ngIf="!file && kind === 'face2d'">パーツ分けしたPSD({{ psdLimit }}MBまで)か .p2d</span>
     </div>
+    <p class="hint" *ngIf="kind === 'face2d' && !file">
+      顔ウィンドウだけで使う、動く2Dの顔です。レイヤー名(例: 白目_向かって左、上まつ毛_向かって右、口_上唇ライン、前髪、顔ベース)でパーツの役割を判断します。
+      PSDはこのブラウザの中で変換するので、元のPSDは送りません。
+    </p>
 
     <ng-container *ngIf="file">
       <div class="row">
@@ -49,9 +55,19 @@
         </select>
       </div>
 
+      <ng-container *ngIf="kind === 'face2d'">
+        <div class="row preview" *ngIf="previewUrl">
+          <img [src]="previewSrc" alt=""><span class="hint">{{ layerCount }}パーツ</span>
+        </div>
+        <div class="row" *ngIf="!previewUrl && layerCount"><span class="hint">{{ layerCount }}パーツ</span></div>
+        <ul class="warnings" *ngIf="warnings.length">
+          <li *ngFor="let warning of warnings">{{ warning }}</li>
+        </ul>
+      </ng-container>
+
       <ng-container *ngIf="kind === 'effect'">
         <div class="row preview" *ngIf="previewUrl">
-          <img [src]="previewUrl" alt="" [class.pixel]="pixel"><span class="hint">{{ previewSize }}</span>
+          <img [src]="previewSrc" alt="" [class.pixel]="pixel"><span class="hint">{{ previewSize }}</span>
         </div>
         <div class="row">
           <span class="label">出し方</span>
@@ -100,7 +116,7 @@
     <h3>投稿されたもの</h3>
     <ul class="posted">
       <li *ngFor="let entry of posted">
-        <span class="kind">{{ entry.kind === 'prop' ? '置物' : 'VRM' }}</span>{{ entry.name }}
+        <span class="kind">{{ entry.kind === 'prop' ? '置物' : entry.kind === 'face2d' ? '2Dの顔' : 'VRM' }}</span>{{ entry.name }}
         <button type="button" *ngIf="entry.mine" (click)="remove(entry.id, entry.name)">削除</button>
       </li>
       <li *ngFor="let entry of postedEffects">

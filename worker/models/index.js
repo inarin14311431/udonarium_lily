@@ -2,11 +2,12 @@
 // R2 は非公開のまま、合言葉が合う相手にだけ models.json と VRM、actions.json と VRMA を返す。
 // 合言葉は Worker の Secret(ACCESS_KEY)に置き、ここには書かない。
 // 例外: 基本の一覧で "public": true を付けたものは、合言葉なしでも一覧と本体を返す(投稿されたものは公開にならない)。
-// 合言葉を知っている人は、VRM・置物(GLB)・エフェクト画像・アクション(VRMA)を自分で投稿できる(POST /upload)。
+// 合言葉を知っている人は、VRM・置物(GLB)・エフェクト画像・アクション(VRMA)・2Dの顔(.p2d)を自分で投稿できる(POST /upload)。
 // 投稿は user/<id> に「中身のない目印+メタ情報」として置き、一覧(models.json / effects.json / actions.json)に自動で足して返す。
 
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrm$/;
 const PROP_NAME = /^props\/[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.glb$/;
+const FACE_NAME = /^faces\/[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.p2d$/;
 const ACTION_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrma$/;
 const EFFECT_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.(webp|png|gif|apng)$/i;
 const EFFECT_TYPES = { webp: 'image/webp', png: 'image/png', apng: 'image/png', gif: 'image/gif' };
@@ -33,7 +34,7 @@ export default {
     }
     if (request.method !== 'GET') return reply(405, 'method not allowed', cors);
 
-    if (path === '/models.json') return withUploads(env, 'models.json', ['model', 'prop'], cors, owner);
+    if (path === '/models.json') return withUploads(env, 'models.json', ['model', 'prop', 'face2d'], cors, owner);
 
     if (path === '/actions.json') return withUploads(env, 'actions.json', ['action'], cors, owner);
     const action = path.match(/^\/actions\/([^/]+)$/);
@@ -49,9 +50,9 @@ export default {
     }
 
     const match = path.match(/^\/files\/(.+)$/);
-    if (match && (FILE_NAME.test(match[1]) || PROP_NAME.test(match[1]))) {
+    if (match && (FILE_NAME.test(match[1]) || PROP_NAME.test(match[1]) || FACE_NAME.test(match[1]))) {
       // 中身を差し替えるときはファイル名を変える運用なので、長くキャッシュしてよい
-      return serve(env, match[1], 'model/gltf-binary', 'private, max-age=31536000, immutable', cors);
+      return serve(env, match[1], fileType(match[1]), 'private, max-age=31536000, immutable', cors);
     }
     return reply(404, 'not found', cors);
   }
@@ -67,10 +68,10 @@ async function guest(env, path, cors) {
   }
   const cache = 'private, max-age=31536000, immutable';
   const file = path.match(/^\/files\/(.+)$/);
-  if (file && (FILE_NAME.test(file[1]) || PROP_NAME.test(file[1]))) {
+  if (file && (FILE_NAME.test(file[1]) || PROP_NAME.test(file[1]) || FACE_NAME.test(file[1]))) {
     const entries = await publicEntries(env, 'models.json');
     if (entries.some(entry => entry.file === file[1] || entry.hqFile === file[1])) {
-      return serve(env, file[1], 'model/gltf-binary', cache, cors);
+      return serve(env, file[1], fileType(file[1]), cache, cors);
     }
   }
   const action = path.match(/^\/actions\/([^/]+)$/);
@@ -88,6 +89,10 @@ async function guest(env, path, cors) {
     }
   }
   return reply(401, 'unauthorized', cors);
+}
+
+function fileType(key) {
+  return key.endsWith('.p2d') ? 'application/octet-stream' : 'model/gltf-binary';
 }
 
 async function publicEntries(env, key) {
@@ -139,7 +144,7 @@ async function digest(text) {
 
 // ---- 各自のアップロード ----
 
-const LIMITS = { model: 50 * 1024 * 1024, prop: 30 * 1024 * 1024, effect: 3 * 1024 * 1024, action: 10 * 1024 * 1024 };
+const LIMITS = { model: 50 * 1024 * 1024, prop: 30 * 1024 * 1024, effect: 3 * 1024 * 1024, action: 10 * 1024 * 1024, face2d: 20 * 1024 * 1024 };
 const MAX_PER_OWNER = 40;
 const MAX_TOTAL = 600;
 
@@ -238,6 +243,16 @@ async function upload(request, env, cors, owner) {
     if (taken.some(item => String(item && item.label).toLowerCase() === label)) {
       return reply(409, `「${entry.label}」はもう使われています。別の名前にしてください`, cors);
     }
+  } else if (kind === 'face2d') {
+    // 先頭が "P2D1" で、続く4バイト(リトルエンディアン)が見出し(JSON)の長さ
+    const bytes = new Uint8Array(body);
+    const magic = String.fromCharCode(...bytes.subarray(0, 4));
+    const length = 8 <= bytes.length ? new DataView(body).getUint32(4, true) : 0;
+    if (magic !== 'P2D1' || !length || bytes.length < 8 + length) return reply(415, '2Dの顔(.p2d)ではありません', cors);
+    key = `faces/${id}.p2d`;
+    type = 'application/octet-stream';
+    entry = modelEntry(id, key, kind, body.byteLength, meta);
+    if (typeof entry === 'string') return reply(400, entry, cors);
   } else {
     const gltf = readGlb(body);
     if (!gltf) return reply(415, 'GLB(VRM)ではありません', cors);
@@ -272,7 +287,7 @@ async function remove(env, cors, owner, id) {
   try {
     file = JSON.parse(head.customMetadata.entry).file;
   } catch (e) { /* 目印だけ消す */ }
-  if (file && /^(props\/|effects\/|actions\/)?u-[a-z0-9]+\.[a-z0-9]+$/.test(file)) await env.MODELS.delete(file);
+  if (file && /^(props\/|effects\/|actions\/|faces\/)?u-[a-z0-9]+\.[a-z0-9]+$/.test(file)) await env.MODELS.delete(file);
   await env.MODELS.delete(`user/${id}`);
   return new Response(null, { status: 204, headers: cors });
 }
@@ -300,6 +315,7 @@ function modelEntry(id, file, kind, size, meta) {
     entry.height = clamp(meta.height, 0.1, 10, 1);
     entry.turn = clamp(meta.turn, -180, 180, 0);
   }
+  if (kind === 'face2d') entry.kind = 'face2d';
   return entry;
 }
 

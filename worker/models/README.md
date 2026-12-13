@@ -175,7 +175,7 @@ wrangler r2 object put udonarium-models/effects/spark-v1.webp --file spark-v1.we
 wrangler r2 object put udonarium-models/effects.json --file effects.json
 ```
 
-## 各自のアップロード(VRM・置物・エフェクト・アクション)
+## 各自のアップロード(VRM・置物・エフェクト・アクション・2Dの顔)
 
 合言葉を知っている人は、アプリの左メニュー「素材投稿」から、自分のファイルを登録できます。R2 に手で置く必要はなく、登録するとみんなの一覧に出ます。
 
@@ -185,9 +185,22 @@ wrangler r2 object put udonarium-models/effects.json --file effects.json
 | 置物 | `.glb` | 30MB | glTF 2.0 であること(Draco 圧縮は不可) |
 | エフェクト | PNG・動くWebP・GIF | 3MB | 画像の先頭のバイトで判定。名前は空白と `@` 不可・重複不可 |
 | アクション | `.vrma` | 10MB | glTF 2.0 で VRMAnimation の拡張があること。名前は空白と `@` 不可・重複不可 |
+| 2Dの顔 | `.p2d` | 20MB | 先頭が `P2D1`。PSD はブラウザの中で `.p2d` に変換してから送る(PSD 自体は送らない) |
 
-- 投稿は `POST /upload?kind=model|prop|effect|action`(本体を送り、設定は `X-Upload-Meta` に URL エンコードした JSON)。保存先は `u-<乱数>.vrm` / `props/u-<乱数>.glb` / `effects/u-<乱数>.<拡張子>` / `actions/u-<乱数>.vrma`、一覧に足す1件分は `user/u-<乱数>` の customMetadata に入る。`models.json` `effects.json` `actions.json` は、基本の一覧にこれを足して返すので、投稿が重なっても壊れない。
+- 投稿は `POST /upload?kind=model|prop|effect|action|face2d`(本体を送り、設定は `X-Upload-Meta` に URL エンコードした JSON)。保存先は `u-<乱数>.vrm` / `props/u-<乱数>.glb` / `effects/u-<乱数>.<拡張子>` / `actions/u-<乱数>.vrma` / `faces/u-<乱数>.p2d`、一覧に足す1件分は `user/u-<乱数>` の customMetadata に入る。`models.json` `effects.json` `actions.json` は、基本の一覧にこれを足して返すので、投稿が重なっても壊れない。
 - 投稿者の目印は、ブラウザが作る乱数(`X-Owner-Token`、localStorage)。Worker にはそのハッシュだけを保存する。本人のブラウザだけが `DELETE /uploads/<id>` で消せる(一覧の `mine`)。ブラウザのデータを消すと自分では消せなくなるので、そのときは管理者が `wrangler r2 object delete` で `user/<id>` と本体を消す。
 - 1人40件、全体600件まで。VRM の作者や利用条件の情報には触れず、そのまま保存する。
 - 操作する人の合言葉は共通なので、「合言葉を知っている人は信頼できる」前提の仕組み。荒らされたときは合言葉を変える。
+- 2Dの顔は `models.json` に `kind: "face2d"` で入り、`/files/faces/〜.p2d` で配る。キャラクターシートの「2Dの顔」で選ぶと、顔ウィンドウだけがそれを使う(盤面のコマはVRMか画像のまま)。
+
+### 2Dの顔(.p2d)の形式とPSDのレイヤー名
+
+- `.p2d` = `P2D1`(4バイト)+見出しの長さ(uint32 リトルエンディアン)+見出しの JSON+各レイヤーの画像(WebP か PNG)を順につなげたもの。見出しは `{ format: "p2d", version: 1, name, width, height, layers: [{ name, role, side, blend, opacity, x, y, w, h, offset, length, mime }] }`。
+- PSD のレイヤー名から役割を決める(フォルダの中も見る。非表示のレイヤーは使わない)。左右は「向かって左」を `_L` または「向かって左」、右を `_R` または「向かって右」で書く。
+  - 目: `白目` `虹彩`(または `瞳`) `瞳孔` `瞳ハイライト` `上まつ毛` `下まつ毛` `二重` `眉`
+  - 口: `口_上唇` `口_下唇` `口_上の歯` `口_下の歯` `口_舌` `口_口内`
+  - 顔: `顔ベース`(必須に近い) `頬チーク` `鼻` `耳` `首` `影_顎`
+  - 髪: `前髪` `横髪` `後ろ髪` `頭頂部` `髪ハイライト` `影_前髪`、帽子は `帽子` `ベレー`
+  - それ以外(`胴体` `ケープ` `首元リボン` など)は体として動かさない
+- 乗算・スクリーン・覆い焼き(加算)のレイヤーはその合成のまま描く。白目のレイヤーで虹彩・瞳孔を切り抜くので、虹彩は白目の外にはみ出してかまわない。
 - 公開するには、このフォルダで `wrangler deploy`(Worker の更新)と、本体の公開し直しが必要。

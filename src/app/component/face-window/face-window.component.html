@@ -18,15 +18,15 @@
     <option value="#8fa6c4">青灰</option>
     <option value="#00b140">緑</option>
   </select>
-  <button type="button" (click)="showExpressions = !showExpressions">表情 {{ showExpressions ? '▼' : '▲' }}</button>
+  <button type="button" *ngIf="!isPuppet" (click)="showExpressions = !showExpressions">表情 {{ showExpressions ? '▼' : '▲' }}</button>
 </div>
 
-<div class="controls poses" *ngIf="character">
+<div class="controls poses" *ngIf="character && hasFigure">
   <button type="button" *ngFor="let pose of poses" [class.is-selected]="currentPose === pose.id" [disabled]="!canControl"
     [title]="canControl ? pose.label : 'ポーズを出せるのは持ち主だけです'" (click)="togglePose(pose.id)">{{ pose.label }}</button>
 </div>
 
-<div class="controls poses" *ngIf="character && actions.length">
+<div class="controls poses" *ngIf="character && hasFigure && actions.length">
   <span class="group-label">アクション</span>
   <button type="button" *ngFor="let action of actions" [class.is-selected]="currentAction === action.id" [disabled]="!canControl"
     [title]="canControl ? action.label : 'アクションを出せるのは持ち主だけです'" (click)="toggleAction(action.id)">{{ action.label }}</button>

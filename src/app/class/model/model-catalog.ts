@@ -13,7 +13,7 @@ export interface ModelEntry {
   mine?: boolean;     // このブラウザから投稿したもの(削除できる)
 }
 
-export type UploadKind = 'model' | 'prop' | 'effect';
+export type UploadKind = 'model' | 'prop' | 'effect' | 'action';
 
 // disabled: models.url が未設定 / locked: 合言葉が未入力か違う
 export type ModelCatalogState = 'disabled' | 'locked' | 'loading' | 'ready' | 'error';

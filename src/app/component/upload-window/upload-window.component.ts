@@ -1,13 +1,14 @@
 import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 
 import { EventSystem } from '@udonarium/core/system';
+import { ActionCatalog } from '@udonarium/model/action';
 import { EffectCatalog } from '@udonarium/model/effect';
 import { ModelCatalog, UploadKind } from '@udonarium/model/model-catalog';
 
-const LIMIT_MB = { model: 50, prop: 30, effect: 3 };
-const ACCEPT = { model: '.vrm', prop: '.glb', effect: '.png,.webp,.gif,image/png,image/webp,image/gif' };
+const LIMIT_MB = { model: 50, prop: 30, effect: 3, action: 10 };
+const ACCEPT = { model: '.vrm', prop: '.glb', effect: '.png,.webp,.gif,image/png,image/webp,image/gif', action: '.vrma' };
 
-// VRM・置物(GLB)・エフェクト画像を、各自が投稿する画面。合言葉が合っている人だけが使える
+// VRM・置物(GLB)・エフェクト画像・アクション(VRMA)を、各自が投稿する画面。合言葉が合っている人だけが使える
 @Component({
   selector: 'upload-window',
   templateUrl: './upload-window.component.html',
@@ -35,6 +36,8 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
   frames = 12;
   columns = 4;
   fps = 12;
+  end = 'hold';
+  view = 'full';
   agreed = false;
 
   progress = -1;
@@ -46,7 +49,8 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
   ngOnInit() {
     EventSystem.register(this)
       .on('MODEL_CATALOG_UPDATED', () => this.changeDetector.markForCheck())
-      .on('EFFECT_CATALOG_UPDATED', () => this.changeDetector.markForCheck());
+      .on('EFFECT_CATALOG_UPDATED', () => this.changeDetector.markForCheck())
+      .on('ACTION_CATALOG_UPDATED', () => this.changeDetector.markForCheck());
   }
 
   ngOnDestroy() {
@@ -57,11 +61,14 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
   get accept(): string { return ACCEPT[this.kind]; }
   get limit(): number { return LIMIT_MB[this.kind]; }
   get busy(): boolean { return 0 <= this.progress; }
+  get named(): boolean { return this.kind === 'effect' || this.kind === 'action'; } // 「@名前」で呼ぶ種類
   get canUpload(): boolean { return !!this.file && !!this.name.trim() && this.agreed && !this.busy; }
 
   // 投稿されたもの(自分の分は削除できる)
   get posted() { return this.catalog.entries.filter(entry => entry.uploaded); }
   get postedEffects() { return EffectCatalog.instance.entries.filter(entry => entry.uploaded); }
+
+  get postedActions() { return ActionCatalog.instance.entries.filter(entry => entry.uploaded); }
 
   setKind(kind: UploadKind) {
     this.kind = kind;
@@ -79,9 +86,9 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
     if (!file) return;
     if (this.limit * 1024 * 1024 < file.size) return this.fail(`大きすぎます(${this.limit}MBまで)`);
     this.file = file;
-    this.name = file.name.replace(/\.[^.]+$/, '').slice(0, this.kind === 'effect' ? 24 : 40);
+    this.name = file.name.replace(/\.[^.]+$/, '').slice(0, this.named ? 24 : 40);
+    if (this.named) this.name = this.name.replace(/[\s@]/g, '');
     if (this.kind === 'effect') {
-      this.name = this.name.replace(/[\s@]/g, '');
       this.previewUrl = URL.createObjectURL(file);
       let image = new Image();
       image.onload = () => {
@@ -101,7 +108,8 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
       label: this.name, mode: this.mode, life: this.life, size: this.size, blend: this.blend,
       seconds: this.seconds, lift: this.lift, pixel: this.pixel,
       ...(this.sheet ? { frames: this.frames, columns: this.columns, fps: this.fps } : {}),
-    } : this.kind === 'prop' ? { name: this.name, height: this.height, turn: this.turn } : { name: this.name };
+    } : this.kind === 'action' ? { label: this.name, end: this.end, view: this.view }
+      : this.kind === 'prop' ? { name: this.name, height: this.height, turn: this.turn } : { name: this.name };
     try {
       await this.catalog.upload(this.kind, this.file, meta, ratio => {
         this.progress = ratio;

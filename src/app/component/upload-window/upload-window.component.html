@@ -8,6 +8,7 @@
       <button type="button" [class.on]="kind === 'model'" (click)="setKind('model')">VRM(キャラクター)</button>
       <button type="button" [class.on]="kind === 'prop'" (click)="setKind('prop')">置物(GLB)</button>
       <button type="button" [class.on]="kind === 'effect'" (click)="setKind('effect')">エフェクト(画像)</button>
+      <button type="button" [class.on]="kind === 'action'" (click)="setKind('action')">アクション(VRMA)</button>
     </div>
 
     <div class="row">
@@ -21,8 +22,8 @@
     <ng-container *ngIf="file">
       <div class="row">
         <span class="label">名前</span>
-        <input type="text" [(ngModel)]="name" [maxLength]="kind === 'effect' ? 24 : 40" [disabled]="busy" />
-        <span class="hint" *ngIf="kind === 'effect'">発言の「@名前」で呼べます(空白と @ は使えません)</span>
+        <input type="text" [(ngModel)]="name" [maxLength]="named ? 24 : 40" [disabled]="busy" />
+        <span class="hint" *ngIf="named">発言の「@名前」で呼べます(空白と @ は使えません)</span>
       </div>
 
       <div class="row" *ngIf="kind === 'prop'">
@@ -32,6 +33,19 @@
         <select [(ngModel)]="turn" [disabled]="busy">
           <option [ngValue]="0">なし</option><option [ngValue]="90">90°</option>
           <option [ngValue]="-90">-90°</option><option [ngValue]="180">180°</option>
+        </select>
+      </div>
+
+      <div class="row" *ngIf="kind === 'action'">
+        <span class="label">終わり方</span>
+        <select [(ngModel)]="end" [disabled]="busy">
+          <option value="hold">最後の姿勢で止まる</option>
+          <option value="return">立ち姿に戻る</option>
+        </select>
+        <span class="label">顔ウィンドウ</span>
+        <select [(ngModel)]="view" [disabled]="busy">
+          <option value="full">全身</option>
+          <option value="upper">上半身</option>
         </select>
       </div>
 
@@ -93,7 +107,11 @@
         <span class="kind">エフェクト</span>{{ entry.label }}
         <button type="button" *ngIf="entry.mine" (click)="remove(entry.id, entry.label)">削除</button>
       </li>
-      <li class="hint" *ngIf="!posted.length && !postedEffects.length">まだありません</li>
+      <li *ngFor="let entry of postedActions">
+        <span class="kind">アクション</span>{{ entry.label }}
+        <button type="button" *ngIf="entry.mine" (click)="remove(entry.id, entry.label)">削除</button>
+      </li>
+      <li class="hint" *ngIf="!posted.length && !postedEffects.length && !postedActions.length">まだありません</li>
     </ul>
     <p class="hint">削除できるのは、投稿したこのブラウザからだけです(ブラウザのデータを消すと自分では消せなくなります)。</p>
   </ng-container>

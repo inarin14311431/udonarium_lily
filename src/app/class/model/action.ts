@@ -13,6 +13,8 @@ export interface ActionEntry {
   models: string[];       // 使えるモデルの id('*' は全部)
   gesture: string;        // 手のジェスチャーに割り当てる場合の名前
   view: 'full' | 'upper'; // 顔ウィンドウの構図
+  uploaded?: boolean;     // 利用者が投稿したもの
+  mine?: boolean;         // このブラウザから投稿したもの(削除できる)
 }
 
 export interface ActionData {
@@ -75,6 +77,8 @@ export class ActionCatalog {
           models: Array.isArray(entry.models) ? entry.models : ['*'],
           gesture: typeof entry.gesture === 'string' ? entry.gesture : '',
           view: entry.view === 'upper' ? 'upper' : 'full',
+          uploaded: entry.uploaded === true,
+          mine: entry.mine === true,
         }));
       this.loading.clear();
     } catch (reason) {

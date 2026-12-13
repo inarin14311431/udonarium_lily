@@ -2,8 +2,8 @@
 // R2 は非公開のまま、合言葉が合う相手にだけ models.json と VRM、actions.json と VRMA を返す。
 // 合言葉は Worker の Secret(ACCESS_KEY)に置き、ここには書かない。
 // 例外: 基本の一覧で "public": true を付けたものは、合言葉なしでも一覧と本体を返す(投稿されたものは公開にならない)。
-// 合言葉を知っている人は、VRM・置物(GLB)・エフェクト画像を自分で投稿できる(POST /upload)。
-// 投稿は user/<id> に「中身のない目印+メタ情報」として置き、一覧(models.json / effects.json)に自動で足して返す。
+// 合言葉を知っている人は、VRM・置物(GLB)・エフェクト画像・アクション(VRMA)を自分で投稿できる(POST /upload)。
+// 投稿は user/<id> に「中身のない目印+メタ情報」として置き、一覧(models.json / effects.json / actions.json)に自動で足して返す。
 
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrm$/;
 const PROP_NAME = /^props\/[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.glb$/;
@@ -35,7 +35,7 @@ export default {
 
     if (path === '/models.json') return withUploads(env, 'models.json', ['model', 'prop'], cors, owner);
 
-    if (path === '/actions.json') return serve(env, 'actions.json', 'application/json', 'no-store', cors);
+    if (path === '/actions.json') return withUploads(env, 'actions.json', ['action'], cors, owner);
     const action = path.match(/^\/actions\/([^/]+)$/);
     if (action && ACTION_NAME.test(action[1])) {
       return serve(env, `actions/${action[1]}`, 'model/gltf-binary', 'private, max-age=31536000, immutable', cors);
@@ -91,14 +91,7 @@ async function guest(env, path, cors) {
 }
 
 async function publicEntries(env, key) {
-  const object = await env.MODELS.get(key);
-  if (!object) return [];
-  try {
-    const list = JSON.parse(await object.text());
-    return Array.isArray(list) ? list.filter(entry => entry && entry.public === true) : [];
-  } catch (e) {
-    return [];
-  }
+  return (await readList(env, key)).filter(entry => entry && entry.public === true);
 }
 
 async function serve(env, key, type, cacheControl, cors) {
@@ -146,7 +139,7 @@ async function digest(text) {
 
 // ---- 各自のアップロード ----
 
-const LIMITS = { model: 50 * 1024 * 1024, prop: 30 * 1024 * 1024, effect: 3 * 1024 * 1024 };
+const LIMITS = { model: 50 * 1024 * 1024, prop: 30 * 1024 * 1024, effect: 3 * 1024 * 1024, action: 10 * 1024 * 1024 };
 const MAX_PER_OWNER = 40;
 const MAX_TOTAL = 600;
 
@@ -160,20 +153,24 @@ async function ownerHash(request) {
 
 // R2 の基本の一覧に、投稿された分を足して返す。投稿は customMetadata に1件分を持つので、一覧の取得は1回で済む
 async function withUploads(env, baseKey, kinds, cors, owner) {
-  let base = [];
-  const object = await env.MODELS.get(baseKey);
-  if (object) {
-    try {
-      const parsed = JSON.parse(await object.text());
-      if (Array.isArray(parsed)) base = parsed;
-    } catch (e) { /* 壊れた一覧は空として扱う */ }
-  }
+  const base = await readList(env, baseKey);
   const posted = (await listUploads(env)).filter(item => kinds.includes(item.kind));
   posted.sort((a, b) => a.created - b.created);
   const entries = posted.map(item => ({ ...item.entry, uploaded: true, mine: !!owner && item.owner === owner }));
   return new Response(JSON.stringify([...base, ...entries]), {
     headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
   });
+}
+
+async function readList(env, key) {
+  const object = await env.MODELS.get(key);
+  if (!object) return [];
+  try {
+    const list = JSON.parse(await object.text());
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return []; // 壊れた一覧は空として扱う
+  }
 }
 
 async function listUploads(env) {
@@ -228,6 +225,19 @@ async function upload(request, env, cors, owner) {
     if (existing.some(item => item.kind === 'effect' && String(item.entry.label).toLowerCase() === label)) {
       return reply(409, `「${entry.label}」はもう使われています。別の名前にしてください`, cors);
     }
+  } else if (kind === 'action') {
+    const gltf = readGlb(body);
+    if (!gltf || !(gltf.extensions || {}).VRMC_vrm_animation) return reply(415, 'VRMAではありません', cors);
+    key = `actions/${id}.vrma`;
+    type = 'model/gltf-binary';
+    entry = actionEntry(id, key, meta);
+    if (typeof entry === 'string') return reply(400, entry, cors);
+    // チャットの「@名前」で呼ぶので、基本の一覧とも名前を重ねない
+    const label = entry.label.toLowerCase();
+    const taken = [...await readList(env, 'actions.json'), ...existing.filter(item => item.kind === 'action').map(item => item.entry)];
+    if (taken.some(item => String(item && item.label).toLowerCase() === label)) {
+      return reply(409, `「${entry.label}」はもう使われています。別の名前にしてください`, cors);
+    }
   } else {
     const gltf = readGlb(body);
     if (!gltf) return reply(415, 'GLB(VRM)ではありません', cors);
@@ -262,7 +272,7 @@ async function remove(env, cors, owner, id) {
   try {
     file = JSON.parse(head.customMetadata.entry).file;
   } catch (e) { /* 目印だけ消す */ }
-  if (file && /^(props\/|effects\/)?u-[a-z0-9]+\.[a-z0-9]+$/.test(file)) await env.MODELS.delete(file);
+  if (file && /^(props\/|effects\/|actions\/)?u-[a-z0-9]+\.[a-z0-9]+$/.test(file)) await env.MODELS.delete(file);
   await env.MODELS.delete(`user/${id}`);
   return new Response(null, { status: 204, headers: cors });
 }
@@ -291,6 +301,20 @@ function modelEntry(id, file, kind, size, meta) {
     entry.turn = clamp(meta.turn, -180, 180, 0);
   }
   return entry;
+}
+
+function actionEntry(id, file, meta) {
+  const label = cleanName(meta.label, 24);
+  if (!label) return '名前を入力してください';
+  if (/[\s@]/.test(label)) return '名前に空白と @ は使えません';
+  return {
+    id, label, file,
+    end: meta.end === 'return' ? 'return' : 'hold',
+    figure: true,
+    models: ['*'],
+    gesture: null,
+    view: meta.view === 'upper' ? 'upper' : 'full'
+  };
 }
 
 // チャットの「@名前」で呼ぶので、空白や記号 @ は使えない

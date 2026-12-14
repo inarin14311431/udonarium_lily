@@ -47,6 +47,7 @@ import { PieceMotion } from '@udonarium/model/piece-motion';
 import { FaceLink } from '@udonarium/model/face-link';
 import { PoseLink } from '@udonarium/model/pose-link';
 import { ActionCatalog } from '@udonarium/model/action';
+import { HeadGestures } from '@udonarium/model/head-gesture';
 import { EffectCatalog } from '@udonarium/model/effect';
 import { EffectShots } from '@udonarium/model/effect-launch';
 import { ActionLink } from '@udonarium/model/action-link';
@@ -196,6 +197,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     FaceLink.listen();
     PoseLink.listen();
     ActionLink.listen();
+    HeadGestures.listen();
     ActionCatalog.instance.listen();
     EffectCatalog.instance.listen();
     EffectShots.listen();

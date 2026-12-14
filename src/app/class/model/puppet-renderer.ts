@@ -199,7 +199,7 @@ export class PuppetRenderer {
     let z = (depth.z + depth.bulge * 0.55 * Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny * 0.6))) * this.radius.x;
     let yaw = m.yaw * YAW * follow, pitch = m.pitch * PITCH * follow;
     let px = this.center.x + (x - this.center.x) * Math.cos(yaw) + z * Math.sin(yaw) + m.yaw * 5 * u * follow;
-    let py = this.center.y + (y - this.center.y) * Math.cos(pitch) + z * Math.sin(pitch) + m.pitch * 3 * u * follow;
+    let py = this.center.y + (y - this.center.y) * Math.cos(pitch) + z * Math.sin(pitch) + m.pitch * 14 * u * follow; // うなずきが分かるように下げる
 
     let roll = m.roll * follow;
     let dx = px - this.pivot.x, dy = py - this.pivot.y;

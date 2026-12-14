@@ -21,6 +21,11 @@
   <button type="button" *ngIf="!isPuppet" (click)="showExpressions = !showExpressions">表情 {{ showExpressions ? '▼' : '▲' }}</button>
 </div>
 
+<div class="controls poses" *ngIf="character">
+  <button type="button" *ngFor="let gesture of headGestures" [disabled]="!canControl"
+    [title]="canControl ? '発言の「@' + gesture.label + '」でも出せます' : '出せるのは持ち主だけです'" (click)="nod(gesture.id)">{{ gesture.label }}</button>
+</div>
+
 <div class="controls poses" *ngIf="character && hasFigure">
   <button type="button" *ngFor="let pose of poses" [class.is-selected]="currentPose === pose.id" [disabled]="!canControl"
     [title]="canControl ? pose.label : 'ポーズを出せるのは持ち主だけです'" (click)="togglePose(pose.id)">{{ pose.label }}</button>

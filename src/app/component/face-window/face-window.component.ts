@@ -14,6 +14,7 @@ import { FaceMotionSource, IdleMotion } from '@udonarium/model/face-motion';
 import { canControlFace, isMyCharacter, ownerNameOf } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
+import { HEAD_GESTURES, HeadGestures } from '@udonarium/model/head-gesture';
 import { findPose, POSES, PoseSource } from '@udonarium/model/pose';
 import { PoseLink } from '@udonarium/model/pose-link';
 import { PuppetRecord, PuppetStore } from '@udonarium/model/puppet-store';
@@ -47,6 +48,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   calibratedNote = '';
   readonly camera = FaceCamera.instance;
   readonly poses = POSES;
+  readonly headGestures = HEAD_GESTURES;
   currentPose = '';
   currentAction = '';
 
@@ -153,6 +155,10 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   togglePose(id: string) {
     if (!this.canControl) return;
     PoseLink.send(this.characterIdentifier, PoseSource.current(this.characterIdentifier) === id ? '' : id);
+  }
+
+  nod(id: string) {
+    if (this.canControl) HeadGestures.send(this.characterIdentifier, id);
   }
 
   calibrate() {
@@ -361,7 +367,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
       let renderer = this.puppet.state === 'ready' ? this.puppet.renderer : null;
       if (!renderer) return canvas.getContext('2d').clearRect(0, 0, width, height);
       let received = FaceMotionSource.get(character.identifier);
-      renderer.draw(canvas, received || this.idle.next(time, true), { zoom: this.zoom / 100, time: time, delta: delta });
+      let motion = HeadGestures.apply(character.identifier, received || this.idle.next(time, true));
+      renderer.draw(canvas, motion, { zoom: this.zoom / 100, time: time, delta: delta });
       return;
     }
 
@@ -380,7 +387,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     // 小物はオン・オフなので、強さの指定を受けない
     for (let name of selected) expressions[name] = this.expressions.some(info => info.name === name && info.group === 'prop') ? 1 : weight;
     let received = FaceMotionSource.get(character.identifier);
-    let motion = received || this.idle.next(time, !closesEyes(selected));
+    let motion = HeadGestures.apply(character.identifier, received || this.idle.next(time, !closesEyes(selected)));
 
     FaceWindowComponent.engine.renderFace(record.model, {
       character: character.identifier, time: time, delta: delta, expressions: expressions, motion: motion,

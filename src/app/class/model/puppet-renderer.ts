@@ -1,32 +1,35 @@
-// 2Dの顔(.p2d)を Canvas 2D で動かして描く。three.js を使わない。
-// 動きは VRM と同じ FaceMotion(まばたき・母音・眉・目線・首の向き)で受け取る。
-// 閉じ目や口の形の絵がなくても動くように、パーツをずらす・切り抜く・寄せることで表す。
+// 2Dの顔(.p2d)を動かして描く。パーツを網目に分け、頂点を動かすことで表す(puppet-gl.ts)。
+// ・顔の向き: 頭を丸い面とみなして回し、奥のパーツほど逆にずらす
+// ・髪: 根元を固定して、毛先ほど大きく揺れる(2段の振り子)
+// ・まばたき: 上まつ毛を、下まぶたの曲線に沿うまで下ろして曲げる
+// ・口: 口の端を固定して下唇を下げ、唇の線にはさまれた形で中を見せる
+// 閉じ目や口の形の絵がなくても動く。動きは VRM と同じ FaceMotion で受け取る。
 import { FaceMotion } from './face-motion';
 import { Puppet, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
+import { Mesh, PuppetGL } from './puppet-gl';
 
 interface Box { x: number; y: number; w: number; h: number; }
 
-// 口の形。唇の絵から、列ごとの線の高さを読んで持つ
-interface Mouth {
-  left: number;        // 口の左端
-  width: number;
-  upper: Float32Array; // 列ごとの上唇の線の高さ
-  lower: Float32Array; // 列ごとの下唇の線の高さ
-  color: string;       // 口の中の地の色
-}
-
-// 首を振ったときに、どれだけ横にずれるか(顔を 0 とした奥行き)。正は手前
-const DEPTH: { [role in PuppetRole]: number } = {
-  hairBack: -0.7, ear: -0.35, face: 0, neck: 0, blush: 0.25, nose: 0.55,
-  lipUpper: 0.3, lipLower: 0.3, teethUpper: 0.3, teethLower: 0.3, tongue: 0.3, mouthInside: 0.3,
-  eyeWhite: 0.3, iris: 0.3, pupil: 0.3, eyeHighlight: 0.3, lashUpper: 0.3, lashLower: 0.3, crease: 0.3,
-  brow: 0.35, hairShadow: 0.4, hairSide: 0.3, hairFront: 0.5, hairHighlight: 0.5, hat: 0.3, body: 0,
+// 頭の面からの前後 z(顔の幅の半分を 1。正は手前)と、顔の丸みにどれだけ沿うか bulge
+const DEPTH: { [role in PuppetRole]: { z: number, bulge: number } } = {
+  hairBack: { z: -0.45, bulge: 0.15 }, ear: { z: -0.15, bulge: 0.3 }, face: { z: 0, bulge: 1 }, neck: { z: 0.45, bulge: 0 }, // 首の上端は、顎と同じだけ動かす
+  blush: { z: 0, bulge: 1 }, nose: { z: 0.16, bulge: 1 },
+  lipUpper: { z: 0.02, bulge: 1 }, lipLower: { z: 0.02, bulge: 1 }, teethUpper: { z: -0.02, bulge: 1 },
+  teethLower: { z: -0.02, bulge: 1 }, tongue: { z: -0.04, bulge: 1 }, mouthInside: { z: -0.04, bulge: 1 },
+  eyeWhite: { z: -0.02, bulge: 1 }, iris: { z: -0.02, bulge: 1 }, pupil: { z: -0.02, bulge: 1 }, eyeHighlight: { z: -0.02, bulge: 1 },
+  lashUpper: { z: 0.02, bulge: 1 }, lashLower: { z: 0.02, bulge: 1 }, crease: { z: 0.02, bulge: 1 }, brow: { z: 0.06, bulge: 1 },
+  hairShadow: { z: 0.03, bulge: 1 }, hairSide: { z: 0.06, bulge: 0.8 }, hairFront: { z: 0.16, bulge: 0.9 },
+  hairHighlight: { z: 0.17, bulge: 0.9 }, hat: { z: 0.1, bulge: 0.8 }, body: { z: 0, bulge: 0 },
 };
-const HEAD = new Set<PuppetRole>(Object.keys(DEPTH).filter(role => role !== 'body' && role !== 'neck') as PuppetRole[]);
 const EYE = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight']);
 const MOUTH = new Set<PuppetRole>(['mouthInside', 'teethUpper', 'teethLower', 'tongue']);
-const HAIR = new Set<PuppetRole>(['hairFront', 'hairSide', 'hairBack']);
-const COMPOSITE: { [blend: string]: GlobalCompositeOperation } = { normal: 'source-over', multiply: 'multiply', add: 'lighter', screen: 'screen' };
+// 髪の揺れの大きさ(前髪は目にかからないよう小さめ)
+const SWAY: { [role: string]: number } = { hairBack: 1, hairSide: 0.85, hairFront: 0.4, hairHighlight: 0.4, hairShadow: 0.4 };
+
+const YAW = 17 * Math.PI / 180;  // 首を横に向ける最大の角度
+const PITCH = 11 * Math.PI / 180;
+const MASK_EYE = 1, MASK_LID = 2, MASK_MOUTH = 4;
+const STRIP = 32; // 切り抜き用の形の分割数
 
 export interface PuppetView {
   zoom: number; // 0: 全身 〜 1: 顔のアップ
@@ -34,21 +37,33 @@ export interface PuppetView {
   delta: number;
 }
 
+interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; }
+interface Line { left: number; values: Float32Array; } // 列ごとの高さ(キャンバス座標)を持つ線
+interface Eye { left: number; right: number; top: Line; closed: Line; bottom: number; }
+interface Mouth { left: number; width: number; upper: Line; lower: Line; color: string; }
+type Warp = (x: number, y: number, out: number[]) => void;
+
 export class PuppetRenderer {
   private layers: PuppetLayer[];
   private images: ImageBitmap[];
-  private unit: number;     // 顔の幅を基準にした大きさ(試作で顔の幅 265px のときに 1)
+  private unit: number;     // 顔の幅を基準にした大きさ(顔の幅 265px のときに 1)
   private head: Box;        // 顔まわり(ズームの基準)
   private whole: Box;       // 全体
-  private pivot: { x: number, y: number }; // 首の付け根(首を傾ける中心)
-  private eyes: { [side: string]: { white: number, box: Box, top: number, bottom: number, travel: number, upper: number } } = {};
+  private pivot: { x: number, y: number };  // 首の付け根(首を傾ける中心)
+  private center: { x: number, y: number }; // 顔の丸みの中心
+  private radius: { x: number, y: number };
+  private neck: Box;
+  private hairTop: number;  // 髪の根元の高さ
+  private eyes: { [side: string]: Eye } = {};
   private mouth: Mouth = null;
-  private lipWork: HTMLCanvasElement; // 下唇を曲げて描くための作業用
-  private chinShadow: { canvas: HTMLCanvasElement, x: number, y: number } = null; // 顎が首に落とす影(自動)
-  private work: HTMLCanvasElement;
-  private workContext: CanvasRenderingContext2D;
-  private hairLag = 0;
-  private hairVelocity = 0;
+  private parts: Part[] = [];
+  private shadow: Part = null;                    // 顎が首に落とす影(自動)
+  private shapes: { [key: string]: Mesh } = {};   // 切り抜き用の形
+  private fill: WebGLTexture = null;              // 口の中の地の色
+  private generation = 0;
+  // 髪の振り子(根元側と毛先側の角度と速さ)
+  private root = { angle: 0, speed: 0 };
+  private tip = { angle: 0, speed: 0 };
 
   constructor(puppet: Puppet) {
     this.layers = puppet.header.layers;
@@ -56,29 +71,351 @@ export class PuppetRenderer {
     let boxes = (test: (layer: PuppetLayer) => boolean) => union(this.layers.filter(test));
     this.whole = boxes(() => true) || { x: 0, y: 0, w: puppet.header.width, h: puppet.header.height };
     let face = boxes(layer => layer.role === 'face');
-    let headBox = face || boxes(layer => HEAD.has(layer.role)) || this.whole;
+    let headBox = face || boxes(layer => layer.role !== 'body' && layer.role !== 'neck') || this.whole;
     this.unit = Math.max(0.2, headBox.w / 265);
     // 顔に髪・帽子を少し足した範囲をアップの構図にする
-    let around = boxes(layer => HEAD.has(layer.role) && layer.role !== 'hairBack' && layer.role !== 'hairSide') || headBox;
+    let around = boxes(layer => !['body', 'neck', 'hairBack', 'hairSide'].includes(layer.role)) || headBox;
     this.head = expand(merge(headBox, { x: headBox.x, y: around.y, w: headBox.w, h: headBox.y + headBox.h - around.y }), 0.18);
     this.pivot = { x: headBox.x + headBox.w / 2, y: headBox.y + headBox.h * 0.98 };
+    this.center = { x: headBox.x + headBox.w / 2, y: headBox.y + headBox.h * 0.55 };
+    this.radius = { x: headBox.w * 0.62, y: headBox.h * 0.75 };
+    this.neck = boxes(layer => layer.role === 'neck') || { x: headBox.x, y: headBox.y + headBox.h * 0.85, w: headBox.w, h: headBox.h * 0.3 };
+    this.hairTop = headBox.y + headBox.h * 0.1;
 
-    for (let side of ['L', 'R'] as PuppetSide[]) {
-      let white = this.layers.findIndex(layer => layer.role === 'eyeWhite' && layer.side === side);
-      let upper = this.layers.findIndex(layer => layer.role === 'lashUpper' && layer.side === side);
-      let lower = this.find('lashLower', side);
-      let eyeBox = boxes(layer => EYE.has(layer.role) && layer.side === side);
-      if (!eyeBox) continue;
-      let lash = 0 <= upper ? this.layers[upper] : null;
-      let bottom = lower ? Math.min(eyeBox.y + eyeBox.h, lower.y + lower.h * 0.5) : eyeBox.y + eyeBox.h;
-      let travel = lash ? (lower ? lower.y + lower.h * 0.35 : eyeBox.y + eyeBox.h * 0.85) - (lash.y + lash.h * 0.82) : 0;
-      this.eyes[side] = { white: white, box: expand(eyeBox, 0.25), top: eyeBox.y, bottom: bottom, travel: Math.max(0, travel), upper: upper };
-    }
+    for (let side of ['L', 'R'] as PuppetSide[]) this.eyes[side] = this.makeEye(side);
     this.mouth = this.makeMouth();
-    this.lipWork = document.createElement('canvas');
-    this.work = document.createElement('canvas');
-    this.workContext = this.work.getContext('2d');
-    this.chinShadow = this.makeChinShadow();
+  }
+
+  get headBox(): Box { return this.head; }
+
+  dispose() {
+    this.release();
+    for (let image of this.images) image.close?.();
+    this.images = [];
+  }
+
+  draw(canvas: HTMLCanvasElement, motion: FaceMotion, view: PuppetView) {
+    let context = canvas.getContext('2d');
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    let gl = PuppetGL.instance;
+    if (!this.images.length || !gl.gl || !canvas.width || !canvas.height) return;
+    if (this.generation !== gl.generation) this.upload(gl);
+
+    let m = toParameters(motion);
+    this.swing(m, view);
+    // 構図: zoom 0 で全体、1 で顔のアップ
+    let target = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
+    gl.begin(canvas.width, canvas.height, target.scale, target.x, target.y);
+
+    let done: { [key: string]: boolean } = {};
+    for (let part of this.parts) {
+      let role = part.layer.role, side = part.layer.side;
+      if (role === 'face' && this.shadow && !done.shadow) {
+        done.shadow = true;
+        this.paint(gl, this.shadow, (x, y, out) => this.warp(x, y, 'neck', m, view, out), 'multiply');
+      }
+      if (EYE.has(role) && this.eyes[side]) {
+        if (!done[side]) this.drawEye(gl, side, m, view);
+        done[side] = true;
+      } else if (MOUTH.has(role) && this.mouth) {
+        if (!done.mouth) this.drawMouthInside(gl, m, view);
+        done.mouth = true;
+      } else {
+        this.paint(gl, part, this.warpFor(part.layer, m, view));
+      }
+    }
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(gl.canvas, 0, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  }
+
+  private paint(gl: PuppetGL, part: Part, warp: Warp, blend = part.layer?.blend) {
+    part.mesh.deform(warp);
+    gl.draw(part.mesh, part.texture, blend, part.layer?.opacity ?? 1);
+  }
+
+  // ---- 動き ----
+
+  // パーツの役割ごとの変形
+  private warpFor(layer: PuppetLayer, m: Parameters, view: PuppetView): Warp {
+    let role = layer.role, u = this.unit;
+    let eye = this.eyes[layer.side];
+    let open = layer.side === 'R' ? m.openR : m.openL;
+    let local: Warp = null; // 顔の向きを掛ける前の、パーツだけの動き
+
+    if (role === 'lashUpper' && eye) {
+      // 下まぶたの曲線まで下りながら、少し細くなる
+      local = (x, y, out) => {
+        let top = at(eye.top, x);
+        out[0] = x;
+        out[1] = top + (at(eye.closed, x) - top) * (1 - open) + (y - top) * (1 - (1 - open) * 0.3);
+      };
+    } else if (role === 'crease' && eye) {
+      local = (x, y, out) => { out[0] = x; out[1] = y + (at(eye.closed, x) - at(eye.top, x)) * (1 - open) * 0.25; };
+    } else if (role === 'lashLower' && eye) {
+      local = (x, y, out) => { out[0] = x; out[1] = y - (1 - open) * 3 * u; };
+    } else if (role === 'brow') {
+      let lift = -m.browUp * 6 * u + (1 - Math.min(m.openL, m.openR)) * 2 * u;
+      local = (x, y, out) => { out[0] = x; out[1] = y + lift; };
+    } else if (role === 'lipLower' && this.mouth) {
+      local = (x, y, out) => { out[0] = x; out[1] = y + this.drop(x, m); };
+    } else if (role === 'face' && this.mouth) {
+      // 口を開くと、顎が少し下がる
+      let from = at(this.mouth.upper, this.center.x), length = Math.max(1, this.pivot.y - from);
+      local = (x, y, out) => { out[0] = x; out[1] = y + smooth((y - from) / length) * m.mouth * 6 * u; };
+    }
+    return (x, y, out) => {
+      if (local) {
+        local(x, y, out);
+        x = out[0];
+        y = out[1];
+      }
+      this.warp(x, y, role, m, view, out);
+    };
+  }
+
+  // 呼吸・髪の揺れ・顔の向き・首の傾き
+  private warp(x: number, y: number, role: PuppetRole, m: Parameters, view: PuppetView, out: number[]) {
+    let u = this.unit;
+    let breath = Math.sin(view.time * 1.6);
+    if (role === 'body') {
+      let bottom = this.whole.y + this.whole.h;
+      out[0] = x;
+      out[1] = bottom + (y - bottom) * (1 + breath * 0.004);
+      return;
+    }
+    // 首は、下の端を体に残して、顎の高さから上は頭と同じだけ動かす(すき間を作らない)
+    let bottomOfNeck = this.neck.y + this.neck.h;
+    let follow = role === 'neck' ? smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.pivot.y)) : 1;
+    let sway = SWAY[role];
+    if (sway) {
+      let t = Math.max(0, (y - this.hairTop) / (this.pivot.y + this.radius.y - this.hairTop));
+      let wind = Math.sin(view.time * 1.3 + x / u * 0.018) * 0.008;
+      x += sway * (this.root.angle * t * t + (this.tip.angle + wind) * t * t * t) * this.radius.y * 1.6;
+    }
+
+    let depth = DEPTH[role] || DEPTH.body;
+    let nx = (x - this.center.x) / this.radius.x, ny = (y - this.center.y) / this.radius.y;
+    let z = (depth.z + depth.bulge * 0.55 * Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny * 0.6))) * this.radius.x;
+    let yaw = m.yaw * YAW * follow, pitch = m.pitch * PITCH * follow;
+    let px = this.center.x + (x - this.center.x) * Math.cos(yaw) + z * Math.sin(yaw) + m.yaw * 5 * u * follow;
+    let py = this.center.y + (y - this.center.y) * Math.cos(pitch) + z * Math.sin(pitch) + m.pitch * 3 * u * follow;
+
+    let roll = m.roll * follow;
+    let dx = px - this.pivot.x, dy = py - this.pivot.y;
+    out[0] = this.pivot.x + dx * Math.cos(roll) - dy * Math.sin(roll);
+    out[1] = this.pivot.y + dx * Math.sin(roll) + dy * Math.cos(roll) + breath * 1.2 * u * follow;
+  }
+
+  // 髪の振り子を進める。頭が動くと、髪は少し残ってから追いつく
+  private swing(m: Parameters, view: PuppetView) {
+    let dt = Math.min(0.05, Math.max(0.001, view.delta));
+    let rest = -m.yaw * 0.05 - m.roll * 0.3; // 髪が落ち着く向き(首を傾けた分は、重力で下へ垂れる)
+    let step = (item: { angle: number, speed: number }, goal: number, stiffness: number, damping: number) => {
+      item.speed += ((goal - item.angle) * stiffness - item.speed * damping) * dt;
+      item.angle += item.speed * dt;
+    };
+    step(this.root, rest, 55, 6.5);
+    step(this.tip, this.root.angle * 1.4 - rest * 0.4, 35, 4.5);
+  }
+
+  // ---- 目 ----
+
+  private makeEye(side: PuppetSide): Eye {
+    let index = (role: PuppetRole) => this.layers.findIndex(layer => layer.role === role && layer.side === side);
+    let white = index('eyeWhite'), upper = index('lashUpper'), lower = index('lashLower');
+    if (white < 0 && upper < 0) return null;
+    let base = this.layers[0 <= white ? white : upper];
+    let left = base.x, width = base.w;
+    // 開いた目の上の線は白目の上端。閉じた目の線は下まぶた(下まつ毛か白目の下端の、高い方)
+    let top = this.profile(0 <= white ? white : upper, left, width, 0 <= white ? 'top' : 'bottom');
+    let closed: Line;
+    if (0 <= white) {
+      let edge = this.profile(white, left, width, 'bottom');
+      let lash = 0 <= lower ? this.profile(lower, left, width, 'middle') : edge;
+      let height = this.layers[white].h;
+      closed = { left: left, values: edge.values.map((value, i) => Math.min(value, lash.values[i]) - height * 0.05) };
+    } else {
+      closed = { left: left, values: top.values.map(value => value + base.h * 0.35) };
+    }
+    let bottom = Math.max(...Array.from(closed.values)) + 2 * this.unit;
+    return { left: left, right: left + width, top: top, closed: closed, bottom: bottom };
+  }
+
+  // 白目を「まぶたより下」だけ描き、その形で虹彩・瞳孔・ハイライトを切り抜く
+  private drawEye(gl: PuppetGL, side: PuppetSide, m: Parameters, view: PuppetView) {
+    let eye = this.eyes[side];
+    let open = side === 'L' ? m.openL : m.openR;
+    if (open <= 0.04) return;
+    let parts = this.parts.filter(part => EYE.has(part.layer.role) && part.layer.side === side);
+    let white = parts.filter(part => part.layer.role === 'eyeWhite');
+    let gx = m.gazeX * 7 * this.unit, gy = m.gazeY * 4 * this.unit;
+    let look = (part: Part, follow: number) =>
+      this.paint(gl, part, (x, y, out) => this.warp(x + gx * follow, y + gy * follow, part.layer.role, m, view, out));
+    if (!white.length) {
+      for (let part of parts) look(part, 1);
+      return;
+    }
+    let lid = this.strip('lid' + side, eye.left - 2, eye.right + 2, x => {
+      let top = at(eye.top, x);
+      let edge = 1 <= open ? top - 4 * this.unit : top + (at(eye.closed, x) - top) * (1 - open);
+      return [edge, eye.bottom + 20 * this.unit];
+    }, 'eyeWhite', m, view);
+    gl.mask(MASK_LID, 0, () => gl.draw(lid, this.fill, 'normal'));
+    for (let part of white) {
+      let warp: Warp = (x, y, out) => this.warp(x, y, 'eyeWhite', m, view, out);
+      gl.clipped(MASK_LID, () => this.paint(gl, part, warp));
+      gl.mask(MASK_EYE, MASK_LID, () => gl.draw(part.mesh, part.texture, 'normal', 1, 0.5));
+    }
+    for (let part of parts) {
+      let role = part.layer.role;
+      if (role !== 'eyeWhite') gl.clipped(MASK_EYE, () => look(part, role === 'iris' ? 1 : role === 'pupil' ? 1.05 : 1.1));
+    }
+    gl.clearMasks();
+  }
+
+  // ---- 口 ----
+
+  private makeMouth(): Mouth {
+    let upperIndex = this.layers.findIndex(layer => layer.role === 'lipUpper');
+    let lowerIndex = this.layers.findIndex(layer => layer.role === 'lipLower');
+    let main = 0 <= upperIndex ? upperIndex : lowerIndex;
+    if (main < 0) return null;
+    let left = this.layers[main].x;
+    let width = this.layers[main].w;
+    let upper = this.profile(main, left, width, 'middle');
+    let lower = 0 <= lowerIndex && lowerIndex !== main ? this.profile(lowerIndex, left, width, 'middle') : upper;
+    let inside = this.layers.findIndex(layer => layer.role === 'mouthInside');
+    return { left: left, width: width, upper: upper, lower: lower, color: 0 <= inside ? averageColor(this.images[inside]) : '#7a2e36' };
+  }
+
+  // 口が開く量。口の端は動かさず、中央ほど大きく下げる。「う」「お」は開く幅を内側に寄せる
+  private drop(x: number, m: Parameters): number {
+    let mouth = this.mouth;
+    let span = Math.min(1, Math.max(0.6, m.wide));
+    let t = ((x - mouth.left) / mouth.width - 0.5) * 2 / span;
+    if (1 <= Math.abs(t)) return 0;
+    return m.mouth * 24 * this.unit * Math.pow(1 - t * t, 1 === m.wide ? 0.75 : 0.55);
+  }
+
+  // 口の中は、上唇の線と下げた下唇の線にはさまれた形で切り抜く
+  private drawMouthInside(gl: PuppetGL, m: Parameters, view: PuppetView) {
+    if (m.mouth <= 0.04) return;
+    let u = this.unit, mouth = this.mouth;
+    let open = m.mouth * 24 * u;
+    let top = Math.min(...Array.from(mouth.upper.values));
+    let height = Math.max(...Array.from(mouth.upper.values)) - top + open + 4 * u;
+    let shape = this.strip('mouth', mouth.left, mouth.left + mouth.width, x => {
+      let line = at(mouth.upper, x);
+      let gap = Math.min(4 * u, Math.max(0, at(mouth.lower, x) - line));
+      return [line, line + gap + this.drop(x, m)];
+    }, 'lipUpper', m, view);
+    gl.mask(MASK_MOUTH, 0, () => gl.draw(shape, this.fill, 'normal'));
+    gl.clipped(MASK_MOUTH, () => {
+      gl.draw(shape, this.fill, 'normal');
+      for (let part of this.parts) {
+        let role = part.layer.role;
+        if (!MOUTH.has(role)) continue;
+        let shift = role === 'teethUpper' ? 6 * u : role === 'teethLower' ? open : open * 0.6;
+        this.paint(gl, part, (x, y, out) => {
+          if (role === 'mouthInside') {
+            // 開いた形いっぱいに広げる
+            x = mouth.left + (x - part.layer.x) / part.layer.w * mouth.width;
+            y = top + (y - part.layer.y) / part.layer.h * height;
+          } else {
+            y += shift;
+          }
+          this.warp(x, y, role, m, view, out);
+        });
+      }
+    });
+    gl.clearMasks();
+  }
+
+  // ---- 下準備 ----
+
+  // 上下の線にはさまれた帯の形(切り抜き用)
+  private strip(key: string, left: number, right: number, edges: (x: number) => number[],
+    role: PuppetRole, m: Parameters, view: PuppetView): Mesh {
+    let mesh = this.shapes[key];
+    if (!mesh) mesh = this.shapes[key] = new Mesh(0, 0, 1, 1, STRIP, 1);
+    let out = [0, 0];
+    for (let column = 0; column <= STRIP; column++) {
+      let x = left + (right - left) * column / STRIP;
+      let [top, bottom] = edges(x);
+      for (let row = 0; row < 2; row++) {
+        let i = (row * (STRIP + 1) + column) * 2;
+        this.warp(x, row ? Math.max(top, bottom) : top, role, m, view, out);
+        mesh.moved[i] = out[0];
+        mesh.moved[i + 1] = out[1];
+      }
+    }
+    return mesh;
+  }
+
+  // 絵の列ごとの高さ。top は上端、bottom は下端、middle は濃さの中心。絵のない列は隣の値でつなぐ
+  private profile(index: number, left: number, width: number, kind: 'top' | 'bottom' | 'middle'): Line {
+    let layer = this.layers[index];
+    let data = pixels(this.images[index]);
+    let values = new Float32Array(width).fill(NaN);
+    for (let column = 0; column < width; column++) {
+      let x = left + column - layer.x;
+      if (!data || x < 0 || data.width <= x) continue;
+      let sum = 0, weight = 0, first = -1, last = -1;
+      for (let y = 0; y < data.height; y++) {
+        let alpha = data.data[(y * data.width + x) * 4 + 3];
+        if (alpha < 32) continue;
+        if (first < 0) first = y;
+        last = y;
+        sum += y * alpha;
+        weight += alpha;
+      }
+      if (weight) values[column] = layer.y + (kind === 'top' ? first : kind === 'bottom' ? last : sum / weight);
+    }
+    let previous = values.find(value => !isNaN(value)) ?? layer.y + layer.h / 2;
+    for (let column = 0; column < width; column++) {
+      if (isNaN(values[column])) values[column] = previous;
+      else previous = values[column];
+    }
+    // ぎざぎざを均す
+    let radius = Math.max(1, Math.round(width * 0.03));
+    let smoothed = values.map((_, i) => {
+      let total = 0, count = 0;
+      for (let j = Math.max(0, i - radius); j <= Math.min(width - 1, i + radius); j++, count++) total += values[j];
+      return total / count;
+    });
+    return { left: left, values: smoothed };
+  }
+
+  // 絵を WebGL に入れ、網目を作る
+  private upload(gl: PuppetGL) {
+    let cell = 14 * this.unit;
+    this.parts = this.layers.map((layer, index) => {
+      let columns = Math.min(40, Math.max(4, Math.round(layer.w / cell)));
+      let rows = Math.min(40, Math.max(4, Math.round(layer.h / cell)));
+      return { layer: layer, mesh: new Mesh(layer.x, layer.y, layer.w, layer.h, columns, rows), texture: gl.texture(this.images[index]) };
+    });
+    let shadow = this.makeChinShadow();
+    this.shadow = shadow && {
+      layer: null, mesh: new Mesh(shadow.x, shadow.y, shadow.canvas.width, shadow.canvas.height, 8, 8), texture: gl.texture(shadow.canvas),
+    };
+    let fill = document.createElement('canvas');
+    fill.width = fill.height = 4;
+    let context = fill.getContext('2d');
+    context.fillStyle = this.mouth?.color || '#000';
+    context.fillRect(0, 0, 4, 4);
+    this.fill = gl.texture(fill);
+    this.generation = gl.generation;
+  }
+
+  private release() {
+    let gl = PuppetGL.instance;
+    if (this.generation !== gl.generation || !gl.gl) return;
+    for (let part of this.parts) gl.gl.deleteTexture(part.texture);
+    if (this.shadow) gl.gl.deleteTexture(this.shadow.texture);
+    gl.gl.deleteTexture(this.fill);
+    this.parts = [];
+    this.generation = 0;
   }
 
   // 顔の形を少し下にずらしてぼかし、首の形で切り抜いた影。描いた影が薄くても、顎と首の境目が分かるようにする
@@ -114,257 +451,6 @@ export class PuppetRenderer {
     context.drawImage(this.images[neckIndex], 0, 0);
     return { canvas: canvas, x: neck.x, y: neck.y };
   }
-
-  get headBox(): Box { return this.head; }
-
-  dispose() {
-    for (let image of this.images) image.close?.();
-    this.images = [];
-  }
-
-  draw(canvas: HTMLCanvasElement, motion: FaceMotion, view: PuppetView) {
-    let context = canvas.getContext('2d');
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    if (!this.images.length) return;
-
-    // 構図: zoom 0 で全体、1 で顔のアップ
-    let target = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
-    context.setTransform(target.scale, 0, 0, target.scale, target.x, target.y);
-    context.imageSmoothingQuality = 'high';
-
-    let m = toParameters(motion);
-    let u = this.unit;
-    // 髪は首の動きに少し遅れてついてくる(ばね)
-    let dt = Math.min(0.05, Math.max(0.001, view.delta));
-    let force = (m.yaw - this.hairLag) * 60 - this.hairVelocity * 8;
-    this.hairVelocity += force * dt;
-    this.hairLag += this.hairVelocity * dt;
-    let lag = m.yaw - this.hairLag;
-
-    let shiftX = m.yaw * 14 * u, shiftY = m.pitch * 9 * u;
-    let doneEye: { [side: string]: boolean } = {};
-    let doneMouth = false;
-
-    for (let index = 0; index < this.layers.length; index++) {
-      let layer = this.layers[index];
-      let image = this.images[index];
-      if (!image) continue;
-      let role = layer.role;
-      let isHead = HEAD.has(role);
-      if (role === 'face' && this.chinShadow) {
-        // 首と同じ動かし方で、顔の手前の段に描く(顔に隠れない、顎の下の部分だけが見える)
-        let shadow = this.chinShadow;
-        context.save();
-        context.globalCompositeOperation = 'multiply';
-        this.headTransform(context, m, 0.3, shiftX, shiftY);
-        context.drawImage(shadow.canvas, shadow.x + shiftX * 0.1, shadow.y + shiftY * 0.15);
-        context.restore();
-      }
-      context.save();
-      context.globalAlpha = layer.opacity ?? 1;
-      context.globalCompositeOperation = COMPOSITE[layer.blend] || 'source-over';
-      if (isHead || role === 'neck') this.headTransform(context, m, role === 'neck' ? 0.3 : 1, shiftX, shiftY);
-      let depth = DEPTH[role] ?? 0;
-      let dx = isHead ? shiftX * depth : role === 'neck' ? shiftX * 0.1 : 0;
-      let dy = isHead ? shiftY * depth : role === 'neck' ? shiftY * 0.15 : 0;
-
-      if (EYE.has(role) && this.eyes[layer.side] && 0 <= this.eyes[layer.side].white) {
-        if (!doneEye[layer.side]) this.drawEye(context, layer.side, m, dx, dy);
-        doneEye[layer.side] = true;
-      } else if (EYE.has(role)) {
-        context.drawImage(image, layer.x + dx + m.gazeX * 7 * u, layer.y + dy + m.gazeY * 4 * u);
-      } else if (role === 'lashUpper' && this.eyes[layer.side]) {
-        let eye = this.eyes[layer.side];
-        let open = layer.side === 'L' ? m.openL : m.openR;
-        let fall = (1 - open) * eye.travel;
-        context.translate(layer.x + dx, layer.y + layer.h + dy + fall);
-        context.scale(1, 1 - (1 - open) * 0.5);
-        context.drawImage(image, 0, -layer.h);
-      } else if (MOUTH.has(role)) {
-        if (!doneMouth) this.drawMouthInside(context, m, dx, dy);
-        doneMouth = true;
-      } else if (role === 'lipLower' && this.mouth) {
-        this.drawLowerLip(context, image, layer, m, dx, dy);
-      } else if (role === 'brow') {
-        context.drawImage(image, layer.x + dx, layer.y + dy - m.browUp * 6 * u - (1 - Math.min(m.openL, m.openR)) * 2 * u);
-      } else if (HAIR.has(role)) {
-        let sway = -lag * 0.08 + Math.sin(view.time * 1.1 + layer.x * 0.01) * 0.006;
-        context.translate(layer.x + layer.w / 2 + dx, layer.y + dy);
-        context.rotate(sway);
-        context.drawImage(image, -layer.w / 2, 0);
-      } else {
-        let breathe = role === 'body' ? Math.sin(view.time * 1.6) * 0.004 : 0;
-        if (breathe) {
-          let bottom = this.whole.y + this.whole.h;
-          context.translate(0, bottom);
-          context.scale(1, 1 + breathe);
-          context.translate(0, -bottom);
-        }
-        context.drawImage(image, layer.x + dx, layer.y + dy);
-      }
-      context.restore();
-    }
-    context.setTransform(1, 0, 0, 1, 0, 0);
-  }
-
-  private find(role: PuppetRole, side: PuppetSide): PuppetLayer {
-    return this.layers.find(layer => layer.role === role && (!side || layer.side === side)) || null;
-  }
-
-  // 首の付け根を中心に傾け、少し横に動かす
-  private headTransform(context: CanvasRenderingContext2D, m: Parameters, amount: number, shiftX: number, shiftY: number) {
-    let { x, y } = this.pivot;
-    context.translate(x + shiftX * 0.25 * amount, y + shiftY * 0.25 * amount);
-    context.rotate(m.roll * amount);
-    context.translate(-x, -y);
-  }
-
-  // 白目の形で虹彩・瞳孔・ハイライトを切り抜き、閉じた分だけ上から隠す
-  private drawEye(context: CanvasRenderingContext2D, side: PuppetSide, m: Parameters, dx: number, dy: number) {
-    let eye = this.eyes[side];
-    let open = side === 'L' ? m.openL : m.openR;
-    if (open <= 0.06) return;
-    let box = eye.box;
-    let width = Math.ceil(box.w), height = Math.ceil(box.h);
-    if (this.work.width < width || this.work.height < height) {
-      this.work.width = Math.max(this.work.width, width);
-      this.work.height = Math.max(this.work.height, height);
-    }
-    let work = this.workContext;
-    work.setTransform(1, 0, 0, 1, -box.x, -box.y);
-    work.globalCompositeOperation = 'source-over';
-    work.clearRect(box.x, box.y, box.w, box.h);
-    let gx = m.gazeX * 7 * this.unit, gy = m.gazeY * 4 * this.unit;
-    let parts: [PuppetRole, number, GlobalCompositeOperation][] = [
-      ['eyeWhite', 0, 'source-over'], ['iris', 1, 'source-atop'], ['pupil', 1.05, 'source-atop'], ['eyeHighlight', 1.1, 'lighter'],
-    ];
-    for (let [role, follow, operation] of parts) {
-      this.layers.forEach((layer, index) => {
-        if (layer.role !== role || layer.side !== side) return;
-        work.globalCompositeOperation = operation;
-        work.drawImage(this.images[index], layer.x + gx * follow, layer.y + gy * follow);
-      });
-    }
-    // まぶたが下りた分を消す
-    let lid = eye.top + (1 - open) * (eye.bottom - eye.top);
-    work.globalCompositeOperation = 'destination-in';
-    work.fillRect(box.x, lid, box.w, box.y + box.h - lid);
-    work.globalCompositeOperation = 'source-over';
-    context.drawImage(this.work, 0, 0, width, height, box.x + dx, box.y + dy, width, height);
-  }
-
-  private makeMouth(): Mouth {
-    let upperIndex = this.layers.findIndex(layer => layer.role === 'lipUpper');
-    let lowerIndex = this.layers.findIndex(layer => layer.role === 'lipLower');
-    let main = 0 <= upperIndex ? upperIndex : lowerIndex;
-    if (main < 0) return null;
-    let left = this.layers[main].x;
-    let width = this.layers[main].w;
-    let upper = this.lipLine(main, left, width);
-    let lower = 0 <= lowerIndex && lowerIndex !== main ? this.lipLine(lowerIndex, left, width) : upper;
-    let inside = this.layers.findIndex(layer => layer.role === 'mouthInside');
-    return { left: left, width: width, upper: upper, lower: lower, color: 0 <= inside ? averageColor(this.images[inside]) : '#7a2e36' };
-  }
-
-  // 唇の絵の、列ごとの中心の高さ。絵のない列は隣の値でつなぐ
-  private lipLine(index: number, left: number, width: number): Float32Array {
-    let layer = this.layers[index];
-    let data = pixels(this.images[index]);
-    let line = new Float32Array(width).fill(NaN);
-    for (let column = 0; column < width; column++) {
-      let x = left + column - layer.x;
-      if (!data || x < 0 || data.width <= x) continue;
-      let sum = 0, weight = 0;
-      for (let y = 0; y < data.height; y++) {
-        let alpha = data.data[(y * data.width + x) * 4 + 3];
-        if (alpha < 32) continue;
-        sum += y * alpha;
-        weight += alpha;
-      }
-      if (weight) line[column] = layer.y + sum / weight;
-    }
-    let last = line.find(value => !isNaN(value)) ?? layer.y + layer.h / 2;
-    for (let column = 0; column < width; column++) {
-      if (isNaN(line[column])) line[column] = last;
-      else last = line[column];
-    }
-    return line;
-  }
-
-  // 口が開く量。口の端は動かさず、中央ほど大きく下げる。「う」「お」は開く幅を内側に寄せる
-  private drop(x: number, m: Parameters): number {
-    let mouth = this.mouth;
-    let span = Math.min(1, Math.max(0.6, m.wide));
-    let t = ((x - mouth.left) / mouth.width - 0.5) * 2 / span;
-    if (1 <= Math.abs(t)) return 0;
-    return m.mouth * 24 * this.unit * Math.pow(1 - t * t, 1 === m.wide ? 0.75 : 0.55);
-  }
-
-  // 下唇は列ごとに下げて曲げる(回転中に継ぎ目が出ないよう、先に作業用の絵を作る)
-  private drawLowerLip(context: CanvasRenderingContext2D, image: ImageBitmap, layer: PuppetLayer, m: Parameters, dx: number, dy: number) {
-    if (m.mouth <= 0.04) {
-      context.drawImage(image, layer.x + dx, layer.y + dy);
-      return;
-    }
-    let width = layer.w, height = layer.h + Math.ceil(24 * this.unit);
-    if (this.lipWork.width < width || this.lipWork.height < height) {
-      this.lipWork.width = Math.max(this.lipWork.width, width);
-      this.lipWork.height = Math.max(this.lipWork.height, height);
-    }
-    let work = this.lipWork.getContext('2d');
-    work.clearRect(0, 0, this.lipWork.width, this.lipWork.height);
-    for (let column = 0; column < width; column++) {
-      work.drawImage(image, column, 0, 1, layer.h, column, this.drop(layer.x + column + 0.5, m), 1, layer.h);
-    }
-    context.drawImage(this.lipWork, 0, 0, width, height, layer.x + dx, layer.y + dy, width, height);
-  }
-
-  // 口の中は、上唇の線と下げた下唇の線にはさまれた形で切り抜く
-  private drawMouthInside(context: CanvasRenderingContext2D, m: Parameters, dx: number, dy: number) {
-    if (!this.mouth || m.mouth <= 0.04) return;
-    let u = this.unit;
-    let mouth = this.mouth;
-    let open = m.mouth * 24 * u;
-    let bottomOf = (column: number) => {
-      let gap = Math.min(4 * u, Math.max(0, mouth.lower[column] - mouth.upper[column]));
-      return mouth.upper[column] + gap + this.drop(mouth.left + column + 0.5, m);
-    };
-    let top = Infinity, bottom = -Infinity;
-
-    context.save();
-    context.beginPath();
-    for (let column = 0; column < mouth.width; column++) {
-      context.lineTo(mouth.left + column + 0.5 + dx, mouth.upper[column] + dy);
-      top = Math.min(top, mouth.upper[column]);
-    }
-    for (let column = mouth.width - 1; 0 <= column; column--) {
-      let y = bottomOf(column);
-      context.lineTo(mouth.left + column + 0.5 + dx, y + dy);
-      bottom = Math.max(bottom, y);
-    }
-    context.closePath();
-    context.clip();
-
-    context.fillStyle = mouth.color;
-    context.fillRect(mouth.left + dx, top + dy, mouth.width, bottom - top);
-    this.layers.forEach((layer, index) => {
-      if (!MOUTH.has(layer.role)) return;
-      let image = this.images[index];
-      context.globalCompositeOperation = COMPOSITE[layer.blend] || 'source-over';
-      if (layer.role === 'mouthInside') {
-        // 開いた形いっぱいに広げる
-        context.drawImage(image, mouth.left + dx, top + dy, mouth.width, bottom - top);
-      } else if (layer.role === 'teethUpper') {
-        context.drawImage(image, layer.x + dx, layer.y + dy + 6 * u);
-      } else if (layer.role === 'teethLower') {
-        context.drawImage(image, layer.x + dx, layer.y + dy + open);
-      } else {
-        context.drawImage(image, layer.x + dx, layer.y + dy + open * 0.6);
-      }
-    });
-    context.restore();
-  }
 }
 
 // 絵の画素を読む(読めなければ null)
@@ -387,6 +473,16 @@ function averageColor(image: ImageBitmap): string {
     weight += alpha;
   }
   return weight ? `rgb(${sum.map(value => Math.round(value / weight)).join(', ')})` : '#7a2e36';
+}
+
+function at(line: Line, x: number): number {
+  return line.values[Math.min(line.values.length - 1, Math.max(0, Math.round(x - line.left)))];
+}
+
+// 0〜1 の範囲に収めて、端をなめらかにする
+function smooth(t: number): number {
+  t = Math.min(1, Math.max(0, t));
+  return t * t * (3 - 2 * t);
 }
 
 interface Parameters {

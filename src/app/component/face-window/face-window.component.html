@@ -97,7 +97,7 @@
     }
     <div class="row">
       <button type="button" (click)="clearExpression()" [disabled]="!canControl">解除</button>
-      <label>強さ <input type="range" min="0" max="100" [value]="character.faceExpressionWeight" [disabled]="!canControl" (change)="setWeight($any($event.target).value)"></label>
+      <label>強さ <input type="range" min="0" max="100" [value]="expressionWeight" [disabled]="!canControl" (change)="setWeight($any($event.target).value)"></label>
     </div>
     @if (presets.length) {
       <div class="row">

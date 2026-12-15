@@ -241,6 +241,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   select(name: string) {
     if (!this.canControl) return;
     let character = this.character;
+    if (!this.expressionWeight) character.faceExpressionWeight = 100; // 強さ0のまま選んでも効くように戻す
     character.faceExpression = toggleExpression(parseSelection(character.faceExpression), this.expressions, name).join(',');
   }
 
@@ -255,6 +256,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   selectPreset(preset: ExpressionPreset) {
     if (!this.canControl) return;
     let character = this.character;
+    if (!this.expressionWeight) character.faceExpressionWeight = 100;
     character.faceExpression = togglePreset(parseSelection(character.faceExpression), this.expressions, preset).join(',');
   }
 
@@ -268,9 +270,17 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     this.character.faceExpression = '';
   }
 
+  // 強さ。古いセーブデータでは値が無いことがあるので、その場合は最大(100)として扱う
+  // (無いまま割ると NaN になり、表情が一切効かなくなる)
+  get expressionWeight(): number {
+    let weight = this.character?.faceExpressionWeight;
+    return Number.isFinite(weight) ? Math.min(100, Math.max(0, weight)) : 100;
+  }
+
   setWeight(value: string) {
     if (!this.canControl) return;
-    this.character.faceExpressionWeight = Number(value);
+    let weight = Number(value);
+    if (Number.isFinite(weight)) this.character.faceExpressionWeight = Math.min(100, Math.max(0, weight));
   }
 
   saveSettings() {
@@ -338,7 +348,13 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     // 窓が多いときは描く回数を減らす
     if (delta < FRAME_MS * Math.max(1, Math.ceil(FaceWindowComponent.windows.length / 3)) - 2) return;
     FaceWindowComponent.lastTime = now;
-    for (let item of FaceWindowComponent.windows) item.draw(now / 1000, Math.min(delta / 1000, 0.1));
+    for (let item of FaceWindowComponent.windows) {
+      try {
+        item.draw(now / 1000, Math.min(delta / 1000, 0.1));
+      } catch (e) {
+        console.warn(e);
+      }
+    }
   }
 
   private draw(time: number, delta: number) {
@@ -371,7 +387,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
       let renderer = this.puppet.state === 'ready' ? this.puppet.renderer : null;
       if (!renderer) return canvas.getContext('2d').clearRect(0, 0, width, height);
       let selected = parseSelection(character.faceExpression);
-      let weight = character.faceExpressionWeight / 100;
+      let weight = this.expressionWeight / 100;
       let manual: { [name: string]: number } = {};
       for (let name of selected) manual[name] = weight;
       let received = FaceMotionSource.get(character.identifier);
@@ -398,7 +414,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     let selected = parseSelection(character.faceExpression);
-    let weight = character.faceExpressionWeight / 100;
+    let weight = this.expressionWeight / 100;
     let expressions: { [name: string]: number } = {};
     // 小物はオン・オフなので、強さの指定を受けない
     for (let name of selected) expressions[name] = this.expressions.some(info => info.name === name && info.group === 'prop') ? 1 : weight;

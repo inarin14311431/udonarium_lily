@@ -89,7 +89,7 @@ export function expressionShape(
   let shape = emptyShape();
   let add = (name: string, weight: number) => {
     let part = SHAPES[name];
-    if (!part || !(0 < weight)) return;
+    if (!part || !Number.isFinite(weight) || weight <= 0) return;
     for (let key of Object.keys(part) as (keyof ExpressionShape)[]) shape[key] += part[key] * Math.min(1, weight);
   };
   for (let name of Object.keys(manual || {})) add(name, manual[name]);
@@ -98,12 +98,13 @@ export function expressionShape(
   for (let name of Object.keys(tracked || {})) {
     // 眉の上下は描画側でカメラの値から別に足すので、ここでは角度だけ取る
     if (/^brow_/i.test(name) && !manualBrow && SHAPES[name]) {
-      shape.browAngle += (SHAPES[name].browAngle || 0) * Math.min(1, Math.max(0, tracked[name] || 0));
+      let weight = tracked[name];
+      if (Number.isFinite(weight)) shape.browAngle += (SHAPES[name].browAngle || 0) * Math.min(1, Math.max(0, weight));
     }
   }
   for (let key of Object.keys(shape) as (keyof ExpressionShape)[]) {
     let [min, max] = LIMITS[key];
-    shape[key] = Math.min(max, Math.max(min, shape[key]));
+    shape[key] = Number.isFinite(shape[key]) ? Math.min(max, Math.max(min, shape[key])) : 0;
   }
   return shape;
 }

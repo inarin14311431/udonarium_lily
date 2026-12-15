@@ -39,6 +39,15 @@ describe('puppet-expression', () => {
     expect(expressionShape({ brow_sad: 1 }, { brow_angry: 1 }).browAngle).toBeLessThan(0);
   });
 
+  it('強さが NaN や無限大でも形が壊れない', () => {
+    expect(expressionShape({ happy: NaN })).toEqual(emptyShape());
+    expect(expressionShape({ happy: Infinity })).toEqual(emptyShape());
+    expect(expressionShape({}, { brow_angry: NaN })).toEqual(emptyShape());
+    let shape = expressionShape({ happy: 1, sad: NaN });
+    expect(Number.isFinite(shape.corner)).toBeTrue();
+    expect(shape.corner).toBeGreaterThan(0);
+  });
+
   it('プリセットが全部ボタンに出る', () => {
     let labels = listPresets(puppetExpressions()).map(preset => preset.label);
     for (let label of ['笑顔', '満面の笑み', 'ウインク', '怒り', '悲しみ', '驚き', '穏やか', '照れ', '眠い', '困り顔', 'むすっ', '目を閉じる']) {

@@ -98,17 +98,21 @@ export class PuppetRenderer {
   }
 
   draw(canvas: HTMLCanvasElement, motion: FaceMotion, view: PuppetView, manual: { [name: string]: number } = {}) {
+    let gl = PuppetGL.instance;
+    // WebGLの文脈が失われている間は、消さずに最後の絵を残す(復帰したら generation が変わって入れ直す)
+    if (!this.images.length || !gl.gl || gl.gl.isContextLost() || !canvas.width || !canvas.height) return;
     let context = canvas.getContext('2d');
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
-    let gl = PuppetGL.instance;
-    if (!this.images.length || !gl.gl || !canvas.width || !canvas.height) return;
     if (this.generation !== gl.generation) this.upload(gl);
 
     let goal = expressionShape(manual, motion?.expressions);
-    let rate = 1 - Math.exp(-Math.min(0.1, Math.max(0.001, view.delta)) / 0.09);
+    // delta が NaN だと rate も NaN になり、表情が二度と動かなくなるので有限な値に直す
+    let delta = Number.isFinite(view.delta) ? Math.min(0.1, Math.max(0.001, view.delta)) : 0.033;
+    let rate = 1 - Math.exp(-delta / 0.09);
     for (let key of Object.keys(this.shape) as (keyof ExpressionShape)[]) {
-      this.shape[key] += (goal[key] - this.shape[key]) * rate;
+      if (!Number.isFinite(this.shape[key])) this.shape[key] = goal[key]; // 壊れていたら目標へ戻す
+      else this.shape[key] += (goal[key] - this.shape[key]) * rate;
     }
     let m = toParameters(motion, this.shape);
     this.swing(m, view);
@@ -243,7 +247,7 @@ export class PuppetRenderer {
 
   // 髪の振り子を進める。頭が動くと、髪は少し残ってから追いつく
   private swing(m: Parameters, view: PuppetView) {
-    let dt = Math.min(0.05, Math.max(0.001, view.delta));
+    let dt = Number.isFinite(view.delta) ? Math.min(0.05, Math.max(0.001, view.delta)) : 0.033;
     let rest = -m.yaw * 0.05 - m.roll * 0.3; // 髪が落ち着く向き(首を傾けた分は、重力で下へ垂れる)
     let step = (item: { angle: number, speed: number }, goal: number, stiffness: number, damping: number) => {
       item.speed += ((goal - item.angle) * stiffness - item.speed * damping) * dt;

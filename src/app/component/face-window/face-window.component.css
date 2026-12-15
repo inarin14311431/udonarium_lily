@@ -1,13 +1,15 @@
-:host { display: flex; flex-direction: column; height: 100%; gap: 4px; }
+/* 枠の中に必ず収める。はみ出すと下部が残って他の窓の操作を奪う(iOS Safari) */
+:host { display: flex; flex-direction: column; height: 100%; max-height: 100%; min-height: 0; overflow: hidden; gap: 4px; }
 /* 操作行は潰さない。潰れるとボタンが次の行に重なって見える(iOS Safari で顕著) */
 :host > .controls, :host > select { flex: 0 0 auto; }
-.stage { position: relative; flex: 1 1 auto; min-height: 120px; }
+/* ステージが一番先に縮む。最小高さがあると操作行+表情パネルが枠を超える */
+.stage { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; }
 canvas { position: absolute; width: 100%; height: 100%; }
 .status { position: absolute; left: 0; right: 0; top: 40%; padding: 4px; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.6); font-size: 12px; }
 .controls, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
 .controls input[type=range] { width: 80px; vertical-align: middle; }
 .row input[type=range] { width: 120px; vertical-align: middle; }
-.expressions { flex: 0 1 auto; max-height: 30%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 3px; }
+.expressions { flex: 0 1 auto; max-height: 40%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 3px; }
 /* スクロール領域の中で行を縮めない。縮むと折り返したボタン同士が重なる */
 .expressions > .row { flex: 0 0 auto; }
 .expressions button { flex: 0 0 auto; white-space: nowrap; font-size: 11px; padding: 1px 5px; }

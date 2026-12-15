@@ -3,9 +3,10 @@ import { ActionCatalog } from './action';
 import { ActionLink } from './action-link';
 import { ModelCatalog } from './model-catalog';
 import { HEAD_GESTURES, HeadGestures } from './head-gesture';
-import { listExpressions, parseSelection, toggleExpression } from './face-expression';
+import { expressionLabel, listExpressions, parseSelection, toggleExpression } from './face-expression';
 import { canControlFace } from './face-owner';
 import { ModelStore } from './model-store';
+import { puppetExpressions } from './puppet-expression';
 
 // 発言の末尾の「@表情名」で顔ウィンドウの表情を切り替え、「@アクション名」でアクションを出す(「@neutral」で解除)。
 // 表情は、送る人のブラウザでモデルが読み込まれていないと名前が分からないので、その場合は何もしない。
@@ -16,8 +17,24 @@ export function applyFaceCommand(character: GameCharacter, command: string): boo
     HeadGestures.send(character.identifier, gesture.id);
     return true;
   }
-  if (!character.modelIdentifier || ModelCatalog.instance.isProp(character.modelIdentifier) || !canControlFace(character)) return false;
+  if (ModelCatalog.instance.isProp(character.modelIdentifier) || !canControlFace(character)) return false;
   let word = command.toLowerCase();
+  // 2Dの顔は、表情名でも日本語の呼び名(@照れ など)でも切り替えられる
+  if (character.faceIdentifier) {
+    if (word === 'neutral') {
+      character.faceExpression = '';
+      return true;
+    }
+    let available = puppetExpressions();
+    let found = available.find(info => info.name.toLowerCase() === word || expressionLabel(info.name) === command);
+    if (!found) return false;
+    let selected = parseSelection(character.faceExpression);
+    if (!selected.includes(found.name)) {
+      character.faceExpression = toggleExpression(selected, available, found.name).join(',');
+    }
+    return true;
+  }
+  if (!character.modelIdentifier) return false;
 
   let actions = ActionCatalog.instance.availableFor(character.modelIdentifier);
   let action = actions.find(entry => entry.label.toLowerCase() === word);

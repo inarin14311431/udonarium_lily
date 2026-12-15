@@ -54,6 +54,8 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
   { label: '悲しみ', names: ['sad'] },
   { label: '驚き', names: ['surprised'] },
   { label: '穏やか', names: ['relaxed'] },
+  { label: '照れ', names: ['shy'] },
+  { label: '眠い', names: ['sleepy'] },
   { label: '困り顔', names: ['brow_sad', 'surprised_mouth'] },
   { label: 'むすっ', names: ['relaxed_eye', 'brow_angry', 'sad_mouth'] },
   { label: '目を閉じる', names: ['blink'] },
@@ -76,7 +78,7 @@ export function togglePreset(selected: string[], available: ExpressionInfo[], pr
 }
 
 // ボタンに出す日本語名。分類の見出し(目・眉・口)と合わせて読む。ない名前はそのまま出す
-const FEELINGS: { [name: string]: string } = { happy: '喜び', angry: '怒り', sad: '悲しみ', relaxed: '穏やか', surprised: '驚き' };
+const FEELINGS: { [name: string]: string } = { happy: '喜び', angry: '怒り', sad: '悲しみ', relaxed: '穏やか', surprised: '驚き', shy: '照れ', sleepy: '眠い' };
 const LABELS: { [name: string]: string } = {
   ...FEELINGS,
   blink: '閉じる', blinkLeft: '左だけ閉じる', blinkRight: '右だけ閉じる',

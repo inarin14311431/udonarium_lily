@@ -30,9 +30,7 @@
     <option value="#8fa6c4">青灰</option>
     <option value="#00b140">緑</option>
   </select>
-  @if (!isPuppet) {
-    <button type="button" (click)="showExpressions = !showExpressions">表情 {{ showExpressions ? '▼' : '▲' }}</button>
-  }
+  <button type="button" (click)="showExpressions = !showExpressions">表情 {{ showExpressions ? '▼' : '▲' }}</button>
 </div>
 
 @if (character) {

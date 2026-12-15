@@ -4,7 +4,9 @@
 // ・まばたき: 上まつ毛を、下まぶたの曲線に沿うまで下ろして曲げる
 // ・口: 口の端を固定して下唇を下げ、唇の線にはさまれた形で中を見せる
 // 閉じ目や口の形の絵がなくても動く。動きは VRM と同じ FaceMotion で受け取る。
+// 手動で選んだ表情は、口角・眉の角度・目の細めと三日月・頬の赤みとして重ねる(puppet-expression.ts)。
 import { FaceMotion } from './face-motion';
+import { emptyShape, expressionShape, ExpressionShape } from './puppet-expression';
 import { Puppet, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL } from './puppet-gl';
 
@@ -64,6 +66,7 @@ export class PuppetRenderer {
   // 髪の振り子(根元側と毛先側の角度と速さ)
   private root = { angle: 0, speed: 0 };
   private tip = { angle: 0, speed: 0 };
+  private shape: ExpressionShape = emptyShape(); // 表情は急に切り替えず、少し遅れて追いつく
 
   constructor(puppet: Puppet) {
     this.layers = puppet.header.layers;
@@ -94,7 +97,7 @@ export class PuppetRenderer {
     this.images = [];
   }
 
-  draw(canvas: HTMLCanvasElement, motion: FaceMotion, view: PuppetView) {
+  draw(canvas: HTMLCanvasElement, motion: FaceMotion, view: PuppetView, manual: { [name: string]: number } = {}) {
     let context = canvas.getContext('2d');
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
@@ -102,7 +105,12 @@ export class PuppetRenderer {
     if (!this.images.length || !gl.gl || !canvas.width || !canvas.height) return;
     if (this.generation !== gl.generation) this.upload(gl);
 
-    let m = toParameters(motion);
+    let goal = expressionShape(manual, motion?.expressions);
+    let rate = 1 - Math.exp(-Math.min(0.1, Math.max(0.001, view.delta)) / 0.09);
+    for (let key of Object.keys(this.shape) as (keyof ExpressionShape)[]) {
+      this.shape[key] += (goal[key] - this.shape[key]) * rate;
+    }
+    let m = toParameters(motion, this.shape);
     this.swing(m, view);
     // 構図: zoom 0 で全体、1 で顔のアップ
     let target = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
@@ -131,7 +139,12 @@ export class PuppetRenderer {
 
   private paint(gl: PuppetGL, part: Part, warp: Warp, blend = part.layer?.blend) {
     part.mesh.deform(warp);
-    gl.draw(part.mesh, part.texture, blend, part.layer?.opacity ?? 1);
+    let opacity = part.layer?.opacity ?? 1;
+    // 照れ・笑顔では頬の赤みを濃くする。表情がなければ元の濃さのまま
+    if (part.layer?.role === 'blush' && 0 < this.shape.blush) {
+      opacity = Math.min(1, opacity + (1 - opacity) * this.shape.blush * 0.85);
+    }
+    gl.draw(part.mesh, part.texture, blend, opacity);
   }
 
   // ---- 動き ----
@@ -143,22 +156,43 @@ export class PuppetRenderer {
     let open = layer.side === 'R' ? m.openR : m.openL;
     let local: Warp = null; // 顔の向きを掛ける前の、パーツだけの動き
 
+    let narrow = layer.side === 'R' ? m.narrowR : m.narrowL;
+    let arc = layer.side === 'R' ? m.arcR : m.arcL;
     if (role === 'lashUpper' && eye) {
-      // 下まぶたの曲線まで下りながら、少し細くなる
+      // 下まぶたの曲線まで下りながら、少し細くなる。にっこりでは真ん中を持ち上げて三日月にする
       local = (x, y, out) => {
         let top = at(eye.top, x);
+        let t = Math.min(1, Math.max(0, (x - eye.left) / Math.max(1, eye.right - eye.left)));
+        let crescent = arc * Math.sin(t * Math.PI) * (at(eye.closed, x) - top) * 0.55 * (1 - open);
         out[0] = x;
-        out[1] = top + (at(eye.closed, x) - top) * (1 - open) + (y - top) * (1 - (1 - open) * 0.3);
+        out[1] = top + (at(eye.closed, x) - top) * (1 - open) - crescent + (y - top) * (1 - (1 - open) * 0.3);
       };
     } else if (role === 'crease' && eye) {
       local = (x, y, out) => { out[0] = x; out[1] = y + (at(eye.closed, x) - at(eye.top, x)) * (1 - open) * 0.25; };
     } else if (role === 'lashLower' && eye) {
-      local = (x, y, out) => { out[0] = x; out[1] = y - (1 - open) * 3 * u; };
+      // 細め・頬の持ち上がりで下まぶたを上げる
+      let raise = (1 - open) * 3 * u + Math.max(0, narrow) * 5 * u + m.cheek * 2 * u;
+      local = (x, y, out) => { out[0] = x; out[1] = y - raise; };
     } else if (role === 'brow') {
       let lift = -m.browUp * 6 * u + (1 - Math.min(m.openL, m.openR)) * 2 * u;
-      local = (x, y, out) => { out[0] = x; out[1] = y + lift; };
-    } else if (role === 'lipLower' && this.mouth) {
-      local = (x, y, out) => { out[0] = x; out[1] = y + this.drop(x, m); };
+      // 内側(顔の中心に近い側)ほど大きく動かして角度を付ける
+      let innerAtRight = layer.x + layer.w / 2 < this.center.x;
+      local = (x, y, out) => {
+        let t = Math.min(1, Math.max(0, (x - layer.x) / Math.max(1, layer.w)));
+        let inner = innerAtRight ? t : 1 - t;
+        out[0] = x;
+        out[1] = y + lift + m.browAngle * (inner * inner - 0.3) * 9 * u;
+      };
+    } else if ((role === 'lipLower' || role === 'lipUpper') && this.mouth) {
+      // 口角を上げ下げする。端ほど大きく、真ん中は動かさない
+      let mouth = this.mouth;
+      local = (x, y, out) => {
+        let t = (x - mouth.left) / Math.max(1, mouth.width) * 2 - 1;
+        out[0] = x;
+        out[1] = y - m.corner * t * t * 8 * u + (role === 'lipLower' ? this.drop(x, m) : 0);
+      };
+    } else if (role === 'blush') {
+      local = (x, y, out) => { out[0] = x; out[1] = y - m.cheek * 3 * u; };
     } else if (role === 'face' && this.mouth) {
       // 口を開くと、顎が少し下がる
       let from = at(this.mouth.upper, this.center.x), length = Math.max(1, this.pivot.y - from);
@@ -256,10 +290,17 @@ export class PuppetRenderer {
       for (let part of parts) look(part, 1);
       return;
     }
+    let narrow = side === 'R' ? m.narrowR : m.narrowL;
+    let arc = side === 'R' ? m.arcR : m.arcL;
     let lid = this.strip('lid' + side, eye.left - 2, eye.right + 2, x => {
       let top = at(eye.top, x);
-      let edge = 1 <= open ? top - 4 * this.unit : top + (at(eye.closed, x) - top) * (1 - open);
-      return [edge, eye.bottom + 20 * this.unit];
+      let t = Math.min(1, Math.max(0, (x - eye.left) / Math.max(1, eye.right - eye.left)));
+      let crescent = arc * Math.sin(t * Math.PI) * (at(eye.closed, x) - top) * 0.55 * (1 - open);
+      let edge = (1 <= open ? top - 4 * this.unit : top + (at(eye.closed, x) - top) * (1 - open)) - crescent;
+      // 細めでは下まぶたを持ち上げて白目を隠す。驚き(負)では少し広げる
+      let bottom = eye.bottom + 20 * this.unit - Math.max(0, narrow) * (eye.bottom - top) * 0.55
+        + Math.min(0, narrow) * 4 * this.unit;
+      return [edge, Math.max(edge, bottom)];
     }, 'eyeWhite', m, view);
     gl.mask(MASK_LID, 0, () => gl.draw(lid, this.fill, 'normal'));
     for (let part of white) {
@@ -488,21 +529,27 @@ function smooth(t: number): number {
 interface Parameters {
   openL: number; openR: number; // 向かって左 / 右の目の開き 0〜1
   mouth: number; wide: number;
-  browUp: number;
+  browUp: number; browAngle: number;
+  corner: number; cheek: number;
+  narrowL: number; narrowR: number; arcL: number; arcR: number;
   gazeX: number; gazeY: number;
   yaw: number; pitch: number; roll: number;
 }
 
 // FaceMotion の左右は本人から見た側。本人の右目は、向かって左に見える
-function toParameters(motion: FaceMotion): Parameters {
+function toParameters(motion: FaceMotion, shape: ExpressionShape = emptyShape()): Parameters {
   let e = (name: string) => motion?.expressions?.[name] || 0;
   let clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value || 0));
-  let mouth = clamp(e('aa') + e('oh') * 0.8 + e('ee') * 0.5 + e('ou') * 0.35 + e('ih') * 0.25);
+  let mouth = clamp(e('aa') + e('oh') * 0.8 + e('ee') * 0.5 + e('ou') * 0.35 + e('ih') * 0.25 + shape.mouthOpen);
   return {
-    openL: 1 - clamp(motion?.blinkRight), openR: 1 - clamp(motion?.blinkLeft),
+    openL: (1 - clamp(motion?.blinkRight)) * (1 - shape.closeL),
+    openR: (1 - clamp(motion?.blinkLeft)) * (1 - shape.closeR),
     mouth: mouth,
-    wide: 1 + (e('ee') + e('ih')) * 0.15 - (e('ou') + e('oh')) * 0.25,
-    browUp: clamp(e('brow_surprised') - e('brow_angry') * 0.8 + e('brow_sad') * 0.3, -1, 1),
+    wide: 1 + (e('ee') + e('ih')) * 0.15 - (e('ou') + e('oh')) * 0.25 + shape.mouthWide,
+    browUp: clamp(e('brow_surprised') - e('brow_angry') * 0.8 + e('brow_sad') * 0.3 + shape.browUp, -1, 1),
+    browAngle: shape.browAngle,
+    corner: shape.corner, cheek: shape.cheek,
+    narrowL: shape.narrowL, narrowR: shape.narrowR, arcL: shape.arcL, arcR: shape.arcR,
     gazeX: clamp((motion?.eyeYaw || 0) / 25, -1, 1), gazeY: clamp((motion?.eyePitch || 0) / 20, -1, 1),
     yaw: clamp((motion?.headYaw || 0) / 30, -1, 1), pitch: clamp((motion?.headPitch || 0) / 20, -1, 1),
     roll: clamp(motion?.headRoll || 0, -25, 25) * Math.PI / 180 * 0.8,

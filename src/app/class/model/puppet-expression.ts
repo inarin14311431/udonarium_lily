@@ -1,0 +1,109 @@
+// 2Dの顔(.p2d)で選べる表情と、表情名から顔の形への変換(three.js を読み込まない部分)。
+// VRM の表情名(happy / angry / blink_smile など)に合わせ、同じ選択・同期(faceExpression)をそのまま使う。
+// 新しいレイヤーは要らない。今あるパーツの変形だけで表す(puppet-renderer.ts)。
+import { ExpressionInfo, listExpressions } from './face-expression';
+
+// 2Dの顔で使える表情。照れ(shy)と眠い(sleepy)は 2Dの顔向けの追加
+export const PUPPET_EXPRESSION_NAMES = [
+  'happy', 'angry', 'sad', 'surprised', 'relaxed', 'shy', 'sleepy',
+  'blink', 'blinkLeft', 'blinkRight', 'blink_smile', 'blink_smile_L', 'blink_smile_R', 'relaxed_eye',
+  'brow_happy', 'brow_angry', 'brow_sad', 'brow_surprised',
+  'happy_mouth', 'sad_mouth', 'surprised_mouth',
+  'aa', 'ih', 'ou', 'ee', 'oh',
+];
+
+export function puppetExpressions(): ExpressionInfo[] {
+  return listExpressions(PUPPET_EXPRESSION_NAMES.map(name => ({ expressionName: name, isBinary: false })));
+}
+
+// 表情が顔の形に与える量。無指定なら全部 0 で、従来の描画と変わらない
+export interface ExpressionShape {
+  corner: number;     // 口角。正で上がる(笑顔)、負で下がる。-1〜1
+  mouthOpen: number;  // 口の開きへの追加 0〜1
+  mouthWide: number;  // 口の幅への追加。正で横に広い
+  browUp: number;     // 眉の上下への追加。正で上がる。-1〜1
+  browAngle: number;  // 眉の角度。正で内側が下がる(怒り)、負で内側が上がる(困り)。-1〜1
+  narrowL: number;    // 向かって左の目の細め 0〜1(下まぶたが上がる)
+  narrowR: number;
+  arcL: number;       // 向かって左の目の三日月(にっこり)0〜1
+  arcR: number;
+  closeL: number;     // 向かって左の目を閉じる量 0〜1
+  closeR: number;
+  blush: number;      // 頬の赤みの強さ 0〜1
+  cheek: number;      // 頬の持ち上がり 0〜1
+}
+
+export function emptyShape(): ExpressionShape {
+  return {
+    corner: 0, mouthOpen: 0, mouthWide: 0, browUp: 0, browAngle: 0,
+    narrowL: 0, narrowR: 0, arcL: 0, arcR: 0, closeL: 0, closeR: 0, blush: 0, cheek: 0,
+  };
+}
+
+// 表情ごとの形。値は強さ 1 のときの量で、選んだ強さで割って重ねる
+const SHAPES: { [name: string]: Partial<ExpressionShape> } = {
+  happy: { corner: 0.8, mouthWide: 0.06, browUp: 0.25, browAngle: -0.2, narrowL: 0.25, narrowR: 0.25, arcL: 0.45, arcR: 0.45, blush: 0.25, cheek: 0.5 },
+  angry: { corner: -0.5, mouthOpen: 0.08, browUp: -0.5, browAngle: 1, narrowL: 0.35, narrowR: 0.35 },
+  sad: { corner: -0.8, browUp: 0.15, browAngle: -1, narrowL: 0.2, narrowR: 0.2 },
+  surprised: { mouthOpen: 0.45, mouthWide: -0.15, browUp: 1, narrowL: -0.5, narrowR: -0.5 },
+  relaxed: { corner: 0.35, browUp: 0.1, narrowL: 0.45, narrowR: 0.45, arcL: 0.5, arcR: 0.5, cheek: 0.3 },
+  shy: { corner: 0.5, browUp: 0.1, browAngle: -0.4, narrowL: 0.4, narrowR: 0.4, arcL: 0.5, arcR: 0.5, blush: 1, cheek: 0.6 },
+  sleepy: { corner: -0.15, browUp: -0.2, narrowL: 0.75, narrowR: 0.75, arcL: 0.15, arcR: 0.15 },
+  blink: { closeL: 1, closeR: 1 },
+  // VRM と同じく本人の左右。画面では反対側に見える
+  blinkLeft: { closeR: 1 },
+  blinkRight: { closeL: 1 },
+  blink_smile: { closeL: 1, closeR: 1, arcL: 1, arcR: 1, cheek: 0.6 },
+  blink_smile_L: { closeR: 1, arcR: 1, cheek: 0.4 },
+  blink_smile_R: { closeL: 1, arcL: 1, cheek: 0.4 },
+  relaxed_eye: { narrowL: 0.6, narrowR: 0.6, arcL: 0.5, arcR: 0.5 },
+  happy_eye: { narrowL: 0.25, narrowR: 0.25, arcL: 0.45, arcR: 0.45 },
+  angry_eye: { narrowL: 0.35, narrowR: 0.35 },
+  sad_eye: { narrowL: 0.2, narrowR: 0.2 },
+  surprised_eye: { narrowL: -0.5, narrowR: -0.5 },
+  brow_happy: { browUp: 0.5, browAngle: -0.3 },
+  brow_angry: { browUp: -0.4, browAngle: 1 },
+  brow_sad: { browUp: 0.2, browAngle: -1 },
+  brow_surprised: { browUp: 1 },
+  happy_mouth: { corner: 1, mouthWide: 0.08 },
+  sad_mouth: { corner: -1 },
+  surprised_mouth: { mouthOpen: 0.5, mouthWide: -0.2 },
+  aa: { mouthOpen: 1 },
+  ih: { mouthOpen: 0.25, mouthWide: 0.15 },
+  ou: { mouthOpen: 0.35, mouthWide: -0.25 },
+  ee: { mouthOpen: 0.5, mouthWide: 0.15 },
+  oh: { mouthOpen: 0.8, mouthWide: -0.25 },
+};
+
+const LIMITS: { [key in keyof ExpressionShape]: [number, number] } = {
+  corner: [-1, 1], mouthOpen: [0, 1], mouthWide: [-0.4, 0.4], browUp: [-1, 1], browAngle: [-1, 1],
+  narrowL: [-0.6, 1], narrowR: [-0.6, 1], arcL: [0, 1], arcR: [0, 1],
+  closeL: [0, 1], closeR: [0, 1], blush: [0, 1], cheek: [0, 1],
+};
+
+// 手動で選んだ表情と、カメラの表情(brow_* と母音)を重ねて形にする
+export function expressionShape(
+  manual: { [name: string]: number },
+  tracked: { [name: string]: number } = {},
+): ExpressionShape {
+  let shape = emptyShape();
+  let add = (name: string, weight: number) => {
+    let part = SHAPES[name];
+    if (!part || !(0 < weight)) return;
+    for (let key of Object.keys(part) as (keyof ExpressionShape)[]) shape[key] += part[key] * Math.min(1, weight);
+  };
+  for (let name of Object.keys(manual || {})) add(name, manual[name]);
+  // カメラの眉・母音は、手動で眉を指定していないときだけ形にも使う(口の開きは描画側で別に足す)
+  let manualBrow = Object.keys(manual || {}).some(name => /^brow_/i.test(name));
+  for (let name of Object.keys(tracked || {})) {
+    // 眉の上下は描画側でカメラの値から別に足すので、ここでは角度だけ取る
+    if (/^brow_/i.test(name) && !manualBrow && SHAPES[name]) {
+      shape.browAngle += (SHAPES[name].browAngle || 0) * Math.min(1, Math.max(0, tracked[name] || 0));
+    }
+  }
+  for (let key of Object.keys(shape) as (keyof ExpressionShape)[]) {
+    let [min, max] = LIMITS[key];
+    shape[key] = Math.min(max, Math.max(min, shape[key]));
+  }
+  return shape;
+}

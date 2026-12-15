@@ -10,6 +10,7 @@ import {
   closesEyes, ExpressionGroup, ExpressionInfo, expressionLabel, ExpressionPreset, isPresetSelected,
   listExpressions, listPresets, parseSelection, toggleExpression, togglePreset
 } from '@udonarium/model/face-expression';
+import { mixTracked } from '@udonarium/model/face-mix';
 import { FaceMotionSource, IdleMotion } from '@udonarium/model/face-motion';
 import { canControlFace, isMyCharacter, ownerNameOf } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
@@ -17,6 +18,7 @@ import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
 import { HEAD_GESTURES, HeadGestures } from '@udonarium/model/head-gesture';
 import { findPose, POSES, PoseSource } from '@udonarium/model/pose';
 import { PoseLink } from '@udonarium/model/pose-link';
+import { puppetExpressions } from '@udonarium/model/puppet-expression';
 import { PuppetRecord, PuppetStore } from '@udonarium/model/puppet-store';
 import { PanelOption, PanelService } from 'service/panel.service';
 
@@ -219,7 +221,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   get expressions(): ExpressionInfo[] {
-    if (this.isPuppet) return []; // 2Dの顔には、名前で選ぶ表情がない
+    if (this.isPuppet) return puppetExpressions(); // 2Dの顔は、パーツの変形で表情を作る
     let record = this.record;
     if (!record || record.state !== 'ready') return [];
     if (this.expressionCache.record !== record) {
@@ -368,9 +370,21 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.puppet) {
       let renderer = this.puppet.state === 'ready' ? this.puppet.renderer : null;
       if (!renderer) return canvas.getContext('2d').clearRect(0, 0, width, height);
+      let selected = parseSelection(character.faceExpression);
+      let weight = character.faceExpressionWeight / 100;
+      let manual: { [name: string]: number } = {};
+      for (let name of selected) manual[name] = weight;
       let received = FaceMotionSource.get(character.identifier);
-      let motion = HeadGestures.apply(character.identifier, received || this.idle.next(time, true));
-      renderer.draw(canvas, motion, { zoom: this.zoom / 100, time: time, delta: delta });
+      let motion = HeadGestures.apply(character.identifier, received || this.idle.next(time, !closesEyes(selected)));
+      // カメラで動かす間は、VRM と同じ規則で手動の表情を弱める
+      if (received) {
+        let available = new Set(this.expressions.map(info => info.name));
+        // happy_eye などの部品はボタンに出さないが、形としては使える
+        ({ manual, motion } = mixTracked(manual, motion,
+          name => available.has(name) || /_(eye|mouth)$/.test(name),
+          () => ({ blink: true, mouth: true })));
+      }
+      renderer.draw(canvas, motion, { zoom: this.zoom / 100, time: time, delta: delta }, manual);
       return;
     }
 

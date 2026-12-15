@@ -14,7 +14,7 @@ interface Box { x: number; y: number; w: number; h: number; }
 
 // 頭の面からの前後 z(顔の幅の半分を 1。正は手前)と、顔の丸みにどれだけ沿うか bulge
 const DEPTH: { [role in PuppetRole]: { z: number, bulge: number } } = {
-  hairBack: { z: -0.45, bulge: 0.15 }, ear: { z: -0.15, bulge: 0.3 }, face: { z: 0, bulge: 1 }, neck: { z: 0.45, bulge: 0 }, // 首の上端は、顎と同じだけ動かす
+  hairBack: { z: -0.45, bulge: 0.15 }, ear: { z: -0.15, bulge: 0.3 }, face: { z: 0, bulge: 1 }, neck: { z: 0.12, bulge: 0 }, // 首は顎より手前に出さない(出すと頷きで首だけ前にせり出す)
   blush: { z: 0, bulge: 1 }, nose: { z: 0.16, bulge: 1 },
   lipUpper: { z: 0.02, bulge: 1 }, lipLower: { z: 0.02, bulge: 1 }, teethUpper: { z: -0.02, bulge: 1 },
   teethLower: { z: -0.02, bulge: 1 }, tongue: { z: -0.04, bulge: 1 }, mouthInside: { z: -0.04, bulge: 1 },
@@ -222,9 +222,13 @@ export class PuppetRenderer {
       out[1] = bottom + (y - bottom) * (1 + breath * 0.004);
       return;
     }
-    // 首は、下の端を体に残して、顎の高さから上は頭と同じだけ動かす(すき間を作らない)
+    // 顎(pivot)より下は、頭の動きへの追随を弱める。首は下端で体に残し、
+    // 肩にかかる後ろ髪・横髪や耳・顎まわりも下ほど控えめにして、首周りが一緒に動く感じを減らす
     let bottomOfNeck = this.neck.y + this.neck.h;
-    let follow = role === 'neck' ? smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.pivot.y)) : 1;
+    let follow = headFollow(role, y, this.pivot.y, bottomOfNeck);
+    // 呼吸の上下は従来通り(頭が静止しているときの描画を変えない)
+    let breathFollow = role === 'neck'
+      ? smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.pivot.y)) : 1;
     let sway = SWAY[role];
     if (sway) {
       let t = Math.max(0, (y - this.hairTop) / (this.pivot.y + this.radius.y - this.hairTop));
@@ -242,7 +246,7 @@ export class PuppetRenderer {
     let roll = m.roll * follow;
     let dx = px - this.pivot.x, dy = py - this.pivot.y;
     out[0] = this.pivot.x + dx * Math.cos(roll) - dy * Math.sin(roll);
-    out[1] = this.pivot.y + dx * Math.sin(roll) + dy * Math.cos(roll) + breath * 1.2 * u * follow;
+    out[1] = this.pivot.y + dx * Math.sin(roll) + dy * Math.cos(roll) + breath * 1.2 * u * breathFollow;
   }
 
   // 髪の振り子を進める。頭が動くと、髪は少し残ってから追いつく
@@ -528,6 +532,22 @@ function at(line: Line, x: number): number {
 function smooth(t: number): number {
   t = Math.min(1, Math.max(0, t));
   return t * t * (3 - 2 * t);
+}
+
+// 頭の動き(yaw/pitch/roll)にどれだけ追随するか。顎(pivotY)より上は 1(頭と一体)、
+// 下は役割ごとに弱める。首は首の下端(neckBottomY)で 0 になり体に残る。
+// 肩にかかる髪は完全には止めず、少しだけ付いてくる程度に残す(止めると頭と切り離れて見える)
+export function headFollow(role: PuppetRole, y: number, pivotY: number, neckBottomY: number): number {
+  if (role === 'body') return 0;
+  let t = smooth((y - pivotY) / Math.max(1, neckBottomY - pivotY)); // 顎で 0、首の下端以下で 1
+  switch (role) {
+    case 'neck': return Math.pow(1 - t, 1.35);
+    case 'hairBack': return 1 - 0.65 * t;
+    case 'hairSide': return 1 - 0.55 * t;
+    case 'ear': return 1 - 0.25 * t;
+    case 'face': return 1 - 0.15 * t;
+    default: return 1;
+  }
 }
 
 interface Parameters {

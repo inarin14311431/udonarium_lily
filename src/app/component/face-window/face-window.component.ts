@@ -18,7 +18,7 @@ import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
 import { HEAD_GESTURES, HeadGestures } from '@udonarium/model/head-gesture';
 import { findPose, POSES, PoseSource } from '@udonarium/model/pose';
 import { PoseLink } from '@udonarium/model/pose-link';
-import { puppetExpressions } from '@udonarium/model/puppet-expression';
+import { hasPuppetShape, puppetExpressions } from '@udonarium/model/puppet-expression';
 import { PuppetRecord, PuppetStore } from '@udonarium/model/puppet-store';
 import { PanelOption, PanelService } from 'service/panel.service';
 
@@ -394,10 +394,11 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
       let motion = HeadGestures.apply(character.identifier, received || this.idle.next(time, !closesEyes(selected)));
       // カメラで動かす間は、VRM と同じ規則で手動の表情を弱める
       if (received) {
-        let available = new Set(this.expressions.map(info => info.name));
-        // happy_eye などの部品はボタンに出さないが、形としては使える
+        // happy_eye などの部品はボタンに出さないが、形としては使える。
+        // 形のある名前だけを「ある」と答える(そうしないと blink_smile や shy が
+        // 形のない blink_smile_eye / shy_eye などに分解されて消えてしまう)
         ({ manual, motion } = mixTracked(manual, motion,
-          name => available.has(name) || /_(eye|mouth)$/.test(name),
+          name => hasPuppetShape(name),
           () => ({ blink: true, mouth: true })));
       }
       renderer.draw(canvas, motion, { zoom: this.zoom / 100, time: time, delta: delta }, manual);

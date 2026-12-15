@@ -1,6 +1,6 @@
 // カメラで動かしている間の、手動の表情との重ね方(three.js を読み込まない部分)。
 // ・まばたき、口、目線、頭の向きはカメラを優先する。口を開けた分、目を閉じた分だけ手動の表情を弱める
-// ・目を閉じる表情を選んでいるときは、カメラのまばたきを使わない
+// ・目を閉じる表情を選んでいるときは、カメラのまばたきを使わず、その表情自体も弱めない(明示的な選択を優先)
 // ・眉を指定する表情を選んでいるときは、カメラの眉を使わない
 import { closesEyes } from './face-expression';
 import { FaceMotion } from './face-motion';
@@ -42,7 +42,9 @@ export function mixTracked(
     if (/^brow_/i.test(name)) manualBrow = true;
     let block = blocking(name);
     let closing = /^blink/i.test(name);
-    let fade = Math.max(block.blink && !closing ? blink : 0, block.mouth || VOWELS.includes(name) ? mouth : 0);
+    // 「閉じる」系は口の動きでも弱めない。弱めるとカメラ併用時に目が閉じなくなる
+    let fade = closing ? 0
+      : Math.max(block.blink ? blink : 0, block.mouth || VOWELS.includes(name) ? mouth : 0);
     add(name, weight * (1 - fade));
   }
 

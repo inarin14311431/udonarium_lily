@@ -75,6 +75,11 @@ const SHAPES: { [name: string]: Partial<ExpressionShape> } = {
   oh: { mouthOpen: 0.8, mouthWide: -0.25 },
 };
 
+// その名前の形があるか。カメラ併用時の部品分解で、形のない部品名(blink_smile_eye など)に化けないように使う
+export function hasPuppetShape(name: string): boolean {
+  return name in SHAPES;
+}
+
 const LIMITS: { [key in keyof ExpressionShape]: [number, number] } = {
   corner: [-1, 1], mouthOpen: [0, 1], mouthWide: [-0.4, 0.4], browUp: [-1, 1], browAngle: [-1, 1],
   narrowL: [-0.6, 1], narrowR: [-0.6, 1], arcL: [0, 1], arcR: [0, 1],

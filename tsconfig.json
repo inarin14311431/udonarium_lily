@@ -8,16 +8,16 @@
     "declaration": false,
     "downlevelIteration": true,
     "experimentalDecorators": true,
-    "moduleResolution": "node",
+    "skipLibCheck": true,
+    "strict": false,
+    "ignoreDeprecations": "6.0",
+    "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "importHelpers": true,
     "target": "es2017",
     "module": "es2020",
     "allowSyntheticDefaultImports": true,
-    "lib": [
-      "es2020",
-      "dom"
-    ],
+    "esModuleInterop": true,
     "paths": {
       "util": [
         "src/shims/util.ts"
@@ -37,6 +37,6 @@
       "service/*": [
         "src/app/service/*"
       ]
-    },
+    }
   }
 }

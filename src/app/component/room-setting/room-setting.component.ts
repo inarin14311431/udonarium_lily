@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { EventSystem, Network } from '@udonarium/core/system';
 import { PeerContext } from '@udonarium/core/system/network/peer-context';
@@ -8,9 +8,11 @@ import { ModalService } from 'service/modal.service';
 import { PanelService } from 'service/panel.service';
 
 @Component({
-  selector: 'room-setting',
-  templateUrl: './room-setting.component.html',
-  styleUrls: ['./room-setting.component.css']
+    selector: 'room-setting',
+    templateUrl: './room-setting.component.html',
+    styleUrls: ['./room-setting.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class RoomSettingComponent implements OnInit, OnDestroy {
   peers: PeerContext[] = [];

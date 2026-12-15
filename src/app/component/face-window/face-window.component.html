@@ -1,12 +1,24 @@
-<select class="character" *ngIf="characters.length" [ngModel]="characterIdentifier" (ngModelChange)="show($event)" title="表示するキャラクター(自分の画面だけ)">
-  <option *ngFor="let item of characters" [ngValue]="item.identifier">{{ item.name }}</option>
-</select>
+@if (characters.length) {
+  <select class="character" [ngModel]="characterIdentifier" (ngModelChange)="show($event)" title="表示するキャラクター(自分の画面だけ)">
+    @for (item of characters; track item) {
+      <option [ngValue]="item.identifier">{{ item.name }}</option>
+    }
+  </select>
+}
 
 <div class="stage" [style.background]="background || null">
   <canvas #canvas></canvas>
-  <div class="recording" *ngIf="isCameraOn">● カメラ使用中<span *ngIf="camera.state === 'on' && !camera.hasFace">(顔が映っていません)</span></div>
-  <video class="preview" *ngIf="isCameraOn && showPreview && camera.stream" [srcObject]="camera.stream" [muted]="true" autoplay playsinline></video>
-  <div class="status" *ngIf="status">{{ status }}</div>
+  @if (isCameraOn) {
+    <div class="recording">● カメラ使用中@if (camera.state === 'on' && !camera.hasFace) {
+      <span>(顔が映っていません)</span>
+    }</div>
+  }
+  @if (isCameraOn && showPreview && camera.stream) {
+    <video class="preview" [srcObject]="camera.stream" [muted]="true" autoplay playsinline></video>
+  }
+  @if (status) {
+    <div class="status">{{ status }}</div>
+  }
 </div>
 
 <div class="controls">
@@ -18,62 +30,100 @@
     <option value="#8fa6c4">青灰</option>
     <option value="#00b140">緑</option>
   </select>
-  <button type="button" *ngIf="!isPuppet" (click)="showExpressions = !showExpressions">表情 {{ showExpressions ? '▼' : '▲' }}</button>
+  @if (!isPuppet) {
+    <button type="button" (click)="showExpressions = !showExpressions">表情 {{ showExpressions ? '▼' : '▲' }}</button>
+  }
 </div>
 
-<div class="controls poses" *ngIf="character">
-  <button type="button" *ngFor="let gesture of headGestures" [disabled]="!canControl"
-    [title]="canControl ? '発言の「@' + gesture.label + '」でも出せます' : '出せるのは持ち主だけです'" (click)="nod(gesture.id)">{{ gesture.label }}</button>
-</div>
-
-<div class="controls poses" *ngIf="character && hasFigure">
-  <button type="button" *ngFor="let pose of poses" [class.is-selected]="currentPose === pose.id" [disabled]="!canControl"
-    [title]="canControl ? pose.label : 'ポーズを出せるのは持ち主だけです'" (click)="togglePose(pose.id)">{{ pose.label }}</button>
-</div>
-
-<div class="controls poses" *ngIf="character && hasFigure && actions.length">
-  <span class="group-label">アクション</span>
-  <button type="button" *ngFor="let action of actions" [class.is-selected]="currentAction === action.id" [disabled]="!canControl"
-    [title]="canControl ? action.label : 'アクションを出せるのは持ち主だけです'" (click)="toggleAction(action.id)">{{ action.label }}</button>
-</div>
-
-<div class="controls" *ngIf="character">
-  <span class="owner">持ち主: {{ ownerName || 'なし' }}{{ isMine ? '(自分)' : '' }}</span>
-  <button type="button" (click)="toggleCamera()" [disabled]="!isMine" [title]="isMine ? '映像はこの画面の中だけで使い、顔の動きの数値だけを送ります' : 'コマの右クリックで「自分のコマにする」と使えます'">
-    {{ isCameraOn ? 'カメラを止める' : 'カメラで動かす' }}
-  </button>
-  <ng-container *ngIf="isCameraOn">
-    <button type="button" (click)="calibrate()" [disabled]="camera.state !== 'on'" title="正面を向いて普通の顔のときに押す">基準の顔を登録</button>
-    <label><input type="checkbox" [(ngModel)]="showPreview"> 自分の映像</label>
-    <label title="開いた手・ピース・親指・指差し・グーを見せると、ポーズを出します">
-      <input type="checkbox" [ngModel]="camera.useGesture" (ngModelChange)="camera.setGesture($event)"> 手のジェスチャー
-    </label>
-    <span *ngIf="camera.useGesture">{{ camera.gestureTracker ? gestureLabel : '読込中' }}</span>
-    <select *ngIf="1 < camera.devices.length" [ngModel]="camera.deviceId" (ngModelChange)="camera.selectDevice($event)" title="使うカメラ">
-      <option *ngFor="let device of camera.devices; let i = index" [ngValue]="device.deviceId">{{ device.label || 'カメラ' + (i + 1) }}</option>
-    </select>
-  </ng-container>
-</div>
-<div class="controls" *ngIf="camera.message || (isCameraOn && calibratedNote)">{{ camera.message || calibratedNote }}</div>
-
-<div class="expressions" *ngIf="showExpressions && character && expressions.length">
-  <div class="row" *ngIf="!canControl">表情を変えられるのは持ち主だけです</div>
-  <div class="row">
-    <button type="button" (click)="clearExpression()" [disabled]="!canControl">解除</button>
-    <label>強さ <input type="range" min="0" max="100" [value]="character.faceExpressionWeight" [disabled]="!canControl" (change)="setWeight($any($event.target).value)"></label>
+@if (character) {
+  <div class="controls poses">
+    @for (gesture of headGestures; track gesture) {
+      <button type="button" [disabled]="!canControl"
+      [title]="canControl ? '発言の「@' + gesture.label + '」でも出せます' : '出せるのは持ち主だけです'" (click)="nod(gesture.id)">{{ gesture.label }}</button>
+    }
   </div>
-  <div class="row" *ngIf="presets.length">
-    <button type="button" *ngFor="let preset of presets" [class.is-selected]="isPreset(preset)" [disabled]="!canControl"
-      (click)="selectPreset(preset)">{{ preset.label }}</button>
+}
+
+@if (character && hasFigure) {
+  <div class="controls poses">
+    @for (pose of poses; track pose) {
+      <button type="button" [class.is-selected]="currentPose === pose.id" [disabled]="!canControl"
+      [title]="canControl ? pose.label : 'ポーズを出せるのは持ち主だけです'" (click)="togglePose(pose.id)">{{ pose.label }}</button>
+    }
   </div>
-  <ng-container *ngFor="let item of groups">
-    <div class="row" *ngIf="(showDetail || item.group === 'prop' || !presets.length) && expressionsOf(item.group).length">
-      <span class="group">{{ item.label }}</span>
-      <button type="button" *ngFor="let info of expressionsOf(item.group)" [class.is-selected]="isSelected(info.name)" [disabled]="!canControl"
-        [title]="info.name" (click)="select(info.name)">{{ label(info.name) }}</button>
+}
+
+@if (character && hasFigure && actions.length) {
+  <div class="controls poses">
+    <span class="group-label">アクション</span>
+    @for (action of actions; track action) {
+      <button type="button" [class.is-selected]="currentAction === action.id" [disabled]="!canControl"
+      [title]="canControl ? action.label : 'アクションを出せるのは持ち主だけです'" (click)="toggleAction(action.id)">{{ action.label }}</button>
+    }
+  </div>
+}
+
+@if (character) {
+  <div class="controls">
+    <span class="owner">持ち主: {{ ownerName || 'なし' }}{{ isMine ? '(自分)' : '' }}</span>
+    <button type="button" (click)="toggleCamera()" [disabled]="!isMine" [title]="isMine ? '映像はこの画面の中だけで使い、顔の動きの数値だけを送ります' : 'コマの右クリックで「自分のコマにする」と使えます'">
+      {{ isCameraOn ? 'カメラを止める' : 'カメラで動かす' }}
+    </button>
+    @if (isCameraOn) {
+      <button type="button" (click)="calibrate()" [disabled]="camera.state !== 'on'" title="正面を向いて普通の顔のときに押す">基準の顔を登録</button>
+      <label><input type="checkbox" [(ngModel)]="showPreview"> 自分の映像</label>
+      <label title="開いた手・ピース・親指・指差し・グーを見せると、ポーズを出します">
+        <input type="checkbox" [ngModel]="camera.useGesture" (ngModelChange)="camera.setGesture($event)"> 手のジェスチャー
+      </label>
+      @if (camera.useGesture) {
+        <span>{{ camera.gestureTracker ? gestureLabel : '読込中' }}</span>
+      }
+      @if (1 < camera.devices.length) {
+        <select [ngModel]="camera.deviceId" (ngModelChange)="camera.selectDevice($event)" title="使うカメラ">
+          @for (device of camera.devices; track device; let i = $index) {
+            <option [ngValue]="device.deviceId">{{ device.label || 'カメラ' + (i + 1) }}</option>
+          }
+        </select>
+      }
+    }
+  </div>
+}
+@if (camera.message || (isCameraOn && calibratedNote)) {
+  <div class="controls">{{ camera.message || calibratedNote }}</div>
+}
+
+@if (showExpressions && character && expressions.length) {
+  <div class="expressions">
+    @if (!canControl) {
+      <div class="row">表情を変えられるのは持ち主だけです</div>
+    }
+    <div class="row">
+      <button type="button" (click)="clearExpression()" [disabled]="!canControl">解除</button>
+      <label>強さ <input type="range" min="0" max="100" [value]="character.faceExpressionWeight" [disabled]="!canControl" (change)="setWeight($any($event.target).value)"></label>
     </div>
-  </ng-container>
-  <div class="row" *ngIf="presets.length">
-    <button type="button" (click)="toggleDetail()">細かく選ぶ {{ showDetail ? '▲' : '▼' }}</button>
+    @if (presets.length) {
+      <div class="row">
+        @for (preset of presets; track preset) {
+          <button type="button" [class.is-selected]="isPreset(preset)" [disabled]="!canControl"
+          (click)="selectPreset(preset)">{{ preset.label }}</button>
+        }
+      </div>
+    }
+    @for (item of groups; track item) {
+      @if ((showDetail || item.group === 'prop' || !presets.length) && expressionsOf(item.group).length) {
+        <div class="row">
+          <span class="group">{{ item.label }}</span>
+          @for (info of expressionsOf(item.group); track info) {
+            <button type="button" [class.is-selected]="isSelected(info.name)" [disabled]="!canControl"
+            [title]="info.name" (click)="select(info.name)">{{ label(info.name) }}</button>
+          }
+        </div>
+      }
+    }
+    @if (presets.length) {
+      <div class="row">
+        <button type="button" (click)="toggleDetail()">細かく選ぶ {{ showDetail ? '▲' : '▼' }}</button>
+      </div>
+    }
   </div>
-</div>
+}

@@ -1,4 +1,4 @@
-import { ComponentFactoryResolver, ComponentRef, Injectable, ViewContainerRef } from '@angular/core';
+import { ComponentRef, Injectable, ViewContainerRef } from '@angular/core';
 import { ChatTab } from '@udonarium/chat-tab';
 import { CardStack } from '@udonarium/card-stack';
 
@@ -38,7 +38,6 @@ export class PanelService {
   scrollablePanel: HTMLDivElement = null;
 
   constructor(
-    private componentFactoryResolver: ComponentFactoryResolver
   ) { }
 
   get isShow(): boolean {
@@ -53,10 +52,10 @@ export class PanelService {
 
     const injector = parentViewContainerRef.injector;
 
-    const panelComponentFactory = this.componentFactoryResolver.resolveComponentFactory(PanelService.UIPanelComponentClass);
-    const bodyComponentFactory = this.componentFactoryResolver.resolveComponentFactory(childComponent);
+    const panelComponentFactory = PanelService.UIPanelComponentClass;
+    const bodyComponentFactory = childComponent;
 
-    panelComponentRef = parentViewContainerRef.createComponent(panelComponentFactory, parentViewContainerRef.length, injector);
+    panelComponentRef = parentViewContainerRef.createComponent(panelComponentFactory, { index: parentViewContainerRef.length, injector });
     let bodyComponentRef: ComponentRef<any> = panelComponentRef.instance.content.createComponent(bodyComponentFactory);
 
     const childPanelService: PanelService = panelComponentRef.injector.get(PanelService);

@@ -1,8 +1,8 @@
 // three.js を使う部分。必要になったときだけ読み込む(import() で分割される)。
 import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ActionLayer } from './action';
 import { actionExpressions, applyActionBones } from './action-engine';
 import { FigureView, FRAME_SCALE, PropProjection } from './figure-view';

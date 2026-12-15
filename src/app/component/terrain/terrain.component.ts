@@ -42,10 +42,11 @@ import { ModelStore } from '@udonarium/model/model-store';
 import { PropPickerComponent } from 'component/prop-picker/prop-picker.component';
 
 @Component({
-  selector: 'terrain',
-  templateUrl: './terrain.component.html',
-  styleUrls: ['./terrain.component.css'],
-  changeDetection: ChangeDetectionStrategy.OnPush
+    selector: 'terrain',
+    templateUrl: './terrain.component.html',
+    styleUrls: ['./terrain.component.css'],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    standalone: false
 })
 
 export class TerrainComponent implements OnInit, OnDestroy, AfterViewInit{

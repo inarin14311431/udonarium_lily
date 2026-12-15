@@ -1,4 +1,4 @@
-import { Component, ChangeDetectorRef, OnDestroy, OnInit } from '@angular/core';
+import { Component, ChangeDetectorRef, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { PeerContext } from '@udonarium/core/system/network/peer-context';
@@ -22,9 +22,11 @@ import { ModalService } from 'service/modal.service';
 import { PanelService } from 'service/panel.service';
 
 @Component({
-  selector: 're-connect',
-  templateUrl: './re-connect.component.html',
-  styleUrls: ['./re-connect.component.css'],
+    selector: 're-connect',
+    templateUrl: './re-connect.component.html',
+    styleUrls: ['./re-connect.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class ReConnectComponent implements OnInit, OnDestroy {
   rooms: IRoomInfo[] = [];

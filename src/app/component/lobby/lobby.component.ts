@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { EventSystem, Network } from '@udonarium/core/system';
@@ -11,9 +11,11 @@ import { ModalService } from 'service/modal.service';
 import { PanelService } from 'service/panel.service';
 
 @Component({
-  selector: 'lobby',
-  templateUrl: './lobby.component.html',
-  styleUrls: ['./lobby.component.css'],
+    selector: 'lobby',
+    templateUrl: './lobby.component.html',
+    styleUrls: ['./lobby.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class LobbyComponent implements OnInit, OnDestroy {
   rooms: IRoomInfo[] = [];

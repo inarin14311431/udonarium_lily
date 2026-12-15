@@ -1,20 +1,20 @@
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 
-import { FileSelecterComponent } from './chat-color-setting.component';
+import { ImportCharacterImgComponent } from './import-character-img.component';
 
 describe('ImportCharacterImgComponent', () => {
-  let component: ChatColorSettingComponent;
-  let fixture: ComponentFixture<ChatColorSettingComponent>;
+  let component: ImportCharacterImgComponent;
+  let fixture: ComponentFixture<ImportCharacterImgComponent>;
 
   beforeEach(waitForAsync(() => {
     TestBed.configureTestingModule({
-      declarations: [ ChatColorSettingComponent ]
+      declarations: [ ImportCharacterImgComponent ]
     })
     .compileComponents();
   }));
 
   beforeEach(() => {
-    fixture = TestBed.createComponent(ChatColorSettingComponent);
+    fixture = TestBed.createComponent(ImportCharacterImgComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });

@@ -19,10 +19,11 @@ const STILL = { phase: 0, move: 0, run: 0 };
 
 // コマ1体分の 2D canvas。描画そのものは共有の描画器(model-engine)で行う
 @Component({
-  selector: 'vrm-figure',
-  template: '<canvas #canvas></canvas>',
-  styles: [':host, canvas { display: block; width: 100%; height: 100%; pointer-events: none; }'],
-  changeDetection: ChangeDetectionStrategy.OnPush,
+    selector: 'vrm-figure',
+    template: '<canvas #canvas></canvas>',
+    styles: [':host, canvas { display: block; width: 100%; height: 100%; pointer-events: none; }'],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    standalone: false
 })
 export class VrmFigureComponent implements OnChanges, AfterViewInit, OnDestroy {
   @Input() flip = false;

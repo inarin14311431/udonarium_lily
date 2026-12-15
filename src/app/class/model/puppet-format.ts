@@ -121,13 +121,31 @@ export function isPuppetData(data: ArrayBuffer): boolean {
   return 8 <= data.byteLength && new TextDecoder().decode(new Uint8Array(data, 0, 4)) === PUPPET_MAGIC;
 }
 
+// 壊れた .p2d や、他人から受け取った .p2d で落ちないための上限(変換側は長辺2048px・数十レイヤー)
+const MAX_HEADER_LENGTH = 1024 * 1024;
+const MAX_CANVAS_SIDE = 8192;
+const MAX_LAYERS = 512;
+const IMAGE_MIMES = new Set(['image/png', 'image/webp']);
+
 export function readPuppetHeader(data: ArrayBuffer): { header: PuppetHeader, imageStart: number } {
   if (!isPuppetData(data)) throw new Error('not a p2d file');
   let length = new DataView(data).getUint32(4, true);
-  if (data.byteLength < 8 + length) throw new Error('broken p2d header');
+  if (MAX_HEADER_LENGTH < length || data.byteLength < 8 + length) throw new Error('broken p2d header');
   let header = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 8, length))) as PuppetHeader;
-  if (header.format !== 'p2d' || !Array.isArray(header.layers) || !(0 < header.width) || !(0 < header.height)) {
+  if (header.format !== 'p2d' || PUPPET_VERSION < header.version || !Array.isArray(header.layers)
+    || MAX_LAYERS < header.layers.length
+    || !Number.isFinite(header.width) || !Number.isFinite(header.height)
+    || !(0 < header.width) || !(0 < header.height)
+    || MAX_CANVAS_SIDE < header.width || MAX_CANVAS_SIDE < header.height) {
     throw new Error('unsupported p2d header');
+  }
+  let imageBytes = data.byteLength - (8 + length);
+  for (let layer of header.layers) {
+    if (!layer || !Number.isSafeInteger(layer.offset) || !Number.isSafeInteger(layer.length)
+      || layer.offset < 0 || layer.length < 0 || imageBytes < layer.offset + layer.length
+      || !IMAGE_MIMES.has(layer.mime)) {
+      throw new Error('broken p2d layer');
+    }
   }
   return { header: header, imageStart: 8 + length };
 }

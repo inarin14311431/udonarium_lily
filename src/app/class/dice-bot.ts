@@ -68,7 +68,11 @@ interface BuffByCharacter{
 @SyncObject('dice-bot')
 export class DiceBot extends GameObject {
   private static loader: BCDiceLoader;
-  private static queue: PromiseQueue = DiceBot.initializeDiceBotQueue();
+  private static _queue: PromiseQueue;
+  private static get queue(): PromiseQueue {
+    if (!DiceBot._queue) DiceBot._queue = DiceBot.initializeDiceBotQueue();
+    return DiceBot._queue;
+  }
 
   static diceBotInfos: GameSystemInfo[] = [];
 

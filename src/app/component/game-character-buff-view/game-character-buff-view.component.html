@@ -1,11 +1,13 @@
-   <ng-container *ngIf="character">
-     <div class="controller">
-       <ng-container *ngIf="character.buffDataElement">
-        <div class="table">
-           <div class="flex-item" *ngFor="let childElement of character.buffDataElement.children">
-             <div class="table-row" game-data-element-buff [gameDataElement]="childElement" [isEdit]="isEdit" [isPieceMode]="false"></div>
-           </div>
-         </div>
-       </ng-container>
+@if (character) {
+  <div class="controller">
+    @if (character.buffDataElement) {
+      <div class="table">
+        @for (childElement of character.buffDataElement.children; track childElement) {
+          <div class="flex-item">
+            <div class="table-row" game-data-element-buff [gameDataElement]="childElement" [isEdit]="isEdit" [isPieceMode]="false"></div>
+          </div>
+        }
       </div>
-   </ng-container >
+    }
+  </div>
+}

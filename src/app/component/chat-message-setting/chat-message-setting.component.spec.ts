@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 
-import { FileSelecterComponent } from './chat-message-setting.component';
+import { ChatMessageSettingComponent } from './chat-message-setting.component';
 
 describe('ChatMessageSettingComponent', () => {
   let component: ChatMessageSettingComponent;

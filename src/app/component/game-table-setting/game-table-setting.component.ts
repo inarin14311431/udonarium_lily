@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, EventEmitter, Input, Output, OnDestroy, OnInit } from '@angular/core';
+import { AfterViewInit, Component, EventEmitter, Input, Output, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import GameSystemClass from 'bcdice/lib/game_system';
 
 import { ImageFile } from '@udonarium/core/file-storage/image-file';
@@ -19,9 +19,11 @@ import { DiceBot } from '@udonarium/dice-bot';
 import { Config } from '@udonarium/config';
 
 @Component({
-  selector: 'game-table-setting',
-  templateUrl: './game-table-setting.component.html',
-  styleUrls: ['./game-table-setting.component.css']
+    selector: 'game-table-setting',
+    templateUrl: './game-table-setting.component.html',
+    styleUrls: ['./game-table-setting.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class GameTableSettingComponent implements OnInit, OnDestroy, AfterViewInit {
 

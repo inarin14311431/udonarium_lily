@@ -1,4 +1,4 @@
-import { AfterViewInit, ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { EventSystem, Network } from '@udonarium/core/system';
@@ -29,9 +29,11 @@ import { DiceTable } from '@udonarium/dice-table';
 
 
 @Component({
-  selector: 'peer-menu',
-  templateUrl: './peer-menu.component.html',
-  styleUrls: ['./peer-menu.component.css']
+    selector: 'peer-menu',
+    templateUrl: './peer-menu.component.html',
+    styleUrls: ['./peer-menu.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class PeerMenuComponent implements OnInit, OnDestroy, AfterViewInit {
 

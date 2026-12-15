@@ -1,4 +1,4 @@
-import { Component, ElementRef, Input, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, Input, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import GameSystemClass from 'bcdice/lib/game_system';
 import { ChatPalette , PaletteIndex , PaletteMatch} from '@udonarium/chat-palette';
 import { ChatTab } from '@udonarium/chat-tab';
@@ -17,9 +17,11 @@ import { PointerDeviceService } from 'service/pointer-device.service';
 import { ChatMessage, ChatMessageContext, ChatMessageTargetContext } from '@udonarium/chat-message';
 
 @Component({
-  selector: 'chat-palette',
-  templateUrl: './chat-palette.component.html',
-  styleUrls: ['./chat-palette.component.css']
+    selector: 'chat-palette',
+    templateUrl: './chat-palette.component.html',
+    styleUrls: ['./chat-palette.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class ChatPaletteComponent implements OnInit, OnDestroy {
   @ViewChild('root', { static: true }) rootElementRef: ElementRef<HTMLElement>;

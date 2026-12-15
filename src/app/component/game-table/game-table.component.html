@@ -1,44 +1,78 @@
-<div class="background-image is-pointer-events-none" [ngClass]="[(backgroundFilterType ? 'is-filter' : ''), backgroundFilterType]" 
+<div class="background-image is-pointer-events-none" [ngClass]="[(backgroundFilterType ? 'is-filter' : ''), backgroundFilterType]"
 [style.background-image]="'url(' + backgroundImage.url + ')' | safe: 'style'"></div>
 <div class="component is-fill is-perspective" [ngClass]="{'is-grabbing': isPointerDragging}" #root>
   <div class="component-content is-fill is-3d-2" #gameTable>
     <div id="app-game-table" class="game-table table-image is-3d-2" [style.background-image]="'url(' + tableImage.url + ')' | safe: 'style'" #gameObjects>
       <canvas class="grid-canvas is-fill is-pointer-events-none" #gridCanvas></canvas>
-      <div *ngIf="terrains.length > 0" class="layer">
-        <div class="dummy"></div>
-        <terrain class="is-3d will-change-transform" *ngFor="let terrain of terrains; trackBy: trackByGameObject" [terrain]="terrain"></terrain>
-      </div>
-      <game-table-mask class="is-3d will-change-transform" *ngFor="let mask of tableMasks; trackBy: trackByGameObject" [gameTableMask]="mask">
-      </game-table-mask>
-      <game-table-scratch-mask class="is-3d will-change-transform" *ngFor="let scratchMask of tableScratchMasks; trackBy: trackByGameObject" [gameTableScratchMask]="scratchMask">
-      </game-table-scratch-mask>
-      <div *ngIf="textNotes.length > 0" class="layer">
-        <div class="dummy"></div>
-        <text-note class="is-3d will-change-transform" *ngFor="let textNote of textNotes; trackBy: trackByGameObject" [textNote]="textNote" [appTooltip]="textNote" [ngStyle]="{'z-index' : textNote.zindex}"></text-note>
-      </div>
-      <card-stack class="is-3d will-change-transform" *ngFor="let cardStack of cardStacks; trackBy: trackByGameObject" [cardStack]="cardStack" [appTooltip]="cardStack" [ngStyle]="{'z-index' : cardStack.zindex, 'transform': 'translateZ(' + (cardStack.zindex * 0.001) +'px)'}"></card-stack>
-      <card class="is-3d will-change-transform" *ngFor="let card of cards; trackBy: trackByGameObject" [card]="card" [appTooltip]="card" [ngStyle]="{'z-index' : card.zindex, 'transform': 'translateZ(' + (card.zindex * 0.001) +'px)'}"></card>
+      @if (terrains.length > 0) {
+        <div class="layer">
+          <div class="dummy"></div>
+          @for (terrain of terrains; track trackByGameObject($index, terrain)) {
+            <terrain class="is-3d will-change-transform" [terrain]="terrain"></terrain>
+          }
+        </div>
+      }
+      @for (mask of tableMasks; track trackByGameObject($index, mask)) {
+        <game-table-mask class="is-3d will-change-transform" [gameTableMask]="mask">
+        </game-table-mask>
+      }
+      @for (scratchMask of tableScratchMasks; track trackByGameObject($index, scratchMask)) {
+        <game-table-scratch-mask class="is-3d will-change-transform" [gameTableScratchMask]="scratchMask">
+        </game-table-scratch-mask>
+      }
+      @if (textNotes.length > 0) {
+        <div class="layer">
+          <div class="dummy"></div>
+          @for (textNote of textNotes; track trackByGameObject($index, textNote)) {
+            <text-note class="is-3d will-change-transform" [textNote]="textNote" [appTooltip]="textNote" [ngStyle]="{'z-index' : textNote.zindex}"></text-note>
+          }
+        </div>
+      }
+      @for (cardStack of cardStacks; track trackByGameObject($index, cardStack)) {
+        <card-stack class="is-3d will-change-transform" [cardStack]="cardStack" [appTooltip]="cardStack" [ngStyle]="{'z-index' : cardStack.zindex, 'transform': 'translateZ(' + (cardStack.zindex * 0.001) +'px)'}"></card-stack>
+      }
+      @for (card of cards; track trackByGameObject($index, card)) {
+        <card class="is-3d will-change-transform" [card]="card" [appTooltip]="card" [ngStyle]="{'z-index' : card.zindex, 'transform': 'translateZ(' + (card.zindex * 0.001) +'px)'}"></card>
+      }
       <div class="range">
         <div class="dummy"></div>
-        <peer-cursor class="is-3d will-change-transform" *ngFor="let cursor of peerCursors; trackBy: trackByGameObject" [cursor]="cursor"></peer-cursor>
+        @for (cursor of peerCursors; track trackByGameObject($index, cursor)) {
+          <peer-cursor class="is-3d will-change-transform" [cursor]="cursor"></peer-cursor>
+        }
       </div>
-      <range class="is-3d will-change-transform" *ngFor="let range of ranges; trackBy: trackByGameObject" [range]="range"></range>
-      <div *ngIf="diceSymbols.length > 0" class="layer">
-        <div class="dummy"></div>
-        <dice-symbol class="is-3d will-change-transform" *ngFor="let diceSymbol of diceSymbols; trackBy: trackByGameObject" [diceSymbol]="diceSymbol" [appTooltip]="diceSymbol"></dice-symbol>
-      </div>
-      <div *ngIf="characters.length > 0" class="layer">
-        <div class="dummy"></div>
-        <game-character class="is-3d will-change-transform" *ngFor="let character of characters; trackBy: trackByGameObject" [gameCharacter]="character" [appTooltip]="character"></game-character>
-      </div>
-      <div *ngIf="effects.length > 0" class="layer">
-        <div class="dummy"></div>
-        <effect-object class="is-3d will-change-transform" *ngFor="let effect of effects; trackBy: trackByGameObject" [effect]="effect"></effect-object>
-      </div>
+      @for (range of ranges; track trackByGameObject($index, range)) {
+        <range class="is-3d will-change-transform" [range]="range"></range>
+      }
+      @if (diceSymbols.length > 0) {
+        <div class="layer">
+          <div class="dummy"></div>
+          @for (diceSymbol of diceSymbols; track trackByGameObject($index, diceSymbol)) {
+            <dice-symbol class="is-3d will-change-transform" [diceSymbol]="diceSymbol" [appTooltip]="diceSymbol"></dice-symbol>
+          }
+        </div>
+      }
+      @if (characters.length > 0) {
+        <div class="layer">
+          <div class="dummy"></div>
+          @for (character of characters; track trackByGameObject($index, character)) {
+            <game-character class="is-3d will-change-transform" [gameCharacter]="character" [appTooltip]="character"></game-character>
+          }
+        </div>
+      }
+      @if (effects.length > 0) {
+        <div class="layer">
+          <div class="dummy"></div>
+          @for (effect of effects; track trackByGameObject($index, effect)) {
+            <effect-object class="is-3d will-change-transform" [effect]="effect"></effect-object>
+          }
+        </div>
+      }
       <effect-shots class="layer"></effect-shots>
       <div class="layer cursor-layer">
         <div class="dummy"></div>
-        <peer-cursor class="is-3d will-change-transform" *ngFor="let cursor of peerCursors; trackBy: trackByGameObject" [cursor]="cursor"></peer-cursor>
+        @for (cursor of peerCursors; track trackByGameObject($index, cursor)) {
+          <peer-cursor class="is-3d will-change-transform" [cursor]="cursor"></peer-cursor>
+        }
       </div>
     </div>
   </div>

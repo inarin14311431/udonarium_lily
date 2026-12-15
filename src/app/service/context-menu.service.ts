@@ -1,4 +1,4 @@
-import { ComponentFactoryResolver, ComponentRef, Injectable, ViewContainerRef } from '@angular/core';
+import { ComponentRef, Injectable, ViewContainerRef } from '@angular/core';
 import { TabletopObject } from '@udonarium/tabletop-object';
 
 interface ContextMenuPoint {
@@ -39,7 +39,6 @@ export class ContextMenuService {
   position: ContextMenuPoint = { x: 0, y: 0 };
 
   constructor(
-    private componentFactoryResolver: ComponentFactoryResolver
   ) { }
 
   get isShow(): boolean {
@@ -55,9 +54,9 @@ export class ContextMenuService {
     let panelComponentRef: ComponentRef<any>;
 
     const injector = parentViewContainerRef.injector;
-    const panelComponentFactory = this.componentFactoryResolver.resolveComponentFactory(ContextMenuService.ContextMenuComponentClass);
+    const panelComponentFactory = ContextMenuService.ContextMenuComponentClass;
 
-    panelComponentRef = parentViewContainerRef.createComponent(panelComponentFactory, parentViewContainerRef.length, injector);
+    panelComponentRef = parentViewContainerRef.createComponent(panelComponentFactory, { index: parentViewContainerRef.length, injector });
 
     const childPanelService: ContextMenuService = panelComponentRef.injector.get(ContextMenuService);
 

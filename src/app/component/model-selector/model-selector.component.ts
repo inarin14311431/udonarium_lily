@@ -1,4 +1,4 @@
-import { Component, Input, OnDestroy, OnInit } from '@angular/core';
+import { Component, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { EventSystem } from '@udonarium/core/system';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
@@ -6,9 +6,11 @@ import { ModelStore } from '@udonarium/model/model-store';
 
 // キャラクターシートの「VRMフィギュア」欄
 @Component({
-  selector: 'model-selector',
-  templateUrl: './model-selector.component.html',
-  styleUrls: ['./model-selector.component.css'],
+    selector: 'model-selector',
+    templateUrl: './model-selector.component.html',
+    styleUrls: ['./model-selector.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class ModelSelectorComponent implements OnInit, OnDestroy {
   // キャラクターのほか、置物を載せる地形にも使う(modelScale のない対象は大きさの欄を出さない)

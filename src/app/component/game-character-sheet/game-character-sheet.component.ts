@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, Input, OnDestroy, OnInit } from '@angular/core';
+import { AfterViewInit, Component, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { EventSystem, Network } from '@udonarium/core/system';
 import { DataElement } from '@udonarium/data-element';
@@ -21,9 +21,11 @@ import { RangeArea } from '@udonarium/range';
 import { GameTableScratchMask } from '@udonarium/game-table-scratch-mask';
 
 @Component({
-  selector: 'game-character-sheet',
-  templateUrl: './game-character-sheet.component.html',
-  styleUrls: ['./game-character-sheet.component.css']
+    selector: 'game-character-sheet',
+    templateUrl: './game-character-sheet.component.html',
+    styleUrls: ['./game-character-sheet.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class GameCharacterSheetComponent implements OnInit, OnDestroy, AfterViewInit {
 

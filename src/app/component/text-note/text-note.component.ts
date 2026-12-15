@@ -14,10 +14,11 @@ import { PanelOption, PanelService } from 'service/panel.service';
 import { PointerDeviceService } from 'service/pointer-device.service';
 
 @Component({
-  selector: 'text-note',
-  templateUrl: './text-note.component.html',
-  styleUrls: ['./text-note.component.css'],
-  changeDetection: ChangeDetectionStrategy.OnPush
+    selector: 'text-note',
+    templateUrl: './text-note.component.html',
+    styleUrls: ['./text-note.component.css'],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    standalone: false
 })
 export class TextNoteComponent implements OnInit, OnDestroy, AfterViewInit {
   @ViewChild('textArea', { static: true }) textAreaElementRef: ElementRef;

@@ -1,9 +1,9 @@
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 
-import { FileSelecterComponent } from './range-docking-character.component';
+import { RangeDockingCharacterComponent } from './range-docking-character.component';
 
 describe('RangeDockingCharacterComponent', () => {
-  let component: ChatColorSettingComponent;
+  let component: RangeDockingCharacterComponent;
   let fixture: ComponentFixture<RangeDockingCharacterComponent>;
 
   beforeEach(waitForAsync(() => {

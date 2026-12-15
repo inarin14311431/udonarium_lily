@@ -1,35 +1,55 @@
-<div class="model-selector" *ngIf="catalog.isEnabled">
-  <div class="row">
-    <span>{{ propsOnly ? '置物' : 'VRMフィギュア' }}</span>
-    <ng-container *ngIf="catalog.state === 'ready' && !keyOnly">
-      <select name="modelIdentifier" [(ngModel)]="character.modelIdentifier">
-        <option value="">{{ propsOnly ? '使わない' : '使わない(画像を表示)' }}</option>
-        <option *ngFor="let entry of entries" [value]="entry.id">{{ entry.kind === 'prop' ? '［置物］' : '' }}{{ entry.name }}</option>
-        <option *ngIf="isUnknownModel" [value]="character.modelIdentifier">登録されていないモデル</option>
-      </select>
-      <button type="button" (click)="catalog.load()">一覧を更新</button>
-    </ng-container>
-    <ng-container *ngIf="catalog.state === 'locked' || catalog.state === 'error' || (catalog.state === 'ready' && catalog.guest)">
-      <input class="is-caret" type="password" name="modelAccessKey" placeholder="合言葉" autocomplete="off"
-        [(ngModel)]="accessKey" (keydown.enter)="connect()">
-      <button type="button" (click)="connect()" [disabled]="!accessKey">接続</button>
-    </ng-container>
-    <span class="message">{{ catalog.message }}</span>
+@if (catalog.isEnabled) {
+  <div class="model-selector">
+    <div class="row">
+      <span>{{ propsOnly ? '置物' : 'VRMフィギュア' }}</span>
+      @if (catalog.state === 'ready' && !keyOnly) {
+        <select name="modelIdentifier" [(ngModel)]="character.modelIdentifier">
+          <option value="">{{ propsOnly ? '使わない' : '使わない(画像を表示)' }}</option>
+          @for (entry of entries; track entry) {
+            <option [value]="entry.id">{{ entry.kind === 'prop' ? '［置物］' : '' }}{{ entry.name }}</option>
+          }
+          @if (isUnknownModel) {
+            <option [value]="character.modelIdentifier">登録されていないモデル</option>
+          }
+        </select>
+        <button type="button" (click)="catalog.load()">一覧を更新</button>
+      }
+      @if (catalog.state === 'locked' || catalog.state === 'error' || (catalog.state === 'ready' && catalog.guest)) {
+        <input class="is-caret" type="password" name="modelAccessKey" placeholder="合言葉" autocomplete="off"
+          [(ngModel)]="accessKey" (keydown.enter)="connect()">
+        <button type="button" (click)="connect()" [disabled]="!accessKey">接続</button>
+      }
+      <span class="message">{{ catalog.message }}</span>
+    </div>
+    @if (!keyOnly && hasFace && catalog.state === 'ready') {
+      <div class="row">
+        <span>2Dの顔</span>
+        <select name="faceIdentifier" [(ngModel)]="character.faceIdentifier" title="顔ウィンドウに出す2Dの顔。選ぶとVRMより優先します">
+          <option value="">使わない</option>
+          @for (entry of faces; track entry) {
+            <option [value]="entry.id">{{ entry.name }}</option>
+          }
+          @if (isUnknownFace) {
+            <option [value]="character.faceIdentifier">登録されていない2Dの顔</option>
+          }
+        </select>
+        @if (!faces.length) {
+          <span class="message">投稿画面の「2Dの顔」から登録できます</span>
+        }
+      </div>
+    }
+    @if (!keyOnly && character.modelIdentifier && hasScale) {
+      <div class="row">
+        <span>{{ isProp ? '大きさ' : '身長' }}</span>
+        <input type="range" name="modelScale" min="50" max="200" step="5" [(ngModel)]="character.modelScale">
+        <span>{{ character.modelScale }}%</span>
+        @if (isProp) {
+          <label><input type="checkbox" name="modelFlip" [(ngModel)]="character.modelFlip">正面を反転</label>
+        }
+        @if (authors) {
+          <span class="message">作者: {{ authors }}</span>
+        }
+      </div>
+    }
   </div>
-  <div class="row" *ngIf="!keyOnly && hasFace && catalog.state === 'ready'">
-    <span>2Dの顔</span>
-    <select name="faceIdentifier" [(ngModel)]="character.faceIdentifier" title="顔ウィンドウに出す2Dの顔。選ぶとVRMより優先します">
-      <option value="">使わない</option>
-      <option *ngFor="let entry of faces" [value]="entry.id">{{ entry.name }}</option>
-      <option *ngIf="isUnknownFace" [value]="character.faceIdentifier">登録されていない2Dの顔</option>
-    </select>
-    <span class="message" *ngIf="!faces.length">投稿画面の「2Dの顔」から登録できます</span>
-  </div>
-  <div class="row" *ngIf="!keyOnly && character.modelIdentifier && hasScale">
-    <span>{{ isProp ? '大きさ' : '身長' }}</span>
-    <input type="range" name="modelScale" min="50" max="200" step="5" [(ngModel)]="character.modelScale">
-    <span>{{ character.modelScale }}%</span>
-    <label *ngIf="isProp"><input type="checkbox" name="modelFlip" [(ngModel)]="character.modelFlip">正面を反転</label>
-    <span class="message" *ngIf="authors">作者: {{ authors }}</span>
-  </div>
-</div>
+}

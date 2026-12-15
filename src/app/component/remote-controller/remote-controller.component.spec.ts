@@ -4,7 +4,7 @@ import { RemoteControllerComponent } from './remote-controller.component';
 
 describe('RemoteControllerComponent', () => {
   let component: RemoteControllerComponent;
-  let fixture: ComponentFixture<ChatPaletteComponent>;
+  let fixture: ComponentFixture<RemoteControllerComponent>;
 
   beforeEach(waitForAsync(() => {
     TestBed.configureTestingModule({

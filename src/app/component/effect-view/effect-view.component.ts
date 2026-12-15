@@ -8,20 +8,27 @@ import { CELL } from '@udonarium/model/effect-launch';
 // エフェクトの絵。置いたマス(50×50)の中央を基準に、床に貼るか、視点のほうを向けて立てる。
 // 描くのは見えているあいだだけで、同じ絵は1回だけ読み込む。
 @Component({
-  selector: 'effect-view',
-  template: `
-    <div *ngIf="entry && frames" class="picture is-pointer-events-none" [ngStyle]="layout" #picture>
-      <canvas *ngIf="!frames.url" [width]="frames.size" [height]="frames.size" [style.image-rendering]="entry.pixel ? 'pixelated' : null" #canvas></canvas>
-      <img *ngIf="frames.url" [src]="frames.url" [style.image-rendering]="entry.pixel ? 'pixelated' : null" [style.object-position]="isFloor ? 'center' : 'center bottom'">
-    </div>
-  `,
-  styles: [`
+    selector: 'effect-view',
+    template: `
+    @if (entry && frames) {
+      <div class="picture is-pointer-events-none" [ngStyle]="layout" #picture>
+        @if (!frames.url) {
+          <canvas [width]="frames.size" [height]="frames.size" [style.image-rendering]="entry.pixel ? 'pixelated' : null" #canvas></canvas>
+        }
+        @if (frames.url) {
+          <img [src]="frames.url" [style.image-rendering]="entry.pixel ? 'pixelated' : null" [style.object-position]="isFloor ? 'center' : 'center bottom'">
+        }
+      </div>
+    }
+    `,
+    styles: [`
     :host { display: block; transform-style: preserve-3d; }
     .picture { position: absolute; }
     canvas, img { width: 100%; height: 100%; display: block; object-fit: contain; }
     .is-pointer-events-none { pointer-events: none; }
   `],
-  changeDetection: ChangeDetectionStrategy.OnPush
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    standalone: false
 })
 export class EffectViewComponent implements OnInit, OnChanges, OnDestroy, EffectPlayer {
   @Input() effectIdentifier = '';

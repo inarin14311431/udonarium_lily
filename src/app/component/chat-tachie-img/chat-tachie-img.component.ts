@@ -1,5 +1,8 @@
-import { Component, ElementRef, ChangeDetectorRef, EventEmitter, Input, NgZone,
-         OnDestroy, OnInit, AfterViewInit, AfterViewChecked, Output, ViewChild } from '@angular/core';
+import {
+  Component, ElementRef, ChangeDetectorRef, EventEmitter, Input, NgZone,
+  OnDestroy, OnInit, AfterViewInit, AfterViewChecked, Output, ViewChild,
+  ChangeDetectionStrategy
+} from '@angular/core';
 
 import { ChatMessage } from '@udonarium/chat-message';
 import { ChatTab } from '@udonarium/chat-tab';
@@ -17,9 +20,11 @@ import { ImageStorage } from '@udonarium/core/file-storage/image-storage';
 import { ChatTabList } from '@udonarium/chat-tab-list';
 
 @Component({
-  selector: 'chat-tachie-img',
-  templateUrl: './chat-tachie-img.component.html',
-  styleUrls: ['./chat-tachie-img.component.css']
+    selector: 'chat-tachie-img',
+    templateUrl: './chat-tachie-img.component.html',
+    styleUrls: ['./chat-tachie-img.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class ChatTachieImageComponent implements OnInit, OnDestroy, AfterViewInit, AfterViewChecked {
 

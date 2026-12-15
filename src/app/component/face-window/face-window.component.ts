@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { EventSystem } from '@udonarium/core/system';
@@ -31,9 +31,11 @@ const MAX_CANVAS = 1024;
 // 顔ウィンドウ。キャラクターごとに何枚でも開ける。窓の中で表示するキャラクターも切り替えられる。
 // 開閉・大きさ・表示するキャラクター・ズーム・背景は各自の画面だけの設定
 @Component({
-  selector: 'face-window',
-  templateUrl: './face-window.component.html',
-  styleUrls: ['./face-window.component.css'],
+    selector: 'face-window',
+    templateUrl: './face-window.component.html',
+    styleUrls: ['./face-window.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('canvas', { static: true }) canvasRef: ElementRef<HTMLCanvasElement>;

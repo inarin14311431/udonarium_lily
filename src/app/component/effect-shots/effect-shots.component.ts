@@ -7,19 +7,22 @@ import { CELL, EffectShot, EffectShots, placeOf } from '@udonarium/model/effect-
 
 // 1回で消えるエフェクトの再生。置いた場所のまま、または付けたコマに付いて動く
 @Component({
-  selector: 'effect-shots',
-  template: `
+    selector: 'effect-shots',
+    template: `
     <div class="dummy"></div>
-    <div class="cell is-3d" *ngFor="let shot of shots; trackBy: trackById" [style.transform]="transform(shot)">
-      <effect-view [effectIdentifier]="shot.effectIdentifier" [size]="shot.size" [rotate]="shot.rotate" [startedAt]="shot.startedAt" [lift]="shot.lift" [world]="world(shot)"></effect-view>
-    </div>
-  `,
-  styles: [`
+    @for (shot of shots; track trackById($index, shot)) {
+      <div class="cell is-3d" [style.transform]="transform(shot)">
+        <effect-view [effectIdentifier]="shot.effectIdentifier" [size]="shot.size" [rotate]="shot.rotate" [startedAt]="shot.startedAt" [lift]="shot.lift" [world]="world(shot)"></effect-view>
+      </div>
+    }
+    `,
+    styles: [`
     :host { display: block; transform-style: preserve-3d; pointer-events: none; }
     .dummy { position: absolute; height: 1px; width: 1px; pointer-events: none; transform-style: preserve-3d; }
     .cell { position: absolute; left: 0; top: 0; width: 50px; height: 50px; transform-style: preserve-3d; pointer-events: none; }
   `],
-  changeDetection: ChangeDetectionStrategy.OnPush
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    standalone: false
 })
 export class EffectShotsComponent implements OnInit, OnDestroy {
   get shots(): EffectShot[] { return EffectShots.shots; }

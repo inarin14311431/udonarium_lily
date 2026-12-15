@@ -18,10 +18,11 @@ const LIFTS: [string, number][] = [['地面', 0], ['腰(0.5マス)', 25], ['頭�
 // 盤面に置いたエフェクト。つかむ場所は置いたマスだけで、絵の上は素通りする(下の地形やコマを触れるように)。
 // コマに付けたものは、そのコマに付いて動く。
 @Component({
-  selector: 'effect-object',
-  templateUrl: './effect-object.component.html',
-  styleUrls: ['./effect-object.component.css'],
-  changeDetection: ChangeDetectionStrategy.OnPush
+    selector: 'effect-object',
+    templateUrl: './effect-object.component.html',
+    styleUrls: ['./effect-object.component.css'],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    standalone: false
 })
 export class EffectObjectComponent implements OnInit, OnDestroy {
   @Input() effect: EffectObject = null;

@@ -1,4 +1,4 @@
-import { AfterViewInit, ChangeDetectorRef, Component, Input, NgZone, OnDestroy, OnInit } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, Input, NgZone, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { ObjectStore } from '@udonarium/core/synchronize-object/object-store';
 import { ChatTab } from '@udonarium/chat-tab';
@@ -15,10 +15,11 @@ import { PanelOption, PanelService } from 'service/panel.service';
 import { Vote, VoteContext } from '@udonarium/vote';
 
 @Component({
-  selector: 'app-vote-window',
-  templateUrl: './vote-window.component.html',
-  styleUrls: ['./vote-window.component.css']
-
+    selector: 'app-vote-window',
+    templateUrl: './vote-window.component.html',
+    styleUrls: ['./vote-window.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class VoteWindowComponent implements AfterViewInit, OnInit, OnDestroy {
 

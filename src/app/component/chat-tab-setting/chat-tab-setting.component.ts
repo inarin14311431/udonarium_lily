@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { ChatTab } from '@udonarium/chat-tab';
 import { ChatTabList } from '@udonarium/chat-tab-list';
@@ -14,9 +14,11 @@ import { PeerCursor } from '@udonarium/peer-cursor';
 
 
 @Component({
-  selector: 'app-chat-tab-setting',
-  templateUrl: './chat-tab-setting.component.html',
-  styleUrls: ['./chat-tab-setting.component.css']
+    selector: 'app-chat-tab-setting',
+    templateUrl: './chat-tab-setting.component.html',
+    styleUrls: ['./chat-tab-setting.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class ChatTabSettingComponent implements OnInit, OnDestroy {
   selectedTab: ChatTab = null;

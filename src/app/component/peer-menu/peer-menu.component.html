@@ -1,74 +1,108 @@
-<div *ngIf="myPeer">
-  <button (click)="changeIcon()">アイコンを変更する</button>
-</div>
+@if (myPeer) {
+  <div>
+    <button (click)="changeIcon()">アイコンを変更する</button>
+  </div>
+}
 <div class="user">
   <div class="user_icon">
-    <ng-container *ngIf="myPeer">
-      <div *ngIf="myPeer.image" class="image cover" [style.background-image]="'url(' + myPeer.image.url + ')' | safe: 'style' "
-      (click)="changeIcon()">
-    </div>
-    </ng-container>
+    @if (myPeer) {
+      @if (myPeer.image) {
+        <div class="image cover" [style.background-image]="'url(' + myPeer.image.url + ')' | safe: 'style' "
+          (click)="changeIcon()">
+        </div>
+      }
+    }
   </div>
   <div class="user_info">
-    <span *ngIf="myPeer">あなたのニックネーム：</span><input class="is-caret" [(ngModel)]="myPeer.name"  placeholder="ニックネーム" /><br>
-    <span>ID：</span><span *ngIf="networkService.isOpen" style="font-weight: bold;">{{networkService.peer.userId}}</span>
-    <span *ngIf="!networkService.isOpen" style="font-weight: bold;">???</span><br>
-    <div>
-      <span>ブラウザ時刻：</span>
-      <span>{{myTime | date:'yy/MM/dd HH:mm:ss'}}</span>
+    @if (myPeer) {
+      <span>あなたのニックネーム：</span>
+      }<input class="is-caret" [(ngModel)]="myPeer.name"  placeholder="ニックネーム" /><br>
+      <span>ID：</span>@if (networkService.isOpen) {
+      <span style="font-weight: bold;">{{networkService.peer.userId}}</span>
+    }
+    @if (!networkService.isOpen) {
+      <span style="font-weight: bold;">???</span>
+      }<br>
+      <div>
+        <span>ブラウザ時刻：</span>
+        <span>{{myTime | date:'yy/MM/dd HH:mm:ss'}}</span>
+      </div>
     </div>
   </div>
-</div>
-<ng-container *ngIf="networkService.peer.isRoom">
-  <hr/>
-  <div>
-    <span>ルーム名：<span *ngIf="networkService.isOpen" style="font-weight: bold;">{{networkService.peer.roomName}}/{{networkService.peer.roomId}}</span></span>
-  </div>
-  <div>
-    <span>パスワード：<span
-      *ngIf="networkService.peer.hasPassword">
-        <span *ngIf="networkService.isOpen" style="font-weight: bold;">{{isPasswordVisible ? networkService.peer.password : '●●●●●●●●'}}</span>
-        <button style="padding: 2px; margin-left: 1.0em; font-size: 1.0em;" (click)="togglePasswordVisibility()">
-          <span class="material-icons" style="font-size: 1.0em; vertical-align: text-bottom;">{{isPasswordVisible ? 'visibility' : 'visibility_off'}}</span>
-        </button>
-      </span>
+  @if (networkService.peer.isRoom) {
+    <hr/>
+    <div>
+      <span>ルーム名：@if (networkService.isOpen) {
+        <span style="font-weight: bold;">{{networkService.peer.roomName}}/{{networkService.peer.roomId}}</span>
+      }</span>
+    </div>
+    <div>
+      <span>パスワード：@if (networkService.peer.hasPassword) {
+        <span
+          >
+          @if (networkService.isOpen) {
+            <span style="font-weight: bold;">{{isPasswordVisible ? networkService.peer.password : '●●●●●●●●'}}</span>
+          }
+          <button style="padding: 2px; margin-left: 1.0em; font-size: 1.0em;" (click)="togglePasswordVisibility()">
+            <span class="material-icons" style="font-size: 1.0em; vertical-align: text-bottom;">{{isPasswordVisible ? 'visibility' : 'visibility_off'}}</span>
+          </button>
+        </span>
+      }
     </span>
   </div>
   <div>
-    <ng-container *ngIf="networkService.peers.length > 0">
+    @if (networkService.peers.length > 0) {
       <button (click)="showReConnect()" class="danger">
         <span>再接続</span>
       </button>
-    </ng-container>
+    }
   </div>
-</ng-container>
+}
 <hr/>
 <div>
   <span><input class="is-caret" [(ngModel)]="myPeer.timeout" type="number" min="1" max="600" /> 秒以上通信できない参加者情報をチャットに表示</span><br>
   <span>詳細を表示<input type="checkbox" value="dispDetailFlag"  [(ngModel)]="dispDetailFlag"></span><br>
 </div>
-<div *ngFor="let context of networkService.peers" style="font-size: 15px;">
-  <div>
-    <span *ngIf="!context.isOpen">[接続中]</span>
-    <span>他の参加者：{{findUserId(context.peerId)}} [{{findPeerName(context.peerId)}}] </span>
-    <span *ngIf="findPeerTimeReceive(context.peerId) <= 0">接続確認：[-:--:--]</span>
-    <span *ngIf="findPeerTimeReceive(context.peerId) > 0">接続確認：[{{findPeerTimeReceive(context.peerId) | date:'HH:mm:ss'}}]</span><br>
-    <div *ngIf="dispDetailFlag">
-      <span *ngIf="findPeerTimeReceive(context.peerId) > 0">往復通信時間：{{findPeerTimeLatency(context.peerId)}}秒</span><br>
+@for (context of networkService.peers; track context) {
+  <div style="font-size: 15px;">
+    <div>
+      @if (!context.isOpen) {
+        <span>[接続中]</span>
+      }
+      <span>他の参加者：{{findUserId(context.peerId)}} [{{findPeerName(context.peerId)}}] </span>
+      @if (findPeerTimeReceive(context.peerId) <= 0) {
+        <span>接続確認：[-:--:--]</span>
+      }
+      @if (findPeerTimeReceive(context.peerId) > 0) {
+        <span>接続確認：[{{findPeerTimeReceive(context.peerId) | date:'HH:mm:ss'}}]</span>
+        }<br>
+        @if (dispDetailFlag) {
+          <div>
+            @if (findPeerTimeReceive(context.peerId) > 0) {
+              <span>往復通信時間：{{findPeerTimeLatency(context.peerId)}}秒</span>
+              }<br>
+            </div>
+          }
+          @if (myPeer.name=='円柱_') {
+            <div>
+              <span >伝送時間+時計誤差合計　受信：{{findPeerTimeDiffDown(context.peerId)}}ms 送信：{{findPeerTimeDiffUp(context.peerId)}}ms</span><br>
+              <span >相手の生存信号到着割合：{{findPeerDegreeOfSuccess(context.peerId)}}</span><br>
+            </div>
+          }
+        </div>
+      </div>
+    }
+    <div>
+      @if (networkService.peers.length < 1) {
+        <button (click)="showLobby()" [disabled]="!networkService.isOpen">ロビー（ルーム一覧）を表示</button>
+      }
     </div>
-    <div *ngIf="myPeer.name=='円柱_'">
-      <span >伝送時間+時計誤差合計　受信：{{findPeerTimeDiffDown(context.peerId)}}ms 送信：{{findPeerTimeDiffUp(context.peerId)}}ms</span><br>
-      <span >相手の生存信号到着割合：{{findPeerDegreeOfSuccess(context.peerId)}}</span><br>
-    </div>
-  </div>
-</div>
-<div>
-  <button *ngIf="networkService.peers.length < 1" (click)="showLobby()" [disabled]="!networkService.isOpen">ロビー（ルーム一覧）を表示</button>
-</div>
-<div><span style="font-size: 12px;">{{help}}</span></div>
-<ng-container *ngIf="!networkService.peer.isRoom">
-  <div style="font-size: 12px;" *ngIf="networkService.peers.length < 1">※一人で動作確認を行いたい場合はブラウザを2つ開くと良いと思います。</div>
-</ng-container>
-<ng-container *ngIf="networkService.peer.isRoom">
-  <div style="font-size: 12px;"><font color="#FF5555">※接続情報のメッセージを出すタブの変更は<br>チャットウィンドウのタブ設定から行ってください。</font></div>
-</ng-container>
+    <div><span style="font-size: 12px;">{{help}}</span></div>
+    @if (!networkService.peer.isRoom) {
+      @if (networkService.peers.length < 1) {
+        <div style="font-size: 12px;">※一人で動作確認を行いたい場合はブラウザを2つ開くと良いと思います。</div>
+      }
+    }
+    @if (networkService.peer.isRoom) {
+      <div style="font-size: 12px;"><font color="#FF5555">※接続情報のメッセージを出すタブの変更は<br>チャットウィンドウのタブ設定から行ってください。</font></div>
+    }

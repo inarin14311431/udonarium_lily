@@ -133,7 +133,7 @@ export class ModelStore {
     if (!response.ok) throw new Error(`download failed ${response.status}`);
 
     let total = Number(response.headers.get('Content-Length')) || expectedSize || 0;
-    let chunks: Uint8Array[] = [];
+    let chunks: Uint8Array<ArrayBuffer>[] = [];
     let received = 0;
     let lastPercent = -1;
     let reader = response.body.getReader();

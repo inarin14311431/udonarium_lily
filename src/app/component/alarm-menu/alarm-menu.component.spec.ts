@@ -3,18 +3,18 @@ import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { AlarmMenuComponent } from './alarm-menu.component';
 
 describe('AlarmMenuComponent', () => {
-  let component: VoteMenuComponent;
-  let fixture: ComponentFixture<VoteMenuComponent>;
+  let component: AlarmMenuComponent;
+  let fixture: ComponentFixture<AlarmMenuComponent>;
 
   beforeEach(waitForAsync(() => {
     TestBed.configureTestingModule({
-      declarations: [ VoteMenuComponent ]
+      declarations: [ AlarmMenuComponent ]
     })
     .compileComponents();
   }));
 
   beforeEach(() => {
-    fixture = TestBed.createComponent(VoteMenuComponent);
+    fixture = TestBed.createComponent(AlarmMenuComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });

@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 
-import { FileSelecterComponent } from './chat-color-setting.component';
+import { ChatColorSettingComponent } from './chat-color-setting.component';
 
 describe('ChatColorSettingComponent', () => {
   let component: ChatColorSettingComponent;

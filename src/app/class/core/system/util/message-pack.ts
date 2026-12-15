@@ -1,9 +1,9 @@
 import * as msgpacklite from 'msgpack-lite';
 
 export namespace MessagePack {
-  export function encode(object: unknown): Uint8Array {
+  export function encode(object: unknown): Uint8Array<ArrayBuffer> {
     try {
-      return msgpacklite.encode(object);
+      return msgpacklite.encode(object) as Uint8Array<ArrayBuffer>;
     } catch (error) {
       console.error(error, object);
     }

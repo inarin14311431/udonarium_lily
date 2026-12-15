@@ -5,7 +5,7 @@ import {
   createVRMAnimationExpressionTracks, createVRMAnimationHumanoidTracks, VRMAnimation, VRMAnimationLoaderPlugin
 } from '@pixiv/three-vrm-animation';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ActionLayer } from './action';
 
 export async function parseAnimation(data: ArrayBuffer): Promise<VRMAnimation> {

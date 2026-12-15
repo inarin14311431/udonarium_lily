@@ -56,24 +56,30 @@
           </label>
         </a>
       </li>
-      <li *ngIf="isModelServerEnabled" (click)="open('UploadWindowComponent')">
-        <a routerLink="/" routerLinkActive="active">
-          <div><i class="material-icons">cloud_upload</i></div>
-          <div>素材投稿</div>
-        </a>
-      </li>
-      <li *ngIf="!isSaveing" (click)="save()">
-        <a routerLink="/" routerLinkActive="active">
-          <div><i class="material-icons">sd_storage</i></div>
-          <div>保存</div>
-        </a>
-      </li>
-      <li *ngIf="isSaveing" style="pointer-events: none;">
-        <a>
-          <div><i class="material-icons vibration-amine">sd_storage</i></div>
-          <div>{{progresPercent}}%</div>
-        </a>
-      </li>
+      @if (isModelServerEnabled) {
+        <li (click)="open('UploadWindowComponent')">
+          <a routerLink="/" routerLinkActive="active">
+            <div><i class="material-icons">cloud_upload</i></div>
+            <div>素材投稿</div>
+          </a>
+        </li>
+      }
+      @if (!isSaveing) {
+        <li (click)="save()">
+          <a routerLink="/" routerLinkActive="active">
+            <div><i class="material-icons">sd_storage</i></div>
+            <div>保存</div>
+          </a>
+        </li>
+      }
+      @if (isSaveing) {
+        <li style="pointer-events: none;">
+          <a>
+            <div><i class="material-icons vibration-amine">sd_storage</i></div>
+            <div>{{progresPercent}}%</div>
+          </a>
+        </li>
+      }
     </ul>
   </nav>
 </ui-panel>

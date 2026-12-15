@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 
 import { EventSystem } from '@udonarium/core/system';
@@ -13,9 +13,11 @@ const ACCEPT = { model: '.vrm', prop: '.glb', effect: '.png,.webp,.gif,image/png
 
 // VRM・置物(GLB)・エフェクト画像・アクション(VRMA)を、各自が投稿する画面。合言葉が合っている人だけが使える
 @Component({
-  selector: 'upload-window',
-  templateUrl: './upload-window.component.html',
-  styleUrls: ['./upload-window.component.css'],
+    selector: 'upload-window',
+    templateUrl: './upload-window.component.html',
+    styleUrls: ['./upload-window.component.css'],
+    changeDetection: ChangeDetectionStrategy.Eager,
+    standalone: false
 })
 export class UploadWindowComponent implements OnInit, OnDestroy {
   catalog = ModelCatalog.instance;

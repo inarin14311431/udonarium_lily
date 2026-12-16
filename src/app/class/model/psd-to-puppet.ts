@@ -21,18 +21,7 @@ export async function convertPsd(file: File, name: string): Promise<PuppetConver
   let width = Math.round(psd.width * scale);
   let height = Math.round(psd.height * scale);
 
-  // フォルダの中も、奥から手前の順に平らにする。非表示のレイヤーは使わない
-  let flat: { layer: any, name: string, opacity: number }[] = [];
-  let walk = (children: any[], prefix: string, opacity: number) => {
-    for (let layer of children || []) {
-      if (layer.hidden) continue;
-      let label = prefix ? `${prefix}/${layer.name || ''}` : layer.name || '';
-      let alpha = opacity * (layer.opacity ?? 1);
-      if (layer.children) walk(layer.children, label, alpha);
-      else if (layer.imageData && layer.imageData.width && layer.imageData.height) flat.push({ layer: layer, name: label, opacity: alpha });
-    }
-  };
-  walk(psd.children, '', 1);
+  let flat = flattenPsdLayers(psd.children);
   if (!flat.length) throw new Error('絵の入ったレイヤーがありません');
 
   let layers: PuppetLayer[] = [];
@@ -90,6 +79,24 @@ export async function convertPsd(file: File, name: string): Promise<PuppetConver
     blob: blob, name: name, width: width, height: height, warnings: warnings, preview: await toImage(preview),
     layers: layers.map(layer => ({ name: layer.name, role: layer.role, side: layer.side })),
   };
+}
+
+// ag-psd の children は手前から奥の順(children[0] が最前面)。
+// .p2d とプレビュー合成は奥から手前の順に描くので、フォルダの中も含め階層ごとに反転して平らにする。
+// 非表示のレイヤーは使わない
+export function flattenPsdLayers(children: any[]): { layer: any, name: string, opacity: number }[] {
+  let flat: { layer: any, name: string, opacity: number }[] = [];
+  let walk = (items: any[], prefix: string, opacity: number) => {
+    for (let layer of [...(items || [])].reverse()) {
+      if (layer.hidden) continue;
+      let label = prefix ? `${prefix}/${layer.name || ''}` : layer.name || '';
+      let alpha = opacity * (layer.opacity ?? 1);
+      if (layer.children) walk(layer.children, label, alpha);
+      else if (layer.imageData && layer.imageData.width && layer.imageData.height) flat.push({ layer: layer, name: label, opacity: alpha });
+    }
+  };
+  walk(children, '', 1);
+  return flat;
 }
 
 // 不透明な範囲(少しでも色のある範囲)

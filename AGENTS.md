@@ -1,0 +1,164 @@
+# ユドナリウムリリィ(udonarium_lily)を編集するAIへ
+
+このリポジトリは、ブラウザで動くボードゲーム支援ツール「ユドナリウム(Udonarium)」の分岐版です。
+AI(Claude Code など)が編集するときの前提・構成・約束ごとをまとめます。人間向けの説明は `README.md` です。
+
+## 1. 先に知っておくこと
+
+| 項目 | 内容 |
+| --- | --- |
+| 言語・環境 | Angular 22 / TypeScript 6 / Node.js(動作確認は Node 24)。元のユドナリウムは Angular 13 だったので、古い解説の書き方をそのまま使わない。`npm install` のあと `npx ng build` / `npx ng serve --port 4200` |
+| 3D・顔 | three 0.160、`@pixiv/three-vrm` 3.6.1、`@pixiv/three-vrm-animation`(VRMA)、MediaPipe tasks-vision 0.10.35(**版を上げない**。`src/assets/mediapipe/README.md`)、PSD 読込は `ag-psd` |
+| 通信 | SkyWay(P2P)。部屋のデータは各ブラウザが持ち、イベントとオブジェクト同期で配る |
+| 素材の配信 | `worker/models/`(Cloudflare Worker + R2 バケット `udonarium-models`) |
+| 公開先 | Cloudflare Pages プロジェクト `udonarium-lily`(https://udonarium-lily-gl5.pages.dev)。**push しても自動では公開されない** |
+| 既定のブランチ | `master`(原本は `entyu/udonarium_lily`、作業用は `inarin14311431/udonarium_lily`) |
+| 画面の言語 | 日本語。コメントも日本語で、「何をするか」より「なぜそうするか」を書く |
+| 言語の使い分け | ユーザーへの報告・コミットメッセージは日本語 |
+
+パスの別名(`tsconfig.json`): `@udonarium/*` → `src/app/class/*`、`component/*`、`service/*`、`directive/*`、`pipe/*`。
+
+## 2. 元のユドナリウムの構成(触るときの基本)
+
+- `src/app/class/` … データ(モデル)。`GameCharacter`(キャラクター)、`GameTable`、`ChatMessage` など。`@SyncVar()` を付けた項目が、同じ部屋の全員に同期され、保存データ(ZIP)にも入る。
+  - 同期の仕組みは `class/core/synchronize-object/`(`ObjectStore`、`GameObject`、`@SyncVar`)。`class/core/system/` の `EventSystem` は、保存も同期もしない**一時的なイベント**(`call` で全員へ、`trigger` で自分だけへ)。
+- `src/app/component/` … 画面部品(Angular コンポーネント)。`app.module.ts` の `declarations` へ登録が必要。
+- `src/app/service/` … 共有サービス(`PanelService` はウィンドウを開く、`ChatMessageService` は発言の処理、など)。
+- `src/app/app.component.ts` … 起動時に各機能の `listen()` を登録する場所(下の「イベントの受け口」)。
+- `src/assets/config.yaml` … 接続先の設定。**ローカル検証用の値が入っている**(§8)。
+- 互換の約束: 保存データ(ZIP)や、既に同期されている項目の名前・型を、むやみに変えない。新しい項目は足すだけにして、古いデータで落ちないようにする。
+
+## 3. 後から足した機能(VRM・2Dの顔・素材投稿)の地図
+
+すべて `src/app/class/model/` と、それを使う画面部品にある。**three.js を読み込む部分(`*-engine.ts`)は `import()` で分割され、必要になった時だけ読む**。`three.js を読み込まない部分` と書いたファイルから three を import しないこと(最初の読み込みが重くなる)。
+
+### 素材の一覧と取得
+
+| ファイル | 役割 |
+| --- | --- |
+| `model-catalog.ts` | Worker の `models.json` を取り、状態(`disabled`/`locked`/`loading`/`ready`/`error`)を持つ。合言葉の保存、投稿(`upload`)と削除。`ModelEntry.kind` は `prop`(置物GLB)・`face2d`(2Dの顔)・省略=VRM |
+| `action.ts` | `actions.json`(VRMA のアクション)の一覧と、再生中の状態(`ActionSource`) |
+| `effect.ts` / `effect-launch.ts` | `effects.json`(エフェクト画像)の一覧、読み込み、発言「@名前」での発動 |
+| `model-store.ts` | VRM・置物の取得・Cache Storage への保存・読み込み。同じモデルは何体でも1回だけ読む |
+| `puppet-store.ts` | 2Dの顔(.p2d)の取得と読み込み。**描画器は顔ウィンドウごとに作る**(髪の揺れの状態を持つため) |
+
+### 3D(VRM・置物)
+
+| ファイル | 役割 |
+| --- | --- |
+| `model-engine.ts` | VRM と置物の読み込み・描画(three) |
+| `prop-engine.ts` | 置物(骨のない GLB) |
+| `figure-view.ts` / `component/vrm-figure/` | 盤面のコマとしての見え方。コマの移動に合わせて歩く・走る(`piece-motion.ts` の `MOTION_TUNE` を直すと調整できる) |
+| `face-engine.ts` | 顔ウィンドウの VRM 描画。頭の角度は `FaceMotion` から設定する |
+| `pose.ts` / `pose-engine.ts` | 手のポーズ(`POSES` を直すと増減)。ジェスチャーとの対応は `GESTURE_POSES` |
+| `action-engine.ts` | VRMA を骨と表情に当てる。AnimationMixer は使わず、再生位置を指定して毎回当て直す |
+| `face-expression.ts` / `face-mix.ts` | 表情の分類・選び方と、カメラと手動表情の重ね方 |
+
+### 2Dの顔(.p2d)
+
+| ファイル | 役割 |
+| --- | --- |
+| `puppet-expression.ts` | 2Dの顔で選べる表情と、表情名から顔の形への変換(three を使わない。VRM と同じ `faceExpression` の選択・同期をそのまま使う)。`*.spec.ts` にテストがある |
+| `puppet-format.ts` | 独自形式 `.p2d` の定義(three を使わない)。`PuppetRole` はレイヤー名から決める役割(`roleOf`) |
+| `psd-to-puppet.ts` | PSD → `.p2d`。**ブラウザの中だけで変換**し、元の PSD は送らない |
+| `puppet-gl.ts` | WebGL2 の共有コンテキスト、メッシュ(格子)の変形、テクスチャ、ステンシルのマスク |
+| `puppet-renderer.ts` | 2Dの顔の描画。役割ごとの奥行き(`DEPTH`)で、顔の向き(最大 yaw 17°・pitch 11°)・息・髪のしなり(振り子)・まばたきの曲線・口の開きを作る。呼び出しは `renderer.draw(canvas, motion, {zoom, time, delta})` |
+
+PSD のレイヤー名の規約(例): `白目_向かって左`、`上まつ毛_向かって右`、`口_上唇ライン`、`前髪`、`顔ベース`。名前から役割を判定するので、新しい部位を足すなら `roleOf` と `DEPTH` の両方を直す。
+
+### 顔の動き・カメラ・ジェスチャー
+
+| ファイル | 役割 |
+| --- | --- |
+| `face-motion.ts` | `FaceMotion`(`blinkLeft/Right`、`expressions`、`eyeYaw/Pitch`、`headYaw/Pitch/Roll`。`headPitch` は下向きが正)。`FaceMotionSource`(カメラから受けた値。1秒で古くなる)、`IdleMotion`(何も来ないときの揺れ) |
+| `face-camera.ts` / `face-tracker.ts` / `face-tracking-map.ts` | 自分のカメラで自分のキャラを動かす。**映像はそのブラウザの外へ出さず、数値だけ送る**。対応表の調整は `face-tracking-map.ts` だけ |
+| `gesture-tracker.ts` | 手のジェスチャー認識(使う人だけ読み込む) |
+| `face-link.ts` | 顔の動きを 15 バイトほどの配列にして送受信(`EXPRESSIONS` の並びは全員が同じ版でないと壊れる) |
+| `head-gesture.ts` | 「うなずく」「首を振る」。首の角度に短い動きを足すだけで、VRM でも 2D でも同じ。`HEAD_GESTURES` に足すと増える |
+| `face-chat.ts` | 発言の「@うなずく」「@表情名」「@アクション名」を処理(`chat-message.service.ts` から呼ばれる) |
+| `face-owner.ts` | キャラクターの持ち主(ブラウザごとの `udonarium-player-id`)。認証ではなく、操作の取り違えを防ぐ目印 |
+
+### イベントの受け口と持ち主の確認
+
+`EventSystem.call(EVENT, {...})` で全員に送り、`listen()` で受ける型が共通している。`ActionLink` / `PoseLink` / `HeadGestures` を手本にする。
+
+- イベント名: `CHARACTER_ACTION`、`CHARACTER_POSE`、`CHARACTER_HEAD`、`FACE_MOTION`
+- キャラクターに `ownerId` があるときは、**持ち主から届いたものだけ**を使う(`event.isSendFromSelf ? myPlayerId() : PeerCursor.findByPeerId(event.sendFrom)?.playerId`)。
+- 新しい `listen()` は `app.component.ts` の `FaceLink.listen(); PoseLink.listen(); ...` の並びに足す。
+- 状態は同期しない(各ブラウザが自分の画面で再生する)。開始時刻は受け取った時に決める(人によって時計が違うため)。
+
+### 画面
+
+- `component/face-window/` … 顔ウィンドウ。キャラクターごとに何枚でも開ける。**描画の繰り返し(`requestAnimationFrame`)は全部の窓で1つ**。2Dの顔(`faceIdentifier`)があれば VRM より優先する。
+- `component/model-selector/`、`component/prop-picker/` … VRM・置物・2Dの顔の割り当て。
+- `component/upload-window/` … 素材投稿(VRM・置物・エフェクト・アクション・2Dの顔)。
+- `component/effect-*` … 盤面のエフェクト。
+
+### キャラクター(`GameCharacter`)の項目
+
+`modelIdentifier`(VRM/置物)、`modelScale`、`modelFlip`、`faceIdentifier`(2Dの顔)、`faceExpression`、`faceExpressionWeight`、`ownerId`、`ownerName`。どれも `@SyncVar`。
+
+## 4. 素材の配信 Worker(`worker/models/`)
+
+- 詳細は `worker/models/README.md`。R2 の中身: `models.json`、`effects.json`、`actions.json`、`*.vrm`、`props/*.glb`、`effects/*`、`actions/*.vrma`、`faces/*.p2d`、投稿分は `user/` 以下。
+- 認証は合言葉(`X-Model-Key`)。合言葉なしの GET には、一覧で `"public": true` の項目だけを返す。**投稿されたものは公開にならない**。
+- `POST /upload?kind=model|prop|effect|action|face2d`、`DELETE /uploads/<id>`。上限(`LIMITS`): VRM 50MB、置物 30MB、エフェクト 3MB、アクション 10MB、2Dの顔 20MB。1人 40 件、全体 600 件。投稿者は `X-Owner-Token` のハッシュで見分け、本人だけが削除できる。
+- 種類を増やすときは、Worker(`LIMITS`、`upload`、`withUploads` の kinds)・`model-catalog.ts`(`UploadKind`)・`upload-window`・`ACCEPT/LIMIT_MB` を揃えて直す。
+- Worker を直したら、利用者のブラウザが古い画面のままでも動くか(後方互換)を確かめる。
+- ファイル名は半角英数字と `-` `_` `.`。中身を差し替えるときは**ファイル名を変える**(ブラウザがファイル名ごとに保存するため)。
+
+## 5. 守ること(約束)
+
+1. **秘密情報をリポジトリに書かない**。SkyWay のアプリケーションID・シークレット、素材の合言葉(`ACCESS_KEY`)、トークン、`.env*`、`.dev.vars`。ローカル検証用の設定は `.gitignore` に入れる。画面・ログ・報告にも出さない。
+2. **GitHub への push と、`master` への取り込みは、ユーザーに確認してから**。確認なしに公開(Pages・Worker のデプロイ、R2 への書き込み)をしない。
+3. **R2 の中身を勝手に消さない・書き換えない**。既存の素材と一覧(`models.json` / `effects.json` / `actions.json`)は触らない。同じ名前のファイルを上書きしない(同名があれば `-v12` のように名前を変えて報告する)。
+4. **素材の権利**: ユーザーが自作したもの、または**利用条件を確認した配布素材**だけを使う。配布サイトから素材を勝手にダウンロードしない。VRM のメタ情報(作者・利用許諾)は読み取るだけで、改変しない。外部のコードは、ライセンス(AGPL など)を確認し、MIT のこのリポジトリへコピーしない(考え方を参考にして自作する)。
+5. **テスト用の素材をリポジトリに入れない**。試験用のモデルや PSD は、リポジトリの外(作業用の一時フォルダ)に置く。
+6. **カメラの映像は外へ出さない**。送るのは顔の動きの数値だけ。この性質を壊す変更をしない。MediaPipe の版は上げない(新しい版は利用状況を外部へ送る)。
+7. 自分が起動したプログラム(開発サーバ・ローカル Worker)だけを、自分のタスク ID・プロセス ID で止める。他の人のプロセスを止めない。
+8. 指示のない範囲に手を広げない。気づいた別の問題は、直さずに報告に書く。
+
+## 6. 開発・確認の手順
+
+```
+npm install
+npx ng serve --port 4200     # http://localhost:4200
+npx ng build                 # 公開用ビルド(dist/udonarium_lily)
+npx tsc -p tsconfig.app.json --noEmit   # 型だけ速く確認
+```
+
+- ビルドが `ag-psd` などの不足で落ちたら `npm install`。`package-lock.json` が1行変わったら、意図しない変更なので `git checkout -- package-lock.json` で戻す。
+- 画面の確認は、実際にブラウザで動かして見る(型検査とビルドが通っただけで「動く」と報告しない)。確かめていない範囲は、報告で「未確認」と書く。
+- 素材配信まで含めた確認は、ローカルで Worker を立てる。`worker/models/.dev.vars`(Git に入れない)に試験用の `ACCESS_KEY` と `ALLOW_ORIGINS` を書き、`wrangler dev --port 8787`、データは `wrangler r2 object put ... --local`。**本番の合言葉は使わない**。`.dev.vars` を読み出して表示しない。
+- ローカル Worker は、本物のフォルダの `.dev.vars` を汚さないよう、作業用フォルダにコピーして別の試験用合言葉で動かすと安全。
+- esbuild で一部だけを束ねて試すときは、`NODE_PATH` にこのリポジトリの `node_modules` を指定し、`--external:util` を付ける。
+- ブラウザでの確認は、描画の「前と後」を同じ条件で並べて比べると、直したかどうかが分かりやすい。
+
+## 7. コーディングの作法(このリポジトリの流儀)
+
+- コメントは日本語。見た目の調整値は、ファイル先頭の定数(`MOTION_TUNE`、`YAW`、`PITCH`、`DEPTH` など)に集め、そこだけ直せば調整できるようにする。
+- three を使う処理は `*-engine.ts` に置き、使わない部分(一覧・状態・計算)と分ける。計算は three なしで試せる形にする。
+- 重い部品(`ag-psd`、MediaPipe、three)は `import()` で、使う人だけが読み込む。
+- 新しい `@SyncVar` や、送るイベントの形を変えるときは、古い版のブラウザが同じ部屋にいても壊れないかを考える(全員が同じ版を使う前提の箇所は、コメントで明記する)。
+- 改行コードは、Windows の作業コピーで CRLF に見える警告が出るが、中身を勝手に変換しない(差分が全行になる)。
+- コミットは、変更したファイルだけを `git add` する。メッセージは日本語で「何ができるようになったか」を書く。
+
+## 8. 公開(デプロイ)の手順 — ユーザーが「公開する」と言ったときだけ
+
+**サイト(Cloudflare Pages)**
+
+1. `master` で `npx ng build`
+2. `dist/udonarium_lily/assets/config.yaml` の接続先を**本番の値に直す**(必須)。`http://localhost:3000` → 本番の API バックエンドのURL、`http://localhost:8787` → 本番の Worker のURL。`url:` の行に `localhost` が残っていないことを確認する。**この直しを忘れると、公開サイトがローカルへ接続しようとして壊れる**。リポジトリの `src/assets/config.yaml` は、ローカル値のままコミットする。
+3. `wrangler pages deploy dist/udonarium_lily --project-name udonarium-lily --branch master`
+4. 配られている `main.*.js` のハッシュが、ビルドしたものと同じか確認する。公開直後は、前の版が少し配られたり、1回目の読み込みだけ失敗する(`Now Loading` のまま)ことがある。再読み込みで直る。
+
+**Worker**: `cd worker/models && wrangler deploy`。`wrangler.toml` の `ALLOW_ORIGINS` とバケット名は変えない。合言葉は `wrangler secret put` で登録済みのものを使い、再登録・表示をしない。ログインが要るときは、ユーザーに頼んで待つ。
+
+公開後は、公開URLで画面が開くこと、新しい機能が動くこと、(Worker なら)合言葉なしの `GET /models.json` が 200、合言葉なしの `POST /upload` が 401 を確認して報告する。
+
+## 9. 今の状態(メモ)
+
+- 素材は、**数日間の予定で、すべて合言葉なしで公開している**(ユーザーの判断)。「公開をやめて」と言われたら、元の一覧(`*-before.json` の控え)を R2 へ戻す。投稿されたものは元々公開にならない。
+- 2Dの顔は、PSD(レイヤー名で役割を判定)から作る。閉じ目・口の形の絵が PSD に無い場合は、描画側が曲線や口の開きを作る。
+- 顔ウィンドウの「うなずく」「首を振る」は、盤面のコマには出ない(顔ウィンドウだけ)。
+- カメラでの追従・他の参加者への反映・スマホでの表示は、手元の確認が少ない。変更するときは、可能な範囲で実機で確かめる。

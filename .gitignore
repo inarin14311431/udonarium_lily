@@ -48,3 +48,6 @@ Thumbs.db
 /src/assets/config.yaml
 /src/assets/config.yaml
 /src/assets/config.yaml
+
+# 2Dの顔の試験ページの出力
+/tools/puppet-lab/out

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2Dの顔 試験ページ(ユドナリウムリリィ)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 system-ui, "Yu Gothic UI", sans-serif; background: #1e2227; color: #e6e6e6; display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: 100vh; }
+  main { display: flex; flex-direction: column; min-width: 0; padding: 10px; gap: 8px; }
+  aside { overflow-y: auto; padding: 10px; background: #272c33; border-left: 1px solid #3a414a; }
+  h1 { font-size: 15px; margin: 0; }
+  h2 { font-size: 13px; margin: 14px 0 4px; color: #9fc4ff; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button, select, .file { background: #3a424d; color: inherit; border: 1px solid #55606d; border-radius: 4px; padding: 4px 10px; cursor: pointer; font: inherit; }
+  button:hover:not(:disabled), .file:hover { background: #46505d; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.on { background: #2f6fd1; border-color: #5a9bff; }
+  #views { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-height: 0; }
+  .view { position: relative; min-height: 0; border: 1px solid #3a414a; border-radius: 4px; overflow: hidden; background: #fff; }
+  .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #flat { object-fit: contain; }
+  .view .cap { position: absolute; left: 6px; top: 4px; z-index: 1; font-size: 11px; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 3px; color: #fff; }
+  #status { color: #ffd479; min-height: 1.4em; }
+  .row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 6px; align-items: center; }
+  .row input { width: 100%; }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; color: #aab; }
+  #expressions, #gestures { display: flex; flex-wrap: wrap; gap: 4px; }
+  #expressions button { padding: 2px 7px; font-size: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { border-bottom: 1px solid #3a414a; padding: 2px 4px; text-align: left; vertical-align: top; word-break: break-all; }
+  tr.unknown td { color: #ffb36b; }
+  #notes { margin: 0; padding-left: 18px; color: #ffd479; }
+  #notes .ok { color: #8fe08f; list-style: none; margin-left: -18px; }
+  .hint { color: #98a2ad; font-size: 12px; }
+  .drop { border: 2px dashed #55606d; border-radius: 6px; padding: 8px; text-align: center; color: #98a2ad; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; height: auto; } #views { flex: none; height: 70vh; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <h1>2Dの顔 試験ページ</h1>
+    <label class="file">PSD / .p2d を選ぶ<input id="pick" type="file" accept=".psd,.p2d" hidden></label>
+    <button id="last">前回のファイルを開く</button>
+    <button id="export" disabled title="PSD から作った .p2d を保存します。素材投稿の「2Dの顔」にそのまま使えます">.p2d を書き出す</button>
+    <button id="shot">いまの絵をPNGで保存</button>
+    <span id="fps" class="hint"></span>
+  </div>
+  <div id="title" class="hint">ファイルをここへドロップするか、「PSD / .p2d を選ぶ」を押してください</div>
+  <div id="status"></div>
+  <div id="views">
+    <div class="view"><span class="cap">元絵(レイヤーをそのまま重ねたもの)</span><canvas id="flat"></canvas></div>
+    <div class="view" id="stagebox"><span class="cap">エンジンの絵(ユドナリウムと同じ描画)</span><canvas id="stage"></canvas></div>
+  </div>
+</main>
+<aside>
+  <div class="drop">PSD か .p2d をページにドロップ<br>PSD はこのブラウザの中だけで変換します(送信しません)</div>
+
+  <h2>見た目</h2>
+  <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
+  <label class="row"><span>背景</span><select id="background"><option value="">白</option><option value="#222">黒</option><option value="#8fa6c4">青灰</option><option value="#00b140">緑</option></select><span></span></label>
+  <label><input id="idle" type="checkbox" checked> 待機の揺れ(まばたき・わずかな首振り)</label><br>
+  <label><input id="follow" type="checkbox"> 右の絵の上でマウスを追う(首と目線)</label>
+
+  <h2>動かす</h2>
+  <div id="sliders"></div>
+  <div class="bar" style="margin-top:6px"><div id="gestures"></div><button id="reset">全部もとに戻す</button></div>
+
+  <h2>表情</h2>
+  <label class="row"><span>強さ</span><input id="strength" type="range" min="0" max="100" value="100"><span></span></label>
+  <div id="expressions"></div>
+
+  <h2>点検</h2>
+  <ul id="notes"><li class="hint" style="list-style:none;margin-left:-18px">ファイルを開くと、足りないレイヤーなどをここに出します</li></ul>
+
+  <h2>レイヤー(手前が上)</h2>
+  <div class="hint">オレンジは、名前から役割を判定できなかったレイヤーです(ほとんど動きません)</div>
+  <table id="layers"></table>
+</aside>
+<script src="lab.js"></script>
+</body>
+</html>

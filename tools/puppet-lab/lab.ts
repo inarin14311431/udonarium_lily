@@ -1,0 +1,289 @@
+// 2Dの顔の試験ページ。ユドナリウム本体と同じ描画エンジン(puppet-renderer)で、PSD や .p2d を手軽に試す。
+// PSD はこのブラウザの中で変換するだけで、どこにも送らない。
+import { IdleMotion, FaceMotion } from '../../src/app/class/model/face-motion';
+import { PUPPET_EXPRESSION_NAMES } from '../../src/app/class/model/puppet-expression';
+import { HEAD_GESTURES } from '../../src/app/class/model/head-gesture-data';
+import { decodePuppet, Puppet, PuppetLayer } from '../../src/app/class/model/puppet-format';
+import { convertPsd } from '../../src/app/class/model/psd-to-puppet';
+import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// ---- 前回のファイルを覚える(直しては試す繰り返しが楽になる) ----
+const DB = 'puppet-lab';
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    let request = indexedDB.open(DB, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('files');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function remember(name: string, data: ArrayBuffer) {
+  try {
+    let db = await openDb();
+    db.transaction('files', 'readwrite').objectStore('files').put({ name: name, data: data }, 'last');
+  } catch (e) { console.warn(e); }
+}
+async function recall(): Promise<{ name: string, data: ArrayBuffer }> {
+  try {
+    let db = await openDb();
+    return await new Promise(resolve => {
+      let request = db.transaction('files').objectStore('files').get('last');
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => resolve(null);
+    });
+  } catch (e) { return null; }
+}
+
+// ---- 状態 ----
+let renderer: PuppetRenderer = null;
+let puppet: Puppet = null;
+let fileName = '';
+let exportBlob: Blob = null; // PSD から作った .p2d
+const idle = new IdleMotion();
+const manual: { [name: string]: number } = {};
+let gesture: { id: string, startedAt: number } = null;
+let pointer = { x: 0, y: 0, inside: false };
+
+const SLIDERS: [string, string, number, number, number][] = [
+  // id, ラベル, 最小, 最大, 初期値
+  ['headYaw', '首 左右(度)', -30, 30, 0],
+  ['headPitch', '首 上下(度・下が正)', -20, 20, 0],
+  ['headRoll', '首 傾き(度)', -25, 25, 0],
+  ['eyeYaw', '目線 左右(度)', -30, 30, 0],
+  ['eyePitch', '目線 上下(度・下が正)', -20, 20, 0],
+  ['blinkLeft', 'まばたき 本人の左', 0, 1, 0],
+  ['blinkRight', 'まばたき 本人の右', 0, 1, 0],
+  ['aa', '口 あ', 0, 1, 0],
+  ['ih', '口 い', 0, 1, 0],
+  ['ou', '口 う', 0, 1, 0],
+  ['ee', '口 え', 0, 1, 0],
+  ['oh', '口 お', 0, 1, 0],
+];
+const values: { [id: string]: number } = {};
+
+function buildControls() {
+  let box = $('sliders');
+  for (let [id, label, min, max, start] of SLIDERS) {
+    values[id] = start;
+    let row = document.createElement('label');
+    row.className = 'row';
+    let text = document.createElement('span');
+    text.textContent = label;
+    let input = document.createElement('input');
+    input.type = 'range'; input.id = 's-' + id;
+    input.min = String(min); input.max = String(max); input.step = String((max - min) / 200); input.value = String(start);
+    let shown = document.createElement('output');
+    shown.textContent = String(start);
+    input.oninput = () => { values[id] = Number(input.value); shown.textContent = Number(input.value).toFixed(2); };
+    row.append(text, input, shown);
+    box.append(row);
+  }
+  let buttons = $('expressions');
+  for (let name of PUPPET_EXPRESSION_NAMES) {
+    let button = document.createElement('button');
+    button.textContent = name;
+    button.onclick = () => {
+      if (manual[name]) delete manual[name]; else manual[name] = Number(($('strength') as HTMLInputElement).value) / 100;
+      button.classList.toggle('on', !!manual[name]);
+    };
+    buttons.append(button);
+  }
+  $('strength').oninput = () => {
+    for (let name of Object.keys(manual)) manual[name] = Number(($('strength') as HTMLInputElement).value) / 100;
+  };
+  for (let item of HEAD_GESTURES) {
+    let button = document.createElement('button');
+    button.textContent = item.label;
+    button.onclick = () => gesture = { id: item.id, startedAt: performance.now() };
+    $('gestures').append(button);
+  }
+  $('reset').onclick = () => {
+    for (let [id, , , , start] of SLIDERS) {
+      values[id] = start;
+      let input = $('s-' + id) as HTMLInputElement;
+      input.value = String(start);
+      input.nextElementSibling.textContent = String(start);
+    }
+    for (let name of Object.keys(manual)) delete manual[name];
+    document.querySelectorAll('#expressions button').forEach(button => button.classList.remove('on'));
+  };
+}
+
+// ---- 読み込み ----
+async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d') {
+  $('status').textContent = '読み込み中…';
+  try {
+    let blob: Blob;
+    let notes: string[] = [];
+    if (source === 'psd') {
+      let converted = await convertPsd(new File([data], name), name.replace(/\.[^.]+$/, ''));
+      blob = converted.blob;
+      notes = converted.warnings;
+      exportBlob = converted.blob;
+    } else {
+      blob = new Blob([data]);
+      exportBlob = null;
+    }
+    let next = await decodePuppet(await blob.arrayBuffer());
+    renderer?.dispose();
+    renderer = new PuppetRenderer(next);
+    puppet = next;
+    fileName = name;
+    showLayers(next, notes);
+    drawFlat(next);
+    ($('export') as HTMLButtonElement).disabled = !exportBlob;
+    $('title').textContent = `${name}(${next.header.width}×${next.header.height}、${next.header.layers.length} レイヤー)`;
+    $('status').textContent = '';
+    remember(name, data);
+  } catch (e) {
+    console.error(e);
+    $('status').textContent = '開けませんでした: ' + (e && (e as Error).message || e);
+  }
+}
+
+async function openFile(file: File) {
+  let data = await file.arrayBuffer();
+  await open(file.name, data, /\.p2d$/i.test(file.name) ? 'p2d' : 'psd');
+}
+
+// ---- 役割の一覧と点検 ----
+const ROLE_LABEL: { [role: string]: string } = {
+  face: '顔', ear: '耳', blush: '頬', nose: '鼻', neck: '首', eyeWhite: '白目', iris: '虹彩', pupil: '瞳孔', eyeHighlight: '瞳ハイライト',
+  lashUpper: '上まつ毛', lashLower: '下まつ毛', crease: '二重', brow: '眉', lipUpper: '上唇', lipLower: '下唇', teethUpper: '上の歯',
+  teethLower: '下の歯', tongue: '舌', mouthInside: '口内', hairFront: '前髪', hairSide: '横髪', hairBack: '後ろ髪', hairHighlight: '髪ハイライト',
+  hairShadow: '髪の影', hat: '帽子', body: '体(動かない)',
+};
+
+function check(layers: PuppetLayer[]): string[] {
+  let notes: string[] = [];
+  let has = (role: string, side = '') => layers.some(layer => layer.role === role && (!side || layer.side === side));
+  if (!has('face')) notes.push('顔(輪郭)がありません。顔の動きが小さくなります');
+  if (!has('eyeWhite')) notes.push('白目がありません。まばたきは上まつ毛を下ろすだけになります');
+  if (!has('lipUpper') && !has('lipLower')) notes.push('唇がありません。口は動きません');
+  for (let role of ['eyeWhite', 'iris', 'lashUpper', 'brow']) {
+    if (has(role) && (!has(role, 'L') || !has(role, 'R'))) {
+      notes.push(`${ROLE_LABEL[role]}は左右そろっていません(${has(role, 'L') ? '向かって左だけ' : has(role, 'R') ? '向かって右だけ' : '左右の指定なし'})`);
+    }
+  }
+  let body = layers.filter(layer => layer.role === 'body').map(layer => layer.name);
+  if (body.length) notes.push(`役割を判定できなかったレイヤー: ${body.slice(0, 8).join('、')}${8 < body.length ? ` ほか${body.length - 8}件` : ''}`);
+  return notes;
+}
+
+function showLayers(next: Puppet, converterNotes: string[]) {
+  let layers = next.header.layers;
+  let notes = [...new Set([...converterNotes, ...check(layers)])];
+  $('notes').innerHTML = notes.length ? notes.map(note => `<li>${escape(note)}</li>`).join('') : '<li class="ok">点検で気づいた点はありません</li>';
+  let rows = layers.map((layer, index) => `<tr class="${layer.role === 'body' ? 'unknown' : ''}">
+    <td>${layers.length - index}</td><td>${escape(layer.name)}</td><td>${ROLE_LABEL[layer.role] || layer.role}</td><td>${layer.side === 'L' ? '左' : layer.side === 'R' ? '右' : ''}</td>
+    <td>${layer.blend === 'normal' ? '' : layer.blend}${layer.opacity < 1 ? ' ' + Math.round(layer.opacity * 100) + '%' : ''}</td><td>${layer.w}×${layer.h}</td></tr>`);
+  // 手前のものを上に並べる(PSD のレイヤーパネルと同じ向き)
+  $('layers').innerHTML = `<tr><th>順</th><th>名前</th><th>役割</th><th>左右</th><th>合成</th><th>大きさ</th></tr>` + rows.reverse().join('');
+}
+
+function escape(text: string): string {
+  return text.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[ch]);
+}
+
+// 元絵(エンジンを通さず、レイヤーをそのまま重ねたもの)。エンジンの絵と見比べて、順番や欠けを見つける
+function drawFlat(next: Puppet) {
+  let canvas = $('flat') as HTMLCanvasElement;
+  let { width, height } = next.header;
+  canvas.width = width; canvas.height = height;
+  let context = canvas.getContext('2d');
+  context.clearRect(0, 0, width, height);
+  next.header.layers.forEach((layer, index) => {
+    context.globalAlpha = layer.opacity;
+    context.globalCompositeOperation = layer.blend === 'multiply' ? 'multiply' : layer.blend === 'add' ? 'lighter' : layer.blend === 'screen' ? 'screen' : 'source-over';
+    context.drawImage(next.images[index], layer.x, layer.y);
+  });
+  context.globalAlpha = 1; context.globalCompositeOperation = 'source-over';
+}
+
+// ---- 描画 ----
+let last = performance.now();
+let frames = 0, fpsAt = last;
+
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  let delta = (now - last) / 1000;
+  last = now;
+  frames++;
+  if (1000 <= now - fpsAt) { $('fps').textContent = `${Math.round(frames * 1000 / (now - fpsAt))} fps`; frames = 0; fpsAt = now; }
+  if (!renderer) return;
+
+  let stage = $('stage') as HTMLCanvasElement;
+  let box = stage.getBoundingClientRect();
+  let ratio = Math.min(2, window.devicePixelRatio || 1);
+  let width = Math.max(1, Math.round(box.width * ratio)), height = Math.max(1, Math.round(box.height * ratio));
+  if (stage.width !== width || stage.height !== height) { stage.width = width; stage.height = height; }
+
+  let time = now / 1000;
+  let motion: FaceMotion = {
+    blinkLeft: values.blinkLeft, blinkRight: values.blinkRight,
+    expressions: { aa: values.aa, ih: values.ih, ou: values.ou, ee: values.ee, oh: values.oh },
+    eyeYaw: values.eyeYaw, eyePitch: values.eyePitch,
+    headYaw: values.headYaw, headPitch: values.headPitch, headRoll: values.headRoll,
+  };
+  if (($('idle') as HTMLInputElement).checked) {
+    let wiggle = idle.next(time, true);
+    motion.blinkLeft = Math.max(motion.blinkLeft, wiggle.blinkLeft);
+    motion.blinkRight = Math.max(motion.blinkRight, wiggle.blinkRight);
+    motion.headYaw += wiggle.headYaw; motion.headPitch += wiggle.headPitch; motion.headRoll += wiggle.headRoll;
+  }
+  if (($('follow') as HTMLInputElement).checked && pointer.inside) {
+    motion.headYaw += pointer.x * 22; motion.headPitch += pointer.y * 14;
+    motion.eyeYaw += pointer.x * 18; motion.eyePitch += pointer.y * 12;
+  }
+  if (gesture) {
+    let t = (now - gesture.startedAt) / 1000;
+    let item = HEAD_GESTURES.find(entry => entry.id === gesture.id);
+    if (item.seconds <= t) gesture = null;
+    else { let offset = item.offset(t); motion.headYaw += offset.yaw; motion.headPitch += offset.pitch; }
+  }
+  renderer.draw(stage, motion, { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: time, delta: delta }, manual);
+}
+
+function start() {
+  buildControls();
+  let stage = $('stage');
+  stage.onpointermove = event => {
+    let box = stage.getBoundingClientRect();
+    pointer = { x: ((event.clientX - box.left) / box.width - 0.5) * 2, y: ((event.clientY - box.top) / box.height - 0.5) * 2, inside: true };
+  };
+  stage.onpointerleave = () => pointer.inside = false;
+
+  ($('pick') as HTMLInputElement).onchange = event => {
+    let file = (event.target as HTMLInputElement).files[0];
+    if (file) openFile(file);
+    (event.target as HTMLInputElement).value = '';
+  };
+  window.addEventListener('dragover', event => event.preventDefault());
+  window.addEventListener('drop', event => {
+    event.preventDefault();
+    let file = event.dataTransfer?.files[0];
+    if (file) openFile(file);
+  });
+  $('background').onchange = () => $('stagebox').style.background = ($('background') as HTMLSelectElement).value;
+  $('export').onclick = () => download(exportBlob, fileName.replace(/\.[^.]+$/, '') + '.p2d');
+  $('shot').onclick = () => ($('stage') as HTMLCanvasElement).toBlob(blob => blob && download(blob, 'puppet-lab.png'));
+  $('last').onclick = async () => {
+    let item = await recall();
+    if (item) await open(item.name, item.data, /\.p2d$/i.test(item.name) ? 'p2d' : 'psd');
+    else $('status').textContent = '前回のファイルがありません';
+  };
+  recall().then(item => { if (item) $('last').textContent = `前回のファイル(${item.name})を開く`; });
+  requestAnimationFrame(frame);
+}
+
+function download(blob: Blob, name: string) {
+  let link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+start();

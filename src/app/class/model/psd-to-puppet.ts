@@ -21,23 +21,17 @@ export async function convertPsd(file: File, name: string): Promise<PuppetConver
   let width = Math.round(psd.width * scale);
   let height = Math.round(psd.height * scale);
 
-  // フォルダの中も、奥から手前の順に平らにする。非表示のレイヤーは使わない
-  let flat: { layer: any, name: string, opacity: number }[] = [];
-  let walk = (children: any[], prefix: string, opacity: number) => {
-    for (let layer of children || []) {
-      if (layer.hidden) continue;
-      let label = prefix ? `${prefix}/${layer.name || ''}` : layer.name || '';
-      let alpha = opacity * (layer.opacity ?? 1);
-      if (layer.children) walk(layer.children, label, alpha);
-      else if (layer.imageData && layer.imageData.width && layer.imageData.height) flat.push({ layer: layer, name: label, opacity: alpha });
-    }
-  };
-  walk(psd.children, '', 1);
+  // フォルダの中も平らにする。非表示のレイヤーは使わない。
+  // PSD の規格では、ag-psd の children は先頭が最背面(奥から手前)。ところが、ツールで書き出した PSD には
+  // 手前から奥の順に書いたものがあるので、顔と髪・体などの前後関係から、どちらの並びかを判定して合わせる
+  let reversed = isFrontFirst(flattenPsdLayers(psd.children, false));
+  let flat = flattenPsdLayers(psd.children, reversed);
   if (!flat.length) throw new Error('絵の入ったレイヤーがありません');
 
   let layers: PuppetLayer[] = [];
   let images: Blob[] = [];
   let warnings: string[] = [];
+  if (reversed) warnings.push('レイヤーが手前から奥の順に並んでいたので、奥から手前の順に直して読みました');
   let previewScale = Math.min(1, 480 / Math.max(width, height));
   let preview = document.createElement('canvas');
   preview.width = Math.round(width * previewScale);
@@ -90,6 +84,40 @@ export async function convertPsd(file: File, name: string): Promise<PuppetConver
     blob: blob, name: name, width: width, height: height, warnings: warnings, preview: await toImage(preview),
     layers: layers.map(layer => ({ name: layer.name, role: layer.role, side: layer.side })),
   };
+}
+
+// フォルダの中も階層ごとに平らにする。reverse なら、各階層の並びを反転して奥から手前の順にする。非表示のレイヤーは使わない
+export function flattenPsdLayers(children: any[], reverse: boolean): { layer: any, name: string, opacity: number }[] {
+  let flat: { layer: any, name: string, opacity: number }[] = [];
+  let walk = (items: any[], prefix: string, opacity: number) => {
+    let list = [...(items || [])];
+    if (reverse) list.reverse();
+    for (let layer of list) {
+      if (layer.hidden) continue;
+      let label = prefix ? `${prefix}/${layer.name || ''}` : layer.name || '';
+      let alpha = opacity * (layer.opacity ?? 1);
+      if (layer.children) walk(layer.children, label, alpha);
+      else if (layer.imageData && layer.imageData.width && layer.imageData.height) flat.push({ layer: layer, name: label, opacity: alpha });
+    }
+  };
+  walk(children, '', 1);
+  return flat;
+}
+
+// 手前にあるはずのもの(前髪・目・眉・唇など)が、奥にあるはずのもの(後ろ髪・首・体など)より先に並んでいれば、手前から奥の順
+const BACK_ROLES = new Set(['hairBack', 'neck', 'body']);
+const FRONT_ROLES = new Set(['hairFront', 'hairHighlight', 'brow', 'lashUpper', 'iris', 'eyeHighlight', 'lipUpper', 'hat']);
+
+export function isFrontFirst(flat: { name: string }[]): boolean {
+  let back: number[] = [], front: number[] = [];
+  flat.forEach((item, index) => {
+    let role = roleOf(item.name).role;
+    if (BACK_ROLES.has(role)) back.push(index);
+    else if (FRONT_ROLES.has(role)) front.push(index);
+  });
+  if (!back.length || !front.length) return false;
+  let middle = (list: number[]) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+  return middle(front) < middle(back); // 手前のものが先 = 手前から奥
 }
 
 // 不透明な範囲(少しでも色のある範囲)

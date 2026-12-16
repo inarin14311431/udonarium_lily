@@ -70,7 +70,7 @@ const RULES: [PuppetRole, RegExp][] = [
   ['ear', /耳|ear/i],
   ['hat', /帽子|ベレー|頭飾り|hat|beret|cap\b/i],
   ['hairBack', /後ろ髪|後髪|髪.*後|hair.?back|back.?hair/i],
-  ['hairSide', /横髪|もみあげ|side.?(hair|lock)|temple/i],
+  ['hairSide', /横髪|もみあげ|side.?(hair|lock)|temple|(^|[\/_\s])side($|[_\s])/i], // side_L_front のような名前も
   ['hairFront', /前髪|頭頂|アホ毛|ヘアピン|髪|bang|crown|ahoge|hair/i],
   ['neck', /首|顎|neck|chin/i],
   ['face', /顔|輪郭|face|skin/i],

@@ -19,6 +19,11 @@ node tools/puppet-lab/build.mjs          # リポジトリの直下で。tools/p
 - 「.p2d を書き出す」で、素材投稿(2Dの顔)にそのまま使えるファイルを保存する。
 - PSD はこのブラウザの中だけで変換し、どこにも送らない。
 
+## 公開サイトで使う
+
+ユドナリウムと同じ Pages の `/lab/` に置いてある(https://udonarium-lily-gl5.pages.dev/lab/)。公開の手順は `AGENTS.md` の「公開(デプロイ)の手順」を参照。
+サイトを公開し直すと `/lab/` は消えるので、毎回 `out/` の `index.html` と `lab.js` を `dist/udonarium_lily/lab/` へコピーしてからデプロイする。
+
 ## 注意
 
 - `out/` は生成物です(Git に入れません)。エンジンを直したら、`build.mjs` をもう一度実行します。

@@ -163,7 +163,8 @@ npx tsc -p tsconfig.app.json --noEmit   # 型だけ速く確認
 
 1. `master` で `npx ng build`
 2. `dist/udonarium_lily/assets/config.yaml` の接続先を**本番の値に直す**(必須)。`http://localhost:3000` → 本番の API バックエンドのURL、`http://localhost:8787` → 本番の Worker のURL。`url:` の行に `localhost` が残っていないことを確認する。**この直しを忘れると、公開サイトがローカルへ接続しようとして壊れる**。リポジトリの `src/assets/config.yaml` は、ローカル値のままコミットする。
-3. `wrangler pages deploy dist/udonarium_lily --project-name udonarium-lily --branch master`
+3. 試験ページも一緒に公開する(同じ Pages の `/lab/`)。`node tools/puppet-lab/build.mjs` のあと、`tools/puppet-lab/out/` の `index.html` と `lab.js` を `dist/udonarium_lily/lab/` へコピーしてから、デプロイする(`ng build` は `dist` を作り直すので、**毎回コピーが要る**)。
+   `wrangler pages deploy dist/udonarium_lily --project-name udonarium-lily --branch master`
 4. 配られている `main.*.js` のハッシュが、ビルドしたものと同じか確認する。公開直後は、前の版が少し配られたり、1回目の読み込みだけ失敗する(`Now Loading` のまま)ことがある。再読み込みで直る。
 
 **Worker**: `cd worker/models && wrangler deploy`。`wrangler.toml` の `ALLOW_ORIGINS` とバケット名は変えない。合言葉は `wrangler secret put` で登録済みのものを使い、再登録・表示をしない。ログインが要るときは、ユーザーに頼んで待つ。

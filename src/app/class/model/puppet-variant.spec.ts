@@ -1,4 +1,4 @@
-import { pickMouthVariant, holdVariant, ORIGINAL_MOUTH } from './puppet-variant';
+import { pickMouthVariant, pickEyeVariant, holdVariant, ORIGINAL_MOUTH } from './puppet-variant';
 import { variantOf, roleOf, defaultGroup } from './puppet-format';
 import { parseManifest, resolveNames } from './puppet-manifest';
 
@@ -42,5 +42,22 @@ describe('役割とグループ', () => {
     let manifest = parseManifest([{ id: 'mouth__a', replace_ids: ['mouth_lip_upper'], group: 'head' }]);
     expect(manifest.layers['mouth__a'].replaces).toEqual(['mouth_lip_upper']);
     expect(resolveNames(['mouth_lip_upper', 'x'], ['f/mouth_lip_upper']).missing).toEqual(['x']);
+  });
+});
+
+describe('目の差分', () => {
+  const all = ['half', 'closed', 'smile_closed'];
+  it('開いているときは曲線の目', () => {
+    expect(pickEyeVariant(all, 1, 0)).toBeNull();
+    expect(pickEyeVariant(all, 0.6, 0)).toBeNull();
+  });
+  it('閉じ・半目・笑い目を選ぶ', () => {
+    expect(pickEyeVariant(all, 0, 0)).toBe('closed');
+    expect(pickEyeVariant(all, 0.3, 0)).toBe('half');
+    expect(pickEyeVariant(all, 0, 1)).toBe('smile_closed');
+  });
+  it('差分が無ければ null', () => {
+    expect(pickEyeVariant([], 0, 0)).toBeNull();
+    expect(pickEyeVariant(['half'], 0, 0)).toBeNull();
   });
 });

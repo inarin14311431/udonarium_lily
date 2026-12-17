@@ -9,7 +9,7 @@ import { FaceMotion } from './face-motion';
 import { emptyShape, expressionShape, ExpressionShape } from './puppet-expression';
 import { defaultGroup, Puppet, PuppetConfig, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL } from './puppet-gl';
-import { holdVariant, ORIGINAL_MOUTH, pickMouthVariant } from './puppet-variant';
+import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
 
 interface Box { x: number; y: number; w: number; h: number; }
 
@@ -23,9 +23,19 @@ export const DEPTH: { [role in PuppetRole]: { z: number, bulge: number } } = {
   lashUpper: { z: 0.02, bulge: 1 }, lashLower: { z: 0.02, bulge: 1 }, crease: { z: 0.02, bulge: 1 }, brow: { z: 0.06, bulge: 1 },
   hairShadow: { z: 0.03, bulge: 1 }, hairSide: { z: 0.06, bulge: 0.8 }, hairFront: { z: 0.16, bulge: 0.9 },
   hairHighlight: { z: 0.17, bulge: 0.9 }, hat: { z: 0.1, bulge: 0.8 }, body: { z: 0, bulge: 0 },
-  mouthShape: { z: 0.02, bulge: 1 }, eyeShape: { z: -0.02, bulge: 1 },
+  mouthShape: { z: 0.02, bulge: 1 }, eyeShape: { z: 0.0, bulge: 1 },
 };
 const EYE = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight']);
+// 目まわり全部(遠近で幅を変える対象)
+const EYE_ROLES = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight', 'lashUpper', 'lashLower', 'crease', 'eyeShape']);
+
+// 毛束の名前から、揺れの遅れ(0.75〜1.25)と位相(0〜2π)を決める。同じ名前なら毎回同じ
+function strand(name: string): [number, number] {
+  let hash = 2166136261;
+  for (let i = 0; i < name.length; i++) hash = Math.imul(hash ^ name.charCodeAt(i), 16777619);
+  let fraction = ((hash >>> 0) % 1000) / 1000;
+  return [0.75 + fraction * 0.5, fraction * Math.PI * 2];
+}
 const MOUTH = new Set<PuppetRole>(['mouthInside', 'teethUpper', 'teethLower', 'tongue']);
 // 髪の揺れの大きさ(前髪は目にかからないよう小さめ)
 const SWAY: { [role: string]: number } = { hairBack: 1, hairSide: 0.85, hairFront: 0.4, hairHighlight: 0.4, hairShadow: 0.4 };
@@ -82,6 +92,8 @@ export class PuppetRenderer {
   private pitchMax: number;
   private mouthVariants: string[] = [];                      // 描き込み済みの口の差分('closed' など)
   private mouthState = { current: null as string, since: -1 }; // 選んでいる差分(細かく行き来しない)
+  private eyeVariants: { [side: string]: string[] } = { L: [], R: [] };
+  private eyeState: { [side: string]: { current: string, since: number } } = { L: { current: null, since: -1 }, R: { current: null, since: -1 } };
   private flatMouth = false; // 原画の口を、曲線で動かさずそのまま描いているか
 
   constructor(puppet: Puppet) {
@@ -91,6 +103,9 @@ export class PuppetRenderer {
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
     this.pitchMax = (Number.isFinite(this.config.pitch) ? this.config.pitch : PITCH) * Math.PI / 180;
+    for (let layer of this.layers) {
+      if (layer.role === 'eyeShape' && layer.variant && this.eyeVariants[layer.side]) this.eyeVariants[layer.side].push(layer.variant);
+    }
     this.mouthVariants = this.layers.filter(layer => layer.role === 'mouthShape' && layer.variant).map(layer => layer.variant);
     let boxes = (test: (layer: PuppetLayer) => boolean) => union(this.layers.filter(test));
     this.whole = boxes(() => true) || { x: 0, y: 0, w: puppet.header.width, h: puppet.header.height };
@@ -144,14 +159,24 @@ export class PuppetRenderer {
     // 口の差分を選ぶ。選ばれたら、その差分が置き換えるレイヤー(唇・歯・舌・口内)は描かない
     let variant = this.chooseMouth(m, motion, view);
     this.flatMouth = variant === ORIGINAL_MOUTH;
-    let replaced = variant && !this.flatMouth ? this.replacedBy(variant) : null;
+    let replaced = variant && !this.flatMouth ? this.replacedBy('mouthShape', '', variant) : null;
+    // 目の差分(閉じ目・半目・笑い目)。選ばれた側は、置き換えるレイヤーを描かない
+    let eyeChoice: { [side: string]: string } = { L: null, R: null };
+    for (let side of ['L', 'R']) {
+      let chosen = this.chooseEye(side, m, view);
+      if (!chosen) continue;
+      eyeChoice[side] = chosen;
+      replaced = new Set([...(replaced || []), ...this.replacedBy('eyeShape', side, chosen)]);
+    }
 
     let done: { [key: string]: boolean } = {};
     for (let part of this.parts) {
       let role = part.layer.role, side = part.layer.side;
       if (part.layer.hidden) {
-        // 非表示のレイヤー(差分)は、選ばれた口の差分だけを描く。目の差分は今は使わない
-        if (!(role === 'mouthShape' && variant && part.layer.variant === variant)) continue;
+        // 非表示のレイヤー(差分)は、選ばれた口・目の差分だけを描く
+        let picked = role === 'mouthShape' ? variant && part.layer.variant === variant
+          : role === 'eyeShape' && eyeChoice[side] && part.layer.variant === eyeChoice[side];
+        if (!picked) continue;
       } else if (replaced?.has(part.layer.name)) {
         continue;
       }
@@ -246,7 +271,7 @@ export class PuppetRenderer {
 
   // 呼吸・髪の揺れ・顔の向き・首の傾き
   // layer があれば、そのレイヤーの可動グループ・奥行き・追随率を使う
-  private warp(x: number, y: number, role: PuppetRole, m: Parameters, view: PuppetView, out: number[], layer: PuppetLayer = null) {
+  private warp(x: number, y: number, role: PuppetRole, m: Parameters, view: PuppetView, out: number[], layer: PuppetLayer = null, side: string = layer?.side) {
     let u = this.unit;
     // 可動グループ: BODY は頭を動かしても動かさず、NECK は上端だけ追い、HEAD は頭と一体。役割とは別に上書きできる
     let group = layer?.group ?? defaultGroup(role);
@@ -271,8 +296,21 @@ export class PuppetRenderer {
     let sway = SWAY[role];
     if (sway) {
       let t = Math.max(0, (y - this.hairTop) / (this.pivot.y + this.radius.y - this.hairTop));
-      let wind = Math.sin(view.time * 1.3 + x / u * 0.018) * 0.008;
-      x += sway * (this.root.angle * t * t + (this.tip.angle + wind) * t * t * t) * this.radius.y * 1.6;
+      // 毛束(レイヤー)ごとに、長さと位相を変える。長い束は大きく、短い束は小さく、揺れの遅れも少しずつ違う
+      let [lag, phase] = layer ? strand(layer.name) : [1, 0];
+      let length = layer && layer.h ? Math.min(1.15, Math.max(0.5, layer.h / Math.max(1, this.pivot.y + this.radius.y - this.hairTop) * 1.6)) : 1;
+      let wind = Math.sin(view.time * 1.3 + x / u * 0.018 + phase) * 0.008;
+      x += sway * (this.root.angle * t * t + (this.tip.angle * lag * length + wind) * t * t * t) * this.radius.y * 1.6;
+    }
+    // 目は向きによる遠近で幅を変える。奥側の目は細く、手前の目はわずかに広げる(顔の面に沿った見え方)
+    if (side && m.yaw && EYE_ROLES.has(role)) {
+      let eye = this.eyes[side];
+      if (eye) {
+        let far = (m.yaw > 0 ? 'R' : 'L') === side;
+        let scale = 1 + (far ? -0.22 : 0.06) * Math.abs(m.yaw) * follow;
+        let cx = (eye.left + eye.right) / 2;
+        x = cx + (x - cx) * scale;
+      }
     }
 
     let depth = layer?.depth || this.depthTable[role] || this.depthTable.body;
@@ -298,12 +336,23 @@ export class PuppetRenderer {
     return holdVariant(this.mouthState, next, Number.isFinite(view.time) ? view.time : 0);
   }
 
-  // 差分を描くとき、描かないレイヤーの名前。replaces が無ければ、唇・歯・舌・口内の全部
-  private replacedBy(variant: string): Set<string> {
-    let shape = this.layers.find(layer => layer.role === 'mouthShape' && layer.variant === variant);
+  // 片目の差分を選ぶ(null は曲線で動かす目)
+  private chooseEye(side: string, m: Parameters, view: PuppetView): string {
+    if (!this.eyeVariants[side].length) return null;
+    let open = side === 'R' ? m.openR : m.openL;
+    let arc = side === 'R' ? m.arcR : m.arcL;
+    let next = view.reference ? null : pickEyeVariant(this.eyeVariants[side], open, arc, this.config.eye);
+    return holdVariant(this.eyeState[side], next, Number.isFinite(view.time) ? view.time : 0, 0.04);
+  }
+
+  // 差分を描くとき、描かないレイヤーの名前。replaces が無ければ、口は唇・歯・舌・口内の全部、目は同じ側の目の全部
+  private replacedBy(role: PuppetRole, side: string, variant: string): Set<string> {
+    let shape = this.layers.find(layer => layer.role === role && layer.variant === variant && (role === 'mouthShape' || layer.side === side));
     if (shape?.replaces) return new Set(shape.replaces);
-    let parts: PuppetRole[] = ['lipUpper', 'lipLower', 'teethUpper', 'teethLower', 'tongue', 'mouthInside'];
-    return new Set(this.layers.filter(layer => !layer.hidden && parts.includes(layer.role)).map(layer => layer.name));
+    let parts: PuppetRole[] = role === 'mouthShape'
+      ? ['lipUpper', 'lipLower', 'teethUpper', 'teethLower', 'tongue', 'mouthInside']
+      : ['eyeWhite', 'iris', 'pupil', 'eyeHighlight', 'lashUpper', 'lashLower', 'crease'];
+    return new Set(this.layers.filter(layer => !layer.hidden && parts.includes(layer.role) && (role === 'mouthShape' || layer.side === side)).map(layer => layer.name));
   }
 
   // 髪の振り子を進める。頭が動くと、髪は少し残ってから追いつく
@@ -371,10 +420,10 @@ export class PuppetRenderer {
       let bottom = eye.bottom + 20 * this.unit - Math.max(0, narrow) * (eye.bottom - top) * 0.55
         + Math.min(0, narrow) * 4 * this.unit;
       return [edge, Math.max(edge, bottom)];
-    }, 'eyeWhite', m, view);
+    }, 'eyeWhite', m, view, side);
     gl.mask(MASK_LID, 0, () => gl.draw(lid, this.fill, 'normal'));
     for (let part of white) {
-      let warp: Warp = (x, y, out) => this.warp(x, y, 'eyeWhite', m, view, out);
+      let warp: Warp = (x, y, out) => this.warp(x, y, 'eyeWhite', m, view, out, null, side);
       gl.clipped(MASK_LID, () => this.paint(gl, part, warp));
       gl.mask(MASK_EYE, MASK_LID, () => gl.draw(part.mesh, part.texture, 'normal', 1, 0.5));
     }
@@ -447,7 +496,7 @@ export class PuppetRenderer {
 
   // 上下の線にはさまれた帯の形(切り抜き用)
   private strip(key: string, left: number, right: number, edges: (x: number) => number[],
-    role: PuppetRole, m: Parameters, view: PuppetView): Mesh {
+    role: PuppetRole, m: Parameters, view: PuppetView, side: string = null): Mesh {
     let mesh = this.shapes[key];
     if (!mesh) mesh = this.shapes[key] = new Mesh(0, 0, 1, 1, STRIP, 1);
     let out = [0, 0];
@@ -456,7 +505,7 @@ export class PuppetRenderer {
       let [top, bottom] = edges(x);
       for (let row = 0; row < 2; row++) {
         let i = (row * (STRIP + 1) + column) * 2;
-        this.warp(x, row ? Math.max(top, bottom) : top, role, m, view, out);
+        this.warp(x, row ? Math.max(top, bottom) : top, role, m, view, out, null, side);
         mesh.moved[i] = out[0];
         mesh.moved[i + 1] = out[1];
       }

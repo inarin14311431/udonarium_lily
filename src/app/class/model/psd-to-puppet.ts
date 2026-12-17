@@ -16,6 +16,8 @@ export interface PuppetConversion {
 const MAX_SIDE = 2048; // 大きすぎる PSD は縮める
 
 // 口の差分を描くとき、置き換えるもの(replace_ids が無いときの既定)
+// 目の差分を描くとき、置き換えるもの(replace_ids が無いときの既定。同じ側の目)
+const EYE_PARTS = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight', 'lashUpper', 'lashLower', 'crease']);
 const MOUTH_PARTS = new Set<PuppetRole>(['lipUpper', 'lipLower', 'teethUpper', 'teethLower', 'tongue', 'mouthInside']);
 
 export async function convertPsd(file: File, name: string, manifest: PuppetManifest = null): Promise<PuppetConversion> {
@@ -96,16 +98,20 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
   // 口の差分が置き換えるレイヤー。replace_ids があればそれに従い、無ければ唇・歯・舌・口内の全部
   let names = layers.map(layer => layer.name);
   for (let layer of layers) {
-    if (layer.role !== 'mouthShape') continue;
+    if (layer.role !== 'mouthShape' && layer.role !== 'eyeShape') continue;
     let ids = overrideFor(manifest, layer.name)?.replaces;
     if (ids) {
       let resolved = resolveNames(ids, names);
       layer.replaces = resolved.names;
       if (resolved.missing.length) warnings.push(`${layer.name} の replace_ids に、見つからないレイヤーがあります: ${resolved.missing.join('、')}`);
     } else {
-      layer.replaces = layers.filter(other => !other.hidden && MOUTH_PARTS.has(other.role)).map(other => other.name);
+      let parts = layer.role === 'eyeShape' ? EYE_PARTS : MOUTH_PARTS;
+      layer.replaces = layers.filter(other => !other.hidden && parts.has(other.role)
+        && (layer.role === 'mouthShape' || other.side === layer.side)).map(other => other.name);
     }
   }
+  let eyes = layers.filter(layer => layer.role === 'eyeShape');
+  if (eyes.length) warnings.push(`目の差分を ${eyes.length} 枚読みました(${eyes.map(layer => layer.name.split('/').pop()).join('、')})。閉じ目・半目・笑い目で切り替えます`);
   let shapes = layers.filter(layer => layer.role === 'mouthShape');
   if (shapes.length) {
     let found = shapes.map(layer => layer.variant).join('、');

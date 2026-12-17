@@ -58,6 +58,7 @@ export interface PuppetConfig {
   pitch?: number;  // 上下の最大の角度(度)
   depth?: { [role: string]: { z: number, bulge: number } };
   mouth?: { closed?: number, slight?: number, wide?: number, vowel?: number }; // 口差分を切り替える開きのしきい値
+  eye?: { closed?: number, half?: number, smile?: number }; // 目の差分(閉じ・半目・笑い目)を切り替えるしきい値
 }
 
 export interface PuppetHeader {

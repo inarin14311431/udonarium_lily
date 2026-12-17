@@ -41,7 +41,7 @@ export function parseManifest(source: any): PuppetManifest {
     let override: LayerOverride = {};
     if (item.role !== undefined) {
       if (PUPPET_ROLES.includes(item.role)) override.role = item.role;
-      else manifest.warnings.push(`${key}: 知らない役割「${item.role}」は使いません`);
+      // 制作ツール独自の役割名(garment、mouth_state など)は、エンジンの役割ではないので読み飛ばす(名前から判定する)
     }
     if (item.group !== undefined) {
       if (GROUPS.includes(item.group)) override.group = item.group;

@@ -13,6 +13,7 @@ import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { faceDepth, HeadShape, makeHead, skullDepth, turn } from './puppet-head';
 import { KeyformData, Keyforms, KeyPoint, parseKeyforms } from './puppet-keyform';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
+import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
 import { layerWindow, PuppetPictures, visiblePicture } from './puppet-window';
 
 interface Box { x: number; y: number; w: number; h: number; }
@@ -62,6 +63,10 @@ export interface PuppetView {
 interface Strand { x: number; y: number; dx: number; dy: number; length: number; phase: number; root: Swing; tip: Swing; }
 interface Swing { angle: number; speed: number; }
 interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; window?: PuppetWindow; }
+// 視点別素材の1枚。states は、補正の有無ごとに用意した網目(upload の後、使うときに作る)
+interface Side { material: PuppetViewMaterial; image: ImageBitmap; edges: Contour; texture: WebGLTexture; states: Map<boolean, SideState>; }
+// shift: 斜めの絵に合わせるためのずれ E(点ごと)。front・side: 点ごとの、正面の絵・斜めの絵の中の位置
+interface SideState { mesh: Mesh; shift: Float32Array; front: Float32Array; side: Float32Array; }
 interface Line { left: number; values: Float32Array; } // 列ごとの高さ(キャンバス座標)を持つ線
 interface Eye { left: number; right: number; top: Line; closed: Line; bottom: number; }
 interface Mouth { left: number; width: number; upper: Line; lower: Line; color: string; }
@@ -81,7 +86,8 @@ export class PuppetRenderer {
   private alphas = new Map<PuppetLayer, ImageData>();
   private painted = new Set<Mesh>(); // 直前に描いた網目
   // 研究用(試験ページ)の切り替え。solo は1枚だけ描くレイヤーの名前
-  readonly study = { keyforms: true, solo: null as string };
+  readonly study = { keyforms: true, solo: null as string, views: false };
+  private sides: Side[] = []; // 視点別素材。study.views が true のときだけ使う
   private unit: number;     // 顔の幅を基準にした大きさ(顔の幅 265px のときに 1)
   private head: Box;        // 顔まわり(ズームの基準)
   private whole: Box;       // 全体
@@ -150,9 +156,12 @@ export class PuppetRenderer {
     this.mouth = this.makeMouth();
     this.makePatches();
     if (puppet.header.keyforms) this.setKeyforms(puppet.header.keyforms);
+    this.sides = (puppet.header.views || []).map((material, index) =>
+      ({ material: material, image: puppet.views[index], edges: null, texture: null, states: new Map() }));
   }
 
   private shapeHead(relief: number) {
+    this.resetSides();
     this.relief = Math.min(3, Math.max(0, relief));
     this.face = makeHead(this.headBounds, this.edges, { relief: this.relief, yaw: this.yawMax, pitch: this.pitchMax });
   }
@@ -166,6 +175,7 @@ export class PuppetRenderer {
 
   // 角度別の補正を入れ替える。null で無くす。戻り値は注意書き
   setKeyforms(source: any): string[] {
+    this.resetSides();
     this.keyforms = null;
     if (!source) return [];
     let { data, warnings } = parseKeyforms(source);
@@ -180,7 +190,7 @@ export class PuppetRenderer {
 
   dispose() {
     this.release();
-    for (let image of [...this.images, ...this.pictures.maskImages]) (image as ImageBitmap).close?.();
+    for (let image of [...this.images, ...this.pictures.maskImages, ...this.sides.map(side => side.image)]) (image as ImageBitmap).close?.();
     this.images = [];
   }
 
@@ -227,7 +237,7 @@ export class PuppetRenderer {
       let role = part.layer.role, side = part.layer.side;
       if (this.study.solo !== null) {
         // 研究用: 1枚だけを、切り抜きなしで描く
-        if (part.layer.name === this.study.solo) this.paint(gl, part, this.warpFor(part.layer, m, view), 'normal', null);
+        if (part.layer.name === this.study.solo && !this.paintSide(gl, part, m, view)) this.paint(gl, part, this.warpFor(part.layer, m, view), 'normal', null);
         continue;
       }
       if (part.layer.hidden) {
@@ -248,7 +258,7 @@ export class PuppetRenderer {
       } else if (MOUTH.has(role) && this.mouth && !this.flatMouth) {
         if (!done.mouth) this.drawMouthInside(gl, m, view);
         done.mouth = true;
-      } else {
+      } else if (!this.paintSide(gl, part, m, view)) {
         this.paint(gl, part, this.warpFor(part.layer, m, view));
       }
     }
@@ -265,6 +275,102 @@ export class PuppetRenderer {
       opacity = Math.min(1, opacity + (1 - opacity) * this.shape.blush * 0.85);
     }
     gl.draw(part.mesh, part.texture, blend, opacity, 0, window);
+  }
+
+  // ---- 視点別素材(研究用。仕組みは puppet-view.ts) ----
+
+  get hasSides(): boolean { return 0 < this.sides.length; }
+
+  private resetSides() { for (let side of this.sides) side.states.clear(); }
+
+  // 斜めの絵があって、その向きへ首を回していれば、正面の絵と混ぜて描く。正面では何もしない(原画のまま描かせる)
+  private paintSide(gl: PuppetGL, part: Part, m: Parameters, view: PuppetView): boolean {
+    if (!this.study.views || part.layer.blend !== 'normal') return false;
+    let yaw = m.yaw * this.yawMax * DEGREE;
+    let side = this.sides.find(item => item.material.target === part.layer.name && 0 < item.material.yaw * yaw);
+    if (!side) return false;
+    let { shape, front, side: amount } = viewWeights(Math.min(1, yaw / side.material.yaw), ON_FACE.has(part.layer.role) && !PATCH[part.layer.role]);
+    let state = this.sideState(side, part.layer), warp = this.warpFor(part.layer, m, view);
+    if (!side.texture) side.texture = gl.texture(side.image);
+    let sin = Math.sin(m.roll) * shape, cos = Math.cos(m.roll) * shape, out = [0, 0];
+    for (let i = 0; i < state.shift.length; i += 2) {
+      let ex = state.shift[i], ey = state.shift[i + 1];
+      warp(state.mesh.base[i], state.mesh.base[i + 1], out);
+      state.mesh.moved[i] = out[0] + ex * cos - ey * sin;
+      state.mesh.moved[i + 1] = out[1] + ex * sin + ey * cos;
+    }
+    this.painted.add(state.mesh);
+    gl.drawMix(state.mesh, part.texture, state.front, front * part.layer.opacity, side.texture, state.side, amount * part.layer.opacity);
+    return true;
+  }
+
+  // 斜めの絵と正面の絵の対応を求める。網目は、張り出した頬や、広くなった鼻の絵まで覆うように、正面の絵より広げる
+  private sideState(side: Side, layer: PuppetLayer): SideState {
+    let keys = !!this.keyforms && this.study.keyforms, state = side.states.get(keys);
+    if (state) return state;
+    let { material } = side, u = this.unit;
+    // 斜めの絵の角度での、標準の変形と補正(傾き・呼吸なし)
+    let still: Parameters = { ...toParameters(null), yaw: material.yaw / DEGREE / this.yawMax };
+    let view: PuppetView = { zoom: 0, time: 0, delta: 0 };
+    let project = (x: number, y: number): [number, number] => { let out = [0, 0]; this.warp(x, y, layer.role, still, view, out, layer); return [out[0], out[1]]; };
+    this.keyforms?.pose(material.yaw, 0);
+
+    let from: Contour = null;
+    if (layer.role === 'face') {
+      if (!side.edges) side.edges = this.contourOf(side.image, material);
+      let edges = this.outline(this.layers.indexOf(layer));
+      from = edges && makeContour(edges.left.map((x, row) => project(x, layer.y + row)), edges.right.map((x, row) => project(x, layer.y + row)));
+    }
+    let base = (x: number, y: number): [number, number] => {
+      let [px, py] = project(x, y);
+      return [px + contourShift(from, side.edges, px, py), py];
+    };
+    // 対応点は、キーフォームと同じ補間で面に広げる
+    let match: Keyforms = null;
+    if (material.match?.length) {
+      let offsets: { [id: string]: [number, number] } = {};
+      let points = material.match.map((pair, index) => {
+        let [x, y] = base(pair.from[0], pair.from[1]);
+        offsets[index] = [pair.to[0] - x, pair.to[1] - y];
+        return { id: String(index), target: 'match', at: pair.from };
+      });
+      match = new Keyforms({ format: 'p2d-keyforms', version: 1, canvas: [1, 1], points: points, forms: [{ yaw: 1, pitch: 0, offsets: offsets }] }, 1, this.face.half, null);
+      match.pose(1, 0);
+    }
+    let goal = (x: number, y: number) => { let out = base(x, y); match?.add('match', x, y, 1, out); return out; };
+
+    // 斜めの絵の縁まで届く広さを探す
+    let pad = 4 * u;
+    for (; pad < 80 * u; pad += 4 * u) {
+      let left = layer.x - pad, right = layer.x + layer.w + pad, top = layer.y - pad, bottom = layer.y + layer.h + pad, covered = true;
+      for (let t = 0; t <= 1; t += 0.125) {
+        let x = left + (right - left) * t, y = top + (bottom - top) * t;
+        covered = covered && goal(left, y)[0] < material.x && material.x + material.w < goal(right, y)[0]
+          && goal(x, top)[1] < material.y && material.y + material.h < goal(x, bottom)[1];
+      }
+      if (covered) break;
+    }
+    let w = layer.w + pad * 2, h = layer.h + pad * 2, cell = 9 * u;
+    let mesh = new Mesh(layer.x - pad, layer.y - pad, w, h, Math.min(48, Math.max(8, Math.round(w / cell))), Math.min(48, Math.max(8, Math.round(h / cell))));
+    let count = mesh.base.length;
+    state = { mesh: mesh, shift: new Float32Array(count), front: new Float32Array(count), side: new Float32Array(count) };
+    for (let i = 0; i < count; i += 2) {
+      let x = mesh.base[i], y = mesh.base[i + 1], [px, py] = project(x, y), [gx, gy] = goal(x, y);
+      state.shift[i] = gx - px;
+      state.shift[i + 1] = gy - py;
+      state.front[i] = (x - layer.x) / layer.w;
+      state.front[i + 1] = (y - layer.y) / layer.h;
+      state.side[i] = (gx - material.x) / material.w;
+      state.side[i + 1] = (gy - material.y) / material.h;
+    }
+    this.refreshKeyforms();
+    side.states.set(keys, state);
+    return state;
+  }
+
+  private contourOf(image: ImageBitmap, box: Box): Contour {
+    let { left, right } = edgesOf(image, box);
+    return makeContour(left.map((x, row) => [x, box.y + row]), right.map((x, row) => [x, box.y + row]));
   }
 
   // ---- 動き ----
@@ -462,8 +568,10 @@ export class PuppetRenderer {
 
   // 直前に描いた網目。visible は、その位置に絵があるか(マスクとクリッピングを掛けた後)
   get meshes(): { layer: PuppetLayer, mesh: Mesh, visible: (x: number, y: number) => boolean }[] {
+    let used = (part: Part) => this.sides.filter(side => side.material.target === part.layer.name)
+      .map(side => [...side.states.values()].find(state => this.painted.has(state.mesh))?.mesh).find(mesh => mesh);
     return this.parts.map((part, index) => ({
-      layer: part.layer, mesh: part.mesh,
+      layer: part.layer, mesh: used(part) || part.mesh,
       visible: (x: number, y: number) => {
         let data = this.alphas.get(part.layer);
         if (!data) this.alphas.set(part.layer, data = pixels(visiblePicture(this.pictures, index)));
@@ -627,20 +735,7 @@ export class PuppetRenderer {
 
   // 顔の絵の、行ごとの左右の端
   private outline(index: number): { left: number[], right: number[] } {
-    let layer = this.layers[index], data = pixels(this.images[index]);
-    if (!data) return null;
-    let left: number[] = [], right: number[] = [];
-    for (let y = 0; y < data.height; y++) {
-      let first = NaN, last = NaN;
-      for (let x = 0; x < data.width; x++) {
-        if (data.data[(y * data.width + x) * 4 + 3] < 128) continue;
-        if (isNaN(first)) first = x;
-        last = x;
-      }
-      left.push(layer.x + first);
-      right.push(layer.x + last);
-    }
-    return { left: left, right: right };
+    return edgesOf(this.images[index], this.layers[index]);
   }
 
   // ---- 目 ----
@@ -822,6 +917,7 @@ export class PuppetRenderer {
 
   // 絵を WebGL に入れ、網目を作る
   private upload(gl: PuppetGL) {
+    for (let side of this.sides) side.texture = null; // 文脈が作り直されたら、使うときに入れ直す
     this.parts = this.layers.map((layer, index) => {
       let cell = (ON_FACE.has(layer.role) ? 9 : 14) * this.unit; // 顔の面は、丸みが滑らかに出るよう細かく分ける
       let columns = Math.min(40, Math.max(4, Math.round(layer.w / cell)));
@@ -845,7 +941,8 @@ export class PuppetRenderer {
     this.generation = gl.generation;
   }
 
-  private release() {
+  // GPU の絵だけを手放す(元の絵は残す)
+  release() {
     let gl = PuppetGL.instance;
     if (this.generation !== gl.generation || !gl.gl) return;
     for (let part of this.parts) {
@@ -853,6 +950,7 @@ export class PuppetRenderer {
       if (part.window) gl.gl.deleteTexture(part.window.texture);
     }
     if (this.shadow) gl.gl.deleteTexture(this.shadow.texture);
+    for (let side of this.sides) if (side.texture) { gl.gl.deleteTexture(side.texture); side.texture = null; }
     gl.gl.deleteTexture(this.fill);
     this.parts = [];
     this.generation = 0;
@@ -902,6 +1000,24 @@ function pixels(image: ImageBitmap | HTMLCanvasElement): ImageData {
   let context = canvas.getContext('2d');
   context.drawImage(image, 0, 0);
   return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+// 絵の、行ごとの左右の端(置き場所 box を足した座標)。絵の無い行は NaN
+function edgesOf(image: ImageBitmap, box: { x: number }): { left: number[], right: number[] } {
+  let data = pixels(image);
+  if (!data) return null;
+  let left: number[] = [], right: number[] = [];
+  for (let y = 0; y < data.height; y++) {
+    let first = NaN, last = NaN;
+    for (let x = 0; x < data.width; x++) {
+      if (data.data[(y * data.width + x) * 4 + 3] < 128) continue;
+      if (isNaN(first)) first = x;
+      last = x;
+    }
+    left.push(box.x + first);
+    right.push(box.x + last);
+  }
+  return { left: left, right: right };
 }
 
 function averageColor(image: ImageBitmap): string {

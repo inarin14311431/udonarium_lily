@@ -6,8 +6,10 @@
 // 1件の項目: id(または name / layer: レイヤー名)、role、group(head / neck / body)、side(L / R)、
 //   variant_of、variant、replace_ids(または replaces)、hidden、depth({z, bulge})、follow(0〜1)、
 //   root_anchor([x, y]: 揺れの根元。PSD の座標)
-// いちばん外側に "keyforms" を置くと、角度別の補正も一緒に渡せる(書き方は puppet-keyform.ts)
+// いちばん外側に "keyforms" を置くと、角度別の補正も一緒に渡せる(書き方は puppet-keyform.ts)。
+// "view_materials" を置くと、視点別の描画素材も読む(研究用。書き方は puppet-view.ts)
 import { KeyformData, parseKeyforms } from './puppet-keyform';
+import { parseViewMaterials, ViewMaterialData } from './puppet-view';
 import { PUPPET_ROLES, PuppetConfig, PuppetGroup, PuppetRole, PuppetSide } from './puppet-format';
 
 export interface LayerOverride {
@@ -27,6 +29,7 @@ export interface PuppetManifest {
   layers: { [name: string]: LayerOverride };
   config?: PuppetConfig;
   keyforms?: KeyformData;
+  views?: ViewMaterialData; // 視点別の描画素材
   warnings: string[];
 }
 
@@ -73,6 +76,11 @@ export function parseManifest(source: any): PuppetManifest {
   if (source?.keyforms) {
     let read = parseKeyforms(source.keyforms);
     if (read.data) manifest.keyforms = read.data;
+    manifest.warnings.push(...read.warnings);
+  }
+  if (source?.view_materials) {
+    let read = parseViewMaterials(source.view_materials);
+    if (read.data) manifest.views = read.data;
     manifest.warnings.push(...read.warnings);
   }
   return manifest;

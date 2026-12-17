@@ -67,6 +67,7 @@ AI(Claude Code など)が編集するときの前提・構成・約束ごとを�
 | `puppet-head.ts` | 顔の特徴を持たない汎用の頭の立体(純粋な計算)。顔の絵の輪郭を行ごとに測り、中心線と輪郭の線の奥行き(`CENTER` / `EDGE`)から面を作る。**キャラクター専用の数値を入れない**。面が裏返らないことを `*.spec.ts` で確かめている。面の傾きを、最大角(左右と上下を同時に回した場合)でも裏返らない上限(`slopeLimit`)に抑える |
 | `puppet-mesh-check.ts` | 網目の三角形の、裏返りと潰れの検査(純粋な計算)。テストと試験ページで使う |
 | `puppet-keyform.ts` | キャラクター固有の角度別の補正(キーフォーム)。標準の変形の後に足す。データが無ければ標準のまま。書き方は `tools/puppet-lab/KEYFORMS.md` |
+| `puppet-view.ts` | 視点別の描画素材(横向き用に描いた顔・鼻)の読み込みと、途中の角度の対応・混ぜ方の計算。**研究用**で、`renderer.study.views` が true のときだけ使う(本体では使わない)。目・口の差分とは別に `header.views` に持つ |
 | `puppet-variant.ts` | 描き込み済みの差分(`mouth__closed`、`eye_L__half` など)を、口と目の開きから選ぶ |
 | `puppet-manifest.ts` | PSD に添える manifest.json(任意)の読み込み。`replace_ids`・`group`(head/neck/body)・`depth`・`follow`・`root_anchor`(毛束の根元)・`config` |
 

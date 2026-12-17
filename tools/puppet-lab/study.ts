@@ -1,15 +1,19 @@
-// 試験ページの「研究」欄。角度別の補正(キーフォーム)の編集、立体の強さ、網目の表示と検査、レイヤーの単独表示、参考絵の重ね。
+// 試験ページの「研究」欄。角度別の補正(キーフォーム)の編集、立体の強さ、網目の表示と検査、レイヤーの単独表示、参考絵の重ね、視点別素材の比較。
 // 研究用なので、ユドナリウム本体には入れない。
 import { Puppet, PuppetConfig } from '../../src/app/class/model/puppet-format';
 import { KeyForm, KeyformData, KeyPoint, parseKeyforms } from '../../src/app/class/model/puppet-keyform';
 import { inspectMesh } from '../../src/app/class/model/puppet-mesh-check';
-import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
+import { PuppetRenderer, PuppetView } from '../../src/app/class/model/puppet-renderer';
+import { FaceMotion } from '../../src/app/class/model/face-motion';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const checked = (id: string) => ($(id) as HTMLInputElement).checked;
 const TARGETS = ['face', 'eyeL', 'eyeR', 'browL', 'browR', 'nose', 'mouth', 'hairFront', 'hairSideL', 'hairSideR', 'hairBack', 'ear', 'hat', 'head'];
 const COLORS: { [kind: string]: string } = { face: '#ff5c5c', eye: '#3aa0ff', brow: '#b06bff', nose: '#ff9d2e', mouth: '#ff4fb0', hair: '#23b26d' };
 const colorOf = (target: string) => COLORS[Object.keys(COLORS).find(kind => target.startsWith(kind))] || '#888';
+
+// 同じ角度で並べる3つの状態
+const COMPARE = [{ id: 'compare0', keyforms: false, views: false }, { id: 'compare1', keyforms: true, views: false }, { id: 'compare2', keyforms: true, views: true }];
 
 interface Host {
   setAngle(yaw: number, pitch: number): void; // エンジンの角度(度)になるよう、つまみを動かす
@@ -27,6 +31,7 @@ export class Study {
   private adding = false;
   private references: { yaw: number, pitch: number, image: ImageBitmap }[] = [];
   private checkedAt = 0;
+  private compared: PuppetRenderer[] = []; // 比べて表示するときだけ作る。絵は本体の描画器と共有する
 
   constructor(private host: Host) {
     let overlay = $('overlay') as HTMLCanvasElement;
@@ -38,6 +43,11 @@ export class Study {
     $('reliefreset').onclick = () => { ($('relief') as HTMLInputElement).value = String(this.defaultRelief); this.showRelief(true); };
     $('usekeys').onchange = () => this.applySwitches();
     $('solo').onchange = () => this.applySwitches();
+    $('useviews').onchange = () => this.applySwitches();
+    $('compare').onchange = () => {
+      document.body.classList.toggle('comparing', checked('compare'));
+      if (!checked('compare')) this.closeCompare();
+    };
     $('editkeys').onchange = () => { overlay.style.pointerEvents = checked('editkeys') ? 'auto' : 'none'; this.showPoint(); };
     document.querySelectorAll<HTMLButtonElement>('[data-yaw]').forEach(button => button.onclick = () => {
       let pose = this.renderer?.pose;
@@ -112,6 +122,10 @@ export class Study {
     this.data = null;
     let source = keyforms || puppet.header.keyforms;
     if (source) this.load(source); else this.changed();
+    let views = renderer.hasSides;
+    ($('useviews') as HTMLInputElement).disabled = !views;
+    $('viewinfo').textContent = views ? `素材あり: ${puppet.header.views.map(view => `${view.target}(左右 ${view.yaw}${view.match?.length ? `・対応点 ${view.match.length}` : ''})`).join('、')}`
+      : '素材なし。視点別素材の JSON を、PSD・manifest.json と一緒に選んでください';
     this.applySwitches();
     $('scanresult').textContent = '';
   }
@@ -139,16 +153,18 @@ export class Study {
     if (!this.renderer) return;
     this.renderer.study.keyforms = checked('usekeys');
     this.renderer.study.solo = ($('solo') as HTMLSelectElement).value || null;
+    this.renderer.study.views = checked('useviews');
+    for (let item of this.compared) item.study.solo = this.renderer.study.solo;
   }
 
   private showRelief(apply: boolean) {
     let value = Number(($('relief') as HTMLInputElement).value);
     $('reliefvalue').textContent = value.toFixed(2);
-    if (apply) this.renderer?.setRelief(value);
+    if (apply) for (let item of [this.renderer, ...this.compared]) item?.setRelief(value);
   }
 
   private changed() {
-    this.renderer?.setKeyforms(this.data);
+    for (let item of [this.renderer, ...this.compared]) item?.setKeyforms(this.data);
     let forms = this.data?.forms.map(form => `左右${form.yaw} 上下${form.pitch}`) || [];
     $('keyinfo').textContent = this.data ? `制御点 ${this.data.points.length}、登録した角度 ${forms.length ? forms.join(' / ') : 'なし'}` : '補正なし(標準の変形だけ)';
     this.showPoint();
@@ -273,6 +289,34 @@ export class Study {
       this.references.push({ ...angle, image: image });
       this.host.message(`参考絵を、左右 ${angle.yaw}・上下 ${angle.pitch} の絵として重ねます(この角度の近くでだけ見えます)`);
     } catch (e) { this.host.message('参考絵を読めませんでした'); }
+  }
+
+  // ---- 比較 ----
+
+  // E4標準 / +K1(補正) / +視点別素材 を、同じ動き・同じ時刻で描く
+  drawCompare(motion: FaceMotion, view: PuppetView, manual: { [name: string]: number }) {
+    if (!checked('compare') || !this.renderer) return;
+    if (!this.compared.length) {
+      this.compared = COMPARE.map(item => {
+        let renderer = new PuppetRenderer(this.puppet);
+        renderer.setRelief(this.renderer.pose.relief);
+        renderer.setKeyforms(this.data);
+        Object.assign(renderer.study, { keyforms: item.keyforms, views: item.views, solo: this.renderer.study.solo });
+        return renderer;
+      });
+    }
+    let ratio = Math.min(2, window.devicePixelRatio || 1);
+    COMPARE.forEach((item, index) => {
+      let canvas = $(item.id) as HTMLCanvasElement, box = canvas.getBoundingClientRect();
+      let width = Math.max(1, Math.round(box.width * ratio)), height = Math.max(1, Math.round(box.height * ratio));
+      if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+      this.compared[index].draw(canvas, motion, view, manual);
+    });
+  }
+
+  closeCompare() {
+    for (let item of this.compared) item.release();
+    this.compared = [];
   }
 
   // ---- 重ね描き ----

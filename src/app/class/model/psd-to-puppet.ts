@@ -2,6 +2,7 @@
 // ag-psd は大きいので、使うときだけ読み込む。
 import { blendOf, defaultGroup, encodePuppet, PuppetLayer, PuppetMask, PuppetRole, roleOf, variantOf } from './puppet-format';
 import { overrideFor, PuppetManifest, resolveNames } from './puppet-manifest';
+import { PuppetViewMaterial } from './puppet-view';
 import { PuppetPictures, visiblePicture } from './puppet-window';
 
 export interface PuppetConversion {
@@ -46,29 +47,9 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
   let maskKeys = new Map<string, number>(); // 同じ中身のマスクは1枚にまとめる
   let places = new Map<any, number>();      // PSD のレイヤー → layers の番号
   for (let item of flat) {
-    let source = item.layer.imageData as ImageData;
-    let trimmed = trim(source);
-    if (!trimmed) continue;
-    let left = (item.layer.left || 0) + trimmed.x;
-    let top = (item.layer.top || 0) + trimmed.y;
-    let x = Math.floor(left * scale);
-    let y = Math.floor(top * scale);
-    let w = Math.max(1, Math.ceil((left + trimmed.w) * scale) - x);
-    let h = Math.max(1, Math.ceil((top + trimmed.h) * scale) - y);
-
-    let canvas = document.createElement('canvas');
-    canvas.width = trimmed.w;
-    canvas.height = trimmed.h;
-    canvas.getContext('2d').putImageData(source, -trimmed.x, -trimmed.y);
-    if (scale < 1) {
-      let small = document.createElement('canvas');
-      small.width = w;
-      small.height = h;
-      let context = small.getContext('2d');
-      context.imageSmoothingQuality = 'high';
-      context.drawImage(canvas, 0, 0, w, h);
-      canvas = small;
-    }
+    let cut = cutOut(item.layer, scale);
+    if (!cut) continue;
+    let { canvas, x, y } = cut;
     images.push(await toImage(canvas));
     pictures.push(canvas);
     let blend = blendOf(item.layer.blendMode);
@@ -146,18 +127,68 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
   if (!has('eyeWhite')) warnings.push('白目のレイヤーがないので、まばたきは上まつ毛を下ろすだけになります');
   if (!has('lipUpper') && !has('lipLower')) warnings.push('唇のレイヤーがないので、口は動きません');
 
+  // 視点別の素材。PSD の中では非表示の、ふつうのレイヤー。表示・役割の判定には混ぜない
+  let views: PuppetViewMaterial[] = [], viewImages: Blob[] = [];
+  let toPuppet = manifest?.views?.canvas ? width / manifest.views.canvas[0] : scale;
+  for (let form of manifest?.views?.forms || []) {
+    for (let item of form.replace) {
+      let found = findLayer(psd.children, item.layer), cut = found && cutOut(found, scale);
+      let target = names.find(candidate => candidate === item.target || candidate.split('/').pop() === item.target);
+      if (!cut || !target) { warnings.push(`視点別素材「${item.layer}」は、${cut ? `置き換え先 ${item.target} が` : 'PSD に'}見つからないので使いません`); continue; }
+      let at = (point: [number, number]): [number, number] => [point[0] * toPuppet, point[1] * toPuppet];
+      views.push({
+        yaw: form.yaw, target: target, x: cut.x, y: cut.y, w: cut.canvas.width, h: cut.canvas.height, offset: 0, length: 0, mime: '',
+        ...(item.match.length ? { match: item.match.map(pair => ({ from: at(pair.from), to: at(pair.to) })) } : {}),
+      });
+      viewImages.push(await toImage(cut.canvas));
+    }
+  }
+  if (views.length) warnings.push(`視点別素材を ${views.length} 枚読みました(${views.map(view => `左右 ${view.yaw}: ${view.target}`).join('、')})。研究用です`);
+
   let header = {
+    ...(views.length ? { views: views } : {}),
     name: name, width: width, height: height, layers: layers, masks: masks,
     ...(manifest?.config ? { config: manifest.config } : {}), ...(manifest?.keyforms ? { keyforms: manifest.keyforms } : {}),
   };
   // マスクは、WebP の圧縮で縁がにじまないよう PNG にする
   let maskImages = await Promise.all(maskPictures.map(canvas => new Promise<Blob>(resolve => canvas.toBlob(resolve, 'image/png'))));
-  let blob = await encodePuppet(header, images, maskImages);
+  let blob = await encodePuppet(header, images, maskImages, viewImages);
   let preview = drawPreview(width, height, { layers: layers, images: pictures, masks: masks, maskImages: maskPictures });
   return {
     blob: blob, name: name, width: width, height: height, warnings: warnings, preview: await toImage(preview),
     layers: layers.map(layer => ({ name: layer.name, role: layer.role, side: layer.side })),
   };
+}
+
+// レイヤーの絵の、不透明な範囲だけを切り出す。大きい PSD は縮める。x, y は置く位置
+function cutOut(layer: any, scale: number): { canvas: HTMLCanvasElement, x: number, y: number } {
+  let source = layer.imageData as ImageData;
+  let trimmed = source && trim(source);
+  if (!trimmed) return null;
+  let left = (layer.left || 0) + trimmed.x, top = (layer.top || 0) + trimmed.y;
+  let x = Math.floor(left * scale), y = Math.floor(top * scale);
+  let canvas = document.createElement('canvas');
+  canvas.width = trimmed.w;
+  canvas.height = trimmed.h;
+  canvas.getContext('2d').putImageData(source, -trimmed.x, -trimmed.y);
+  if (scale < 1) {
+    let small = document.createElement('canvas');
+    small.width = Math.max(1, Math.ceil((left + trimmed.w) * scale) - x);
+    small.height = Math.max(1, Math.ceil((top + trimmed.h) * scale) - y);
+    let context = small.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(canvas, 0, 0, small.width, small.height);
+    canvas = small;
+  }
+  return { canvas: canvas, x: x, y: y };
+}
+
+function findLayer(children: any[], name: string): any {
+  for (let layer of children || []) {
+    let found = layer.children ? findLayer(layer.children, name) : layer.name === name ? layer : null;
+    if (found) return found;
+  }
+  return null;
 }
 
 // 重ねた見た目

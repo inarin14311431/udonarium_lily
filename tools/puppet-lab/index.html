@@ -20,6 +20,9 @@
   .view { position: relative; min-height: 0; border: 1px solid #3a414a; border-radius: 4px; overflow: hidden; background: #fff; }
   .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #flat { object-fit: contain; }
+  #compares { display: none; flex: 1; grid-template-columns: repeat(3, 1fr); gap: 8px; min-height: 0; }
+  .comparing #compares { display: grid; }
+  .comparing #views { flex: .6; }
   #overlay { pointer-events: none; touch-action: none; }
   .number { width: 70px; background: #1e2227; color: inherit; border: 1px solid #55606d; border-radius: 4px; padding: 2px 4px; }
   #solo, #target { max-width: 200px; }
@@ -57,9 +60,14 @@
     <div class="view"><span class="cap">元絵(レイヤーをそのまま重ねたもの)</span><canvas id="flat"></canvas></div>
     <div class="view" id="stagebox"><span class="cap">エンジンの絵(ユドナリウムと同じ描画)</span><canvas id="stage"></canvas><canvas id="overlay"></canvas></div>
   </div>
+  <div id="compares">
+    <div class="view"><span class="cap">E4標準(補正なし)</span><canvas id="compare0"></canvas></div>
+    <div class="view"><span class="cap">E4＋補正(K1)</span><canvas id="compare1"></canvas></div>
+    <div class="view"><span class="cap">E4＋補正(K1)＋視点別素材</span><canvas id="compare2"></canvas></div>
+  </div>
 </main>
 <aside>
-  <div class="drop">PSD か .p2d をページにドロップ<br>manifest.json も一緒に選ぶと、置き換え先や可動グループを指定できます。キーフォームの JSON も読めます<br>PSD はこのブラウザの中だけで変換します(送信しません)<div id="manifest" class="hint"></div></div>
+  <div class="drop">PSD か .p2d をページにドロップ<br>manifest.json も一緒に選ぶと、置き換え先や可動グループを指定できます。キーフォームと視点別素材の JSON も読めます<br>PSD はこのブラウザの中だけで変換します(送信しません)<div id="manifest" class="hint"></div></div>
 
   <h2>見た目</h2>
   <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
@@ -90,6 +98,11 @@
   <div id="foldinfo" class="hint"></div>
   <button id="scan">45 通りの角度をまとめて検査</button>
   <div id="scanresult" class="hint"></div>
+  <div class="box">
+    <label><input id="useviews" type="checkbox" disabled> 視点別素材を使う(横向き用に描いた顔・鼻)</label><br>
+    <label><input id="compare" type="checkbox"> 3つの状態を、同じ角度で並べて比べる</label>
+    <div id="viewinfo" class="hint">素材なし</div>
+  </div>
   <div class="box">
     <label><input id="usekeys" type="checkbox" checked> 補正を使う(外すと標準の変形だけ)</label><br>
     <label><input id="editkeys" type="checkbox"> 制御点を表示して編集(揺れは止まります)</label>

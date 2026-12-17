@@ -76,6 +76,37 @@ void main() {
   color = texel * opacity;
 }`;
 
+// 2枚の絵を、同じ網目の上で混ぜる(視点別素材)。絵の範囲の外は透明
+const MIX_VERTEX = `#version 300 es
+in vec2 position;
+in vec2 uvA;
+in vec2 uvB;
+uniform vec4 view;
+out vec2 coordA;
+out vec2 coordB;
+void main() {
+  coordA = uvA;
+  coordB = uvB;
+  gl_Position = vec4(position * view.xy + view.zw, 0.0, 1.0);
+}`;
+
+const MIX_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 coordA;
+in vec2 coordB;
+uniform sampler2D imageA;
+uniform sampler2D imageB;
+uniform vec2 amounts;
+out vec4 color;
+vec4 read(sampler2D image, vec2 coord) {
+  vec4 texel = texture(image, coord);
+  vec2 inside = step(vec2(0.0), coord) * step(coord, vec2(1.0));
+  return texel * inside.x * inside.y;
+}
+void main() {
+  color = read(imageA, coordA) * amounts.x + read(imageB, coordB) * amounts.y;
+}`;
+
 // 見せる範囲。dx, dy は、絵だけが範囲に対して動いた量(瞳の移動など)
 export interface PuppetWindow { texture: WebGLTexture; x: number; y: number; w: number; h: number; dx?: number; dy?: number; }
 
@@ -94,6 +125,8 @@ export class PuppetGL {
   private buffers: { position: WebGLBuffer, uv: WebGLBuffer, rest: WebGLBuffer, index: WebGLBuffer };
   private attributes: { position: number, uv: number, rest: number };
   private white: WebGLTexture;
+  private mixer: { program: WebGLProgram, position: number, uvA: number, uvB: number, view: WebGLUniformLocation, imageA: WebGLUniformLocation, imageB: WebGLUniformLocation, amounts: WebGLUniformLocation };
+  private view = [1, 1, 0, 0];
   private uniforms: { view: WebGLUniformLocation, opacity: WebGLUniformLocation, cut: WebGLUniformLocation, windowed: WebGLUniformLocation, windowBox: WebGLUniformLocation, windowImage: WebGLUniformLocation };
 
   private constructor() {
@@ -112,10 +145,19 @@ export class PuppetGL {
       if (!gl.getShaderParameter(item, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(item));
       return item;
     };
-    let program = gl.createProgram();
-    gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
-    gl.linkProgram(program);
+    let link = (vertex: string, fragment: string) => {
+      let item = gl.createProgram();
+      gl.attachShader(item, shader(gl.VERTEX_SHADER, vertex));
+      gl.attachShader(item, shader(gl.FRAGMENT_SHADER, fragment));
+      gl.linkProgram(item);
+      return item;
+    };
+    let program = link(VERTEX, FRAGMENT), mix = link(MIX_VERTEX, MIX_FRAGMENT);
+    this.mixer = {
+      program: mix, position: gl.getAttribLocation(mix, 'position'), uvA: gl.getAttribLocation(mix, 'uvA'), uvB: gl.getAttribLocation(mix, 'uvB'),
+      view: gl.getUniformLocation(mix, 'view'), imageA: gl.getUniformLocation(mix, 'imageA'), imageB: gl.getUniformLocation(mix, 'imageB'),
+      amounts: gl.getUniformLocation(mix, 'amounts'),
+    };
     this.program = program;
     this.buffers = { position: gl.createBuffer(), uv: gl.createBuffer(), rest: gl.createBuffer(), index: gl.createBuffer() };
     this.attributes = { position: gl.getAttribLocation(program, 'position'), uv: gl.getAttribLocation(program, 'uv'), rest: gl.getAttribLocation(program, 'rest') };
@@ -166,7 +208,8 @@ export class PuppetGL {
     gl.uniform1i(this.uniforms.windowImage, 1);
     gl.enable(gl.BLEND);
     gl.disable(gl.STENCIL_TEST);
-    gl.uniform4f(this.uniforms.view, 2 * scale / width, -2 * scale / height, 2 * x / width - 1, 1 - 2 * y / height);
+    this.view = [2 * scale / width, -2 * scale / height, 2 * x / width - 1, 1 - 2 * y / height];
+    gl.uniform4fv(this.uniforms.view, this.view);
   }
 
   draw(mesh: Mesh, texture: WebGLTexture, blend: PuppetBlend, opacity = 1, cut = 0, window: PuppetWindow = null) {
@@ -199,6 +242,31 @@ export class PuppetGL {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.index);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.index, gl.STREAM_DRAW);
     gl.drawElements(gl.TRIANGLES, mesh.index.length, gl.UNSIGNED_SHORT, 0);
+  }
+
+  // 絵 a と b を、それぞれの濃さで混ぜて描く。uvA・uvB は、網目の点ごとの、絵の中の位置
+  drawMix(mesh: Mesh, a: WebGLTexture, uvA: Float32Array, amountA: number, b: WebGLTexture, uvB: Float32Array, amountB: number) {
+    let gl = this.gl, mixer = this.mixer;
+    gl.useProgram(mixer.program);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform4fv(mixer.view, this.view);
+    gl.uniform1i(mixer.imageA, 0);
+    gl.uniform1i(mixer.imageB, 1);
+    gl.uniform2f(mixer.amounts, amountA, amountB);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, b);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, a);
+    for (let [buffer, data, attribute] of [[this.buffers.position, mesh.moved, mixer.position], [this.buffers.uv, uvA, mixer.uvA], [this.buffers.rest, uvB, mixer.uvB]] as [WebGLBuffer, Float32Array, number][]) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
+      gl.enableVertexAttribArray(attribute);
+      gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.index);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.index, gl.STREAM_DRAW);
+    gl.drawElements(gl.TRIANGLES, mesh.index.length, gl.UNSIGNED_SHORT, 0);
+    gl.useProgram(this.program);
   }
 
   // shape で描く形を、切り抜きの型(stencil の bit)に書く。inside を指定すると、その型の内側だけに書く

@@ -7,6 +7,7 @@ import { decodePuppet, defaultGroup, Puppet, PuppetLayer, replaceHeader } from '
 import { parseManifest, PuppetManifest } from '../../src/app/class/model/puppet-manifest';
 import { convertPsd } from '../../src/app/class/model/psd-to-puppet';
 import { KeyformData } from '../../src/app/class/model/puppet-keyform';
+import { isViewMaterials, parseViewMaterials, ViewMaterialData } from '../../src/app/class/model/puppet-view';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { visiblePicture } from '../../src/app/class/model/puppet-window';
 import { Study } from './study';
@@ -47,6 +48,8 @@ let fileName = '';
 let exportBlob: Blob = null; // 開いているものの .p2d
 let study: Study = null;
 let manifest: PuppetManifest = null; // 添えた manifest.json
+let viewSpec: ViewMaterialData = null; // 添えた視点別素材の JSON(manifest の中のものより優先する)
+let viewNotes: string[] = [];
 let lastSource: { name: string, data: ArrayBuffer, kind: 'psd' | 'p2d' } = null;
 const idle = new IdleMotion();
 const manual: { [name: string]: number } = {};
@@ -126,11 +129,13 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
     let blob: Blob;
     let notes: string[] = [];
     if (source === 'psd') {
-      let converted = await convertPsd(new File([data], name), name.replace(/\.[^.]+$/, ''), manifest);
+      let converted = await convertPsd(new File([data], name), name.replace(/\.[^.]+$/, ''),
+        viewSpec ? { ...(manifest || { layers: {}, warnings: [] }), views: viewSpec } : manifest);
       blob = converted.blob;
-      notes = converted.warnings;
+      notes = [...viewNotes, ...converted.warnings];
     } else blob = new Blob([data]);
     let next = await decodePuppet(await blob.arrayBuffer());
+    study.closeCompare();
     renderer?.dispose();
     renderer = new PuppetRenderer(next);
     puppet = next;
@@ -149,14 +154,21 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
   }
 }
 
-// PSD / .p2d と、添える JSON(manifest、またはキーフォーム)を、まとめて受け取る
+// PSD / .p2d と、添える JSON(manifest、キーフォーム、視点別素材)を、まとめて受け取る
 async function openFiles(files: FileList | File[]) {
   let list = Array.from(files);
   let main = list.find(file => /\.(psd|p2d)$/i.test(file.name));
-  let keyforms: any = null, added = false;
+  let keyforms: any = null, added = false, viewsAdded = false;
   for (let json of list.filter(file => /\.json$/i.test(file.name))) {
     try {
       let source = JSON.parse(await json.text());
+      if (isViewMaterials(source)) {
+        let read = parseViewMaterials(source);
+        viewSpec = read.data;
+        viewNotes = read.warnings;
+        viewsAdded = true;
+        continue;
+      }
       if (source?.format === 'p2d-keyforms' || Array.isArray(source?.forms)) { keyforms = source; continue; }
       manifest = parseManifest(source);
       added = true;
@@ -168,6 +180,11 @@ async function openFiles(files: FileList | File[]) {
   if (main) await open(main.name, await main.arrayBuffer(), /\.p2d$/i.test(main.name) ? 'p2d' : 'psd', keyforms);
   // manifest だけ足したときは、同じファイルを読み直す(編集中の補正は、manifest に補正が無ければ残す)
   else if (added && lastSource) await open(lastSource.name, lastSource.data, lastSource.kind, keyforms || (manifest.keyforms ? null : study.keyforms));
+  else if (viewsAdded) {
+    // 斜めの絵は PSD の非表示レイヤーにあるので、PSD から読み直す
+    if (lastSource?.kind === 'psd') await open(lastSource.name, lastSource.data, 'psd', keyforms || study.keyforms);
+    else $('status').textContent = '視点別素材は、素材のレイヤーが入った PSD と一緒に選んでください';
+  }
   else if (keyforms && renderer) study.load(keyforms);
   else if (keyforms) $('status').textContent = 'キーフォームは、先に PSD か .p2d を開いてから読み込んでください';
 }
@@ -274,7 +291,9 @@ function frame(now: number) {
     if (item.seconds <= t) gesture = null;
     else { let offset = item.offset(t); motion.headYaw += offset.yaw; motion.headPitch += offset.pitch; }
   }
-  renderer.draw(stage, motion, { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: still ? 0 : time, delta: delta, reference: ($('reference') as HTMLInputElement).checked }, manual);
+  let view = { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: still ? 0 : time, delta: delta, reference: ($('reference') as HTMLInputElement).checked };
+  renderer.draw(stage, motion, view, manual);
+  study.drawCompare(motion, view, manual);
   study.draw(now);
 }
 

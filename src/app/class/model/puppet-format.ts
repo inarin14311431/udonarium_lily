@@ -5,6 +5,7 @@
 // レイヤーは PSD と同じく、奥から手前の順に並べる。
 
 import { KeyformData } from './puppet-keyform';
+import { PuppetViewMaterial } from './puppet-view';
 
 export const PUPPET_MAGIC = 'P2D1';
 export const PUPPET_VERSION = 1;
@@ -80,12 +81,14 @@ export interface PuppetHeader {
   config?: PuppetConfig;
   masks?: PuppetMask[];
   keyforms?: KeyformData; // キャラクター固有の角度別の補正(puppet-keyform.ts)
+  views?: PuppetViewMaterial[]; // 視点別の描画素材(研究用。puppet-view.ts)
 }
 
 export interface Puppet {
   header: PuppetHeader;
   images: ImageBitmap[]; // layers と同じ順
   masks?: ImageBitmap[]; // header.masks と同じ順
+  views?: ImageBitmap[]; // header.views と同じ順
 }
 
 // 「hair_side_L_cheek_gold」のように、先頭の語が部位を表す名前。後ろの語(cheek・flip・cap など)は毛束の呼び名なので、先頭を優先する
@@ -180,7 +183,7 @@ export function blendOf(mode: string): PuppetBlend {
 }
 
 // 1つのファイルにまとめる
-export async function encodePuppet(header: Omit<PuppetHeader, 'format' | 'version'>, images: Blob[], masks: Blob[] = []): Promise<Blob> {
+export async function encodePuppet(header: Omit<PuppetHeader, 'format' | 'version'>, images: Blob[], masks: Blob[] = [], views: Blob[] = []): Promise<Blob> {
   let offset = 0;
   let place = <T>(item: T, image: Blob) => {
     let placed = { ...item, offset: offset, length: image.size, mime: image.type || 'image/png' };
@@ -189,11 +192,12 @@ export async function encodePuppet(header: Omit<PuppetHeader, 'format' | 'versio
   };
   let layers = header.layers.map((layer, index) => place(layer, images[index]));
   let packed = masks.map((mask, index) => place(header.masks[index], mask)); // 古いエンジンは読み飛ばす
-  let json = new TextEncoder().encode(JSON.stringify({ ...header, format: 'p2d', version: PUPPET_VERSION, layers: layers, masks: packed.length ? packed : undefined }));
+  let sides = views.map((view, index) => place(header.views[index], view));
+  let json = new TextEncoder().encode(JSON.stringify({ ...header, format: 'p2d', version: PUPPET_VERSION, layers: layers, masks: packed.length ? packed : undefined, views: sides.length ? sides : undefined }));
   let head = new Uint8Array(8);
   head.set(new TextEncoder().encode(PUPPET_MAGIC), 0);
   new DataView(head.buffer).setUint32(4, json.byteLength, true);
-  return new Blob([head, json, ...images, ...masks], { type: 'application/octet-stream' });
+  return new Blob([head, json, ...images, ...masks, ...views], { type: 'application/octet-stream' });
 }
 
 // 画像はそのままで、ヘッダーの設定だけを差し替えた .p2d を作る
@@ -230,7 +234,8 @@ export function readPuppetHeader(data: ArrayBuffer): { header: PuppetHeader, ima
   }
   let imageBytes = data.byteLength - (8 + length);
   if (header.masks !== undefined && (!Array.isArray(header.masks) || MAX_LAYERS < header.masks.length)) throw new Error('broken p2d masks');
-  for (let layer of [...header.layers, ...(header.masks || [])]) {
+  if (header.views !== undefined && (!Array.isArray(header.views) || MAX_LAYERS < header.views.length)) throw new Error('broken p2d views');
+  for (let layer of [...header.layers, ...(header.masks || []), ...(header.views || [])]) {
     if (!layer || !Number.isSafeInteger(layer.offset) || !Number.isSafeInteger(layer.length)
       || layer.offset < 0 || layer.length < 0 || imageBytes < layer.offset + layer.length
       || !IMAGE_MIMES.has(layer.mime)) {
@@ -244,5 +249,5 @@ export async function decodePuppet(data: ArrayBuffer): Promise<Puppet> {
   let { header, imageStart } = readPuppetHeader(data);
   let read = (items: { offset: number, length: number, mime: string }[]) => Promise.all(items.map(item =>
     createImageBitmap(new Blob([new Uint8Array(data, imageStart + item.offset, item.length)], { type: item.mime }))));
-  return { header: header, images: await read(header.layers), masks: await read(header.masks || []) };
+  return { header: header, images: await read(header.layers), masks: await read(header.masks || []), views: await read(header.views || []) };
 }

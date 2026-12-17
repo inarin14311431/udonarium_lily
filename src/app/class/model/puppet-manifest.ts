@@ -5,12 +5,13 @@
 //   { "layers": { "mouth__a": { "replace_ids": [...] } } }
 // 1件の項目: id(または name / layer: レイヤー名)、role、group(head / neck / body)、side(L / R)、
 //   variant_of、variant、replace_ids(または replaces)、hidden、depth({z, bulge})、follow(0〜1)、
-//   root_anchor([x, y]: 揺れの根元。PSD の座標)
+//   root_anchor([x, y]: 揺れの根元。PSD の座標)、sway(strand: 毛束として揺れる / common: 前髪全体の動きだけ / none: 揺れない)
 // いちばん外側に "keyforms" を置くと、角度別の補正も一緒に渡せる(書き方は puppet-keyform.ts)。
 // "view_materials" を置くと、視点別の描画素材も読む(研究用。書き方は puppet-view.ts)
 import { KeyformData, parseKeyforms } from './puppet-keyform';
+import { cleanTuning } from './puppet-tuning';
 import { parseViewMaterials, ViewMaterialData } from './puppet-view';
-import { PUPPET_ROLES, PuppetConfig, PuppetGroup, PuppetRole, PuppetSide } from './puppet-format';
+import { PUPPET_ROLES, PuppetConfig, PuppetGroup, PuppetRole, PuppetSide, PuppetSway } from './puppet-format';
 
 export interface LayerOverride {
   role?: PuppetRole;
@@ -22,6 +23,7 @@ export interface LayerOverride {
   hidden?: boolean;
   depth?: { z: number, bulge: number };
   follow?: number;
+  sway?: PuppetSway; // 髪の揺れ方
   root?: { x: number, y: number };
 }
 
@@ -67,11 +69,14 @@ export function parseManifest(source: any): PuppetManifest {
     if (item.depth && Number.isFinite(item.depth.z) && Number.isFinite(item.depth.bulge)) override.depth = { z: item.depth.z, bulge: item.depth.bulge };
     let root = item.root_anchor ?? item.root;
     if (Array.isArray(root) && Number.isFinite(root[0]) && Number.isFinite(root[1])) override.root = { x: root[0], y: root[1] };
+    if (item.sway === 'strand' || item.sway === 'common' || item.sway === 'none') override.sway = item.sway;
     if (Number.isFinite(item.follow)) override.follow = Math.min(1, Math.max(0, item.follow));
     manifest.layers[key] = override;
   }
   if (source && typeof source === 'object' && !Array.isArray(source) && source.config && typeof source.config === 'object') {
     manifest.config = source.config;
+    let { unknown } = cleanTuning(source.config.tuning);
+    if (unknown.length) manifest.warnings.push(`config.tuning の ${unknown.join('、')} は、知らない項目か数でないので使いません`);
   }
   if (source?.keyforms) {
     let read = parseKeyforms(source.keyforms);

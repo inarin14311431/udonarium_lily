@@ -59,13 +59,13 @@ export const EYE_THRESHOLD = {
   smile: 0.5,   // 笑い目の強さ(arc)がこれ以上で、閉じるときは笑い目
 };
 
-// 片目の差分を選ぶ。null は、差分を使わず曲線で動かす目。open: 目の開き 0〜1、arc: にっこりの強さ 0〜1
-export function pickEyeVariant(available: string[], open: number, arc: number, config?: PuppetConfig['eye']): string {
+// 片目の差分を選ぶ。null は、差分を使わず曲線で動かす目。open: 目の開き 0〜1、arc: にっこりの強さ 0〜1。skipHalf: 半目の絵を使わない(視線が固定される絵のとき)
+export function pickEyeVariant(available: string[], open: number, arc: number, config?: PuppetConfig['eye'], skipHalf = false): string {
   if (!available.length) return null;
   let t = { ...EYE_THRESHOLD, ...(config || {}) };
   let has = (name: string) => available.includes(name);
   if (t.half <= open) return null;
   if (t.smile <= arc && has('smile_closed')) return 'smile_closed';
   if (open < t.closed) return has('closed') ? 'closed' : has('smile_closed') && t.smile <= arc ? 'smile_closed' : null;
-  return has('half') ? 'half' : null;
+  return has('half') && !skipHalf ? 'half' : null;
 }

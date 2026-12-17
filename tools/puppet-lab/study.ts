@@ -1,8 +1,9 @@
-// 試験ページの「研究」欄。角度別の補正(キーフォーム)の編集、立体の強さ、網目の表示と検査、レイヤーの単独表示、参考絵の重ね、視点別素材の比較。
+// 試験ページの「研究」欄。角度別の補正(キーフォーム)の編集、立体の強さ、網目の表示と検査、レイヤーの単独表示、参考絵の重ね、視点別素材の比較、動きの調整値。
 // 研究用なので、ユドナリウム本体には入れない。
 import { Puppet, PuppetConfig } from '../../src/app/class/model/puppet-format';
 import { KeyForm, KeyformData, KeyPoint, parseKeyforms } from '../../src/app/class/model/puppet-keyform';
 import { inspectMesh } from '../../src/app/class/model/puppet-mesh-check';
+import { cleanTuning, LEGACY_TUNING, PuppetTuning, TUNING, TUNING_RANGE, tuningOf } from '../../src/app/class/model/puppet-tuning';
 import { PuppetRenderer, PuppetView } from '../../src/app/class/model/puppet-renderer';
 import { FaceMotion } from '../../src/app/class/model/face-motion';
 
@@ -14,7 +15,23 @@ const colorOf = (target: string) => COLORS[Object.keys(COLORS).find(kind => targ
 
 // 同じ動きで並べる3つの状態。書いていない項目は、研究欄のいまの設定に合わせる
 type Switches = Partial<PuppetRenderer['study']>;
+const { hairCommon, hairLocal, hairRoot, bodyBreath } = LEGACY_TUNING;
 const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
+  e6: [
+    { label: 'E5 までの動き', study: { ...LEGACY_TUNING } },
+    { label: '瞳だけ、いまの設定', study: { hairCommon, hairLocal, hairRoot, bodyBreath } },
+    { label: 'いまの設定', study: {} },
+  ],
+  gaze: [
+    { label: '視線 以前と同じ', study: { gazeAuto: 0, gazeX: 1, gazeY: 1, eyeSphere: 0 } },
+    { label: '視線 以前の2倍(平行移動)', study: { gazeAuto: 0, gazeX: 2, gazeY: 2, eyeSphere: 0 } },
+    { label: '視線 目の形から(いまの設定)', study: {} },
+  ],
+  hair: [
+    { label: '毛束ごとの動きだけ', study: { hairCommon: 0, hairLocal: 1, hairRoot: 0 } },
+    { label: '前髪全体の動きだけ', study: { hairLocal: 0 } },
+    { label: '両方(いまの設定)', study: {} },
+  ],
   material: [
     { label: '標準(補正なし)', study: { keyforms: false, views: false } },
     { label: '標準＋補正(K1)', study: { keyforms: true, views: false } },
@@ -26,6 +43,17 @@ const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
     { label: '範囲の制限＋いまの影の強さ', study: { limit: true } },
   ],
 };
+
+// 調整値のつまみ。[項目, 表示名, 刻み]
+const CONTROLS: [string, [keyof PuppetTuning, string, number][]][] = [
+  ['頭部・胴体', [['yawLimit', '左右の範囲(度)', 1], ['pitchLimit', '上下の範囲(度)', 1], ['limitKnee', '抑え始める所(範囲の割合)', 0.05], ['chinShadow', '顎の下に足す影', 0.05],
+    ['bodyBreath', '胴体・衣装の呼吸(0 で固定)', 0.1], ['headBreath', '頭の呼吸', 0.1]]],
+  ['瞳', [['gazeAuto', '移動量を目の形から決める', 1], ['gazeX', '視線の強さ 左右', 0.1], ['gazeY', '視線の強さ 上下', 0.1], ['eyeSphere', '眼球の丸みの変形', 0.1],
+    ['pupilSize', '瞳孔の大きさ', 0.05], ['pupilExpression', '表情と瞳孔・輝きの連動', 0.1], ['pupilFollow', '瞳孔の追従率', 0.05], ['highlightFollow', 'ハイライトの追従率', 0.05],
+    ['highlightX', 'ハイライトの位置 左右', 0.05], ['highlightY', 'ハイライトの位置 上下', 0.05], ['highlightOpacity', 'ハイライトの濃さ', 0.05],
+    ['lidFollow', 'まぶたと視線の連動', 0.1], ['halfGaze', '半目でも視線を動かす', 1]]],
+  ['髪', [['hairSway', '毛束の揺れの強さ', 0.1], ['hairCommon', '前髪全体の動き', 0.1], ['hairLocal', '毛束ごとの動き', 0.1], ['hairRoot', '毛束が分かれ始める所', 0.05]]],
+];
 
 interface Host {
   setAngle(yaw: number, pitch: number): void; // エンジンの角度(度)になるよう、つまみを動かす
@@ -43,7 +71,9 @@ export class Study {
   private adding = false;
   private references: { yaw: number, pitch: number, image: ImageBitmap }[] = [];
   private checkedAt = 0;
-  private defaults: PuppetConfig = {}; // 開いたときの、可動範囲と影の強さ
+  private tuning: PuppetTuning = { ...TUNING };
+  private initial: PuppetTuning = { ...TUNING }; // 開いたときの調整値
+  private pending: Partial<PuppetTuning> = null; // ファイルより先に読んだ調整値
   private compared: PuppetRenderer[] = []; // 比べて表示するときだけ作る。絵は本体の描画器と共有する
 
   constructor(private host: Host) {
@@ -57,7 +87,11 @@ export class Study {
     $('usekeys').onchange = () => this.applySwitches();
     $('solo').onchange = () => this.applySwitches();
     $('useviews').onchange = $('uselimit').onchange = $('comparemode').onchange = () => this.applySwitches();
-    for (let id of ['yawlimit', 'pitchlimit', 'chinshadow']) $(id).oninput = () => this.applySwitches();
+    $('hairbase').onchange = () => this.applySwitches();
+    this.buildTuning();
+    $('tunereset').onclick = () => this.setTuning(this.initial);
+    $('tunelegacy').onclick = () => this.setTuning({ ...this.tuning, ...LEGACY_TUNING });
+    $('tunesave').onclick = () => this.host.download(new Blob([JSON.stringify({ format: 'p2d-tuning', version: 1, values: this.tuning }, null, 2)], { type: 'application/json' }), this.host.fileName() + '-tuning.json');
     $('compare').onchange = () => {
       document.body.classList.toggle('comparing', checked('compare'));
       if (!checked('compare')) this.closeCompare();
@@ -109,13 +143,53 @@ export class Study {
 
   // 書き出す .p2d に入れる設定
   get headerPatch(): { keyforms: KeyformData, config: PuppetConfig } {
-    let { relief } = this.renderer.pose, { yawLimit, pitchLimit, chinShadow } = this.renderer.study, before = this.puppet.header.config || {};
-    let initial: PuppetConfig = { relief: this.defaultRelief, ...this.defaults }, config: PuppetConfig = { ...before };
+    let { relief } = this.renderer.pose, before = this.puppet.header.config || {}, config: PuppetConfig = { ...before };
     // 開いたときから変えた項目だけを書く
-    for (let [key, value] of Object.entries({ relief, yawLimit, pitchLimit, chinShadow }) as ['relief' | 'yawLimit' | 'pitchLimit' | 'chinShadow', number][]) {
-      if (value !== initial[key]) config[key] = value;
-    }
+    if (relief !== this.defaultRelief) config.relief = relief;
+    let changed = (Object.keys(this.tuning) as (keyof PuppetTuning)[]).filter(key => this.tuning[key] !== this.initial[key]);
+    if (changed.length) config.tuning = { ...(before.tuning || {}), ...Object.fromEntries(changed.map(key => [key, this.tuning[key]])) };
     return { keyforms: this.data || undefined, config: Object.keys(config).length ? config : undefined };
+  }
+
+  // ---- 動きの調整値 ----
+
+  private buildTuning() {
+    for (let [title, items] of CONTROLS) {
+      let box = document.createElement('details');
+      box.append(Object.assign(document.createElement('summary'), { textContent: title }));
+      box.open = title === '瞳';
+      for (let [key, label, step] of items) {
+        let row = document.createElement('label');
+        row.className = 'row';
+        row.append(Object.assign(document.createElement('span'), { textContent: label }));
+        let [min, max] = TUNING_RANGE[key];
+        let input = Object.assign(document.createElement('input'), { id: 'tune-' + key, type: 'range', min: String(min), max: String(max), step: String(step) });
+        input.oninput = () => this.setTuning({ ...this.tuning, [key]: Number(input.value) });
+        row.append(input, Object.assign(document.createElement('output'), { id: 'tunevalue-' + key }));
+        box.append(row);
+      }
+      $('tuning').append(box);
+    }
+    this.setTuning(this.tuning);
+  }
+
+  private setTuning(values: PuppetTuning) {
+    this.tuning = { ...values };
+    for (let key of Object.keys(values) as (keyof PuppetTuning)[]) {
+      let input = $('tune-' + key) as HTMLInputElement;
+      if (!input) continue;
+      if (Number(input.value) !== values[key]) input.value = String(values[key]);
+      $('tunevalue-' + key).textContent = String(Math.round(values[key] * 100) / 100);
+    }
+    this.applySwitches();
+  }
+
+  // 保存した調整値を読む。まだ何も開いていなければ、開いたときに使う
+  loadTuning(source: any) {
+    let { values, unknown } = cleanTuning(source?.values);
+    if (this.renderer) this.setTuning({ ...this.tuning, ...values });
+    else this.pending = values;
+    this.host.message(`調整値を ${Object.keys(values).length} 項目読みました${unknown.length ? `(使わない項目: ${unknown.join('、')})` : ''}`);
   }
 
   private get defaultRelief(): number {
@@ -138,11 +212,14 @@ export class Study {
     this.data = null;
     let source = keyforms || puppet.header.keyforms;
     if (source) this.load(source); else this.changed();
-    for (let [id, value] of [['yawlimit', renderer.study.yawLimit], ['pitchlimit', renderer.study.pitchLimit], ['chinshadow', renderer.study.chinShadow]] as [string, number][]) {
-      ($(id) as HTMLInputElement).value = String(value);
-    }
-    this.applySwitches();
-    this.defaults = { yawLimit: renderer.study.yawLimit, pitchLimit: renderer.study.pitchLimit, chinShadow: renderer.study.chinShadow };
+    this.initial = tuningOf(puppet.header.config);
+    this.setTuning(this.pending ? { ...this.initial, ...this.pending } : this.initial);
+    this.pending = null;
+    let gaze = renderer.gazeInfo, round1 = (value: number) => value.toFixed(0);
+    $('gazeinfo').textContent = gaze.map(item => `目${item.side}: 左${round1(item.range.left)} 右${round1(item.range.right)} 上${round1(item.range.up)} 下${round1(item.range.down)} px`
+      + (item.shape.seam ? '(白目に虹彩の縁の線が残っているので、小さく抑えています)' : item.shape.hole ? '(虹彩の下の白目が塗られていないので、小さく抑えています)' : item.shape.cutTop || item.shape.cutBottom ? '(虹彩の上か下が切れているので、上下を抑えています)' : '')).join(' / ') || '白目と虹彩が分かれていないので、以前の移動量で動かします';
+    let bases = puppet.header.layers.filter(layer => layer.sway === 'common');
+    $('baseinfo').textContent = bases.length ? `下地: ${bases.map(layer => layer.name).join('、')}` : '下地なし(hair_front_base などの名前か、manifest の "sway": "common" で指定)';
     let views = renderer.hasSides;
     ($('useviews') as HTMLInputElement).disabled = !views;
     $('viewinfo').textContent = views ? `素材あり: ${puppet.header.views.map(view => `${view.target}(左右 ${view.yaw}${view.match?.length ? `・対応点 ${view.match.length}` : ''})`).join('、')}`
@@ -172,12 +249,10 @@ export class Study {
 
   private applySwitches() {
     if (!this.renderer) return;
-    let value = (id: string) => Number(($(id) as HTMLInputElement).value);
-    for (let id of ['yawlimit', 'pitchlimit', 'chinshadow']) $(id + 'value').textContent = String(value(id));
     let now = {
       keyforms: checked('usekeys'), solo: ($('solo') as HTMLSelectElement).value || null, views: checked('useviews'),
       // 点の編集中は、補正を登録する角度(最大角)まで動かせるように、制限を外す
-      limit: checked('uselimit') && !this.editing, yawLimit: value('yawlimit'), pitchLimit: value('pitchlimit'), chinShadow: value('chinshadow'),
+      limit: checked('uselimit') && !this.editing, hairBase: checked('hairbase'), ...this.tuning,
     };
     Object.assign(this.renderer.study, now);
     let modes = COMPARE[($('comparemode') as HTMLSelectElement).value];

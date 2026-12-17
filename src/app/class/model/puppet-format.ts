@@ -5,6 +5,7 @@
 // レイヤーは PSD と同じく、奥から手前の順に並べる。
 
 import { KeyformData } from './puppet-keyform';
+import { PuppetTuning } from './puppet-tuning';
 import { PuppetViewMaterial } from './puppet-view';
 
 export const PUPPET_MAGIC = 'P2D1';
@@ -30,6 +31,7 @@ export const PUPPET_ROLES: PuppetRole[] = [
 ];
 
 export type PuppetSide = 'L' | 'R' | '';
+export type PuppetSway = 'strand' | 'common' | 'none';
 export type PuppetBlend = 'normal' | 'multiply' | 'add' | 'screen';
 
 export interface PuppetLayer {
@@ -56,6 +58,7 @@ export interface PuppetLayer {
   mask?: number;          // PSD のレイヤーマスク(header.masks の番号)。絵とは別に持ち、描くときに掛ける
   clip?: number;          // PSD のクリッピング先(header.layers の番号)。その絵の内側だけに描く
   follow?: number;        // 頭の動きへの追随率の上書き(0〜1)
+  sway?: PuppetSway;      // 髪の揺れ方。strand: 毛束として揺れる / common: 前髪全体の動きだけに付く(下地) / none: 揺れない。省略時は strand
 }
 
 // レイヤーマスク。画像の透明度がマスクの濃さ。範囲の外は outside(0 か 1)
@@ -69,9 +72,10 @@ export interface PuppetConfig {
   yawLimit?: number;   // 実際に動かす左右の範囲(度)。yaw は立体・補正・素材の基準なので、範囲だけを狭めるときはこちらを使う
   pitchLimit?: number; // 実際に動かす上下の範囲(度)
   chinShadow?: number; // 顎の下に自動で足す影の強さ(1 が標準、0 で無し)
+  tuning?: Partial<PuppetTuning> & { legacy?: boolean }; // 瞳・髪・胴体などの動きの調整値(puppet-tuning.ts)
   depth?: { [role: string]: { z: number, bulge: number } };
   mouth?: { closed?: number, slight?: number, wide?: number, vowel?: number }; // 口差分を切り替える開きのしきい値
-  eye?: { closed?: number, half?: number, smile?: number }; // 目の差分(閉じ・半目・笑い目)を切り替えるしきい値
+  eye?: { closed?: number, half?: number, smile?: number, halfOpen?: number }; // 目の差分(閉じ・半目・笑い目)を切り替えるしきい値。halfOpen は、まぶただけを描いた半目の絵の、目の開き(0〜1)
 }
 
 export interface PuppetHeader {
@@ -164,6 +168,11 @@ export function roleOf(name: string): { role: PuppetRole, side: PuppetSide } {
     }
   }
   return { role: role, side: sideOf(text) };
+}
+
+// 前髪の下地(hair_front_base、hair_bang_under、hair_contact_fill_L など)。可視の毛束の奥に置き、毛束ごとには揺らさない
+export function isHairBase(name: string): boolean {
+  return /^hair_(front_base|bangs?_(under|base)|contact_fill)(_|$)/i.test(name.normalize('NFKC').split('/').pop());
 }
 
 // 役割から決まる可動グループ

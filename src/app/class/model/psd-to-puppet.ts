@@ -1,6 +1,6 @@
 // PSD(パーツ分けした立ち絵)を .p2d にする。ブラウザの中だけで行い、PSD そのものは送らない。
 // ag-psd は大きいので、使うときだけ読み込む。
-import { blendOf, defaultGroup, encodePuppet, PuppetLayer, PuppetMask, PuppetRole, roleOf, variantOf } from './puppet-format';
+import { blendOf, defaultGroup, encodePuppet, PuppetLayer, PuppetMask, PuppetRole, roleOf, variantOf, isHairBase } from './puppet-format';
 import { overrideFor, PuppetManifest, resolveNames } from './puppet-manifest';
 import { PuppetViewMaterial } from './puppet-view';
 import { PuppetPictures, visiblePicture } from './puppet-window';
@@ -70,6 +70,8 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
     if (override?.depth) layer.depth = override.depth;
     if (override?.root) layer.root = { x: override.root.x * scale, y: override.root.y * scale };
     if (override?.follow !== undefined) layer.follow = override.follow;
+    let sway = override?.sway ?? (isHairBase(item.name) ? 'common' : undefined);
+    if (sway) layer.sway = sway;
     if (item.masked) warnings.push(`${item.name}: フォルダのマスクには対応していません(マスクなしで読みました)`);
     let mask = readMask(item.layer, scale);
     if (mask) {
@@ -120,6 +122,16 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
     let found = shapes.map(layer => layer.variant).join('、');
     warnings.push(`口の差分を ${shapes.length} 枚読みました(${found})。口の開きに応じて切り替えます`);
     if (!shapes.some(layer => layer.variant === 'closed')) warnings.push('口の差分に closed(閉口)がありません。口を閉じたときは曲線の口を使います');
+  }
+
+  let bases = layers.filter(layer => layer.sway === 'common' && !layer.hidden);
+  if (bases.length) {
+    warnings.push(`前髪の下地として読みました: ${bases.map(layer => layer.name.split('/').pop()).join('、')}(毛束ごとには揺らしません)`);
+    let strands = layers.filter(layer => layer.role === 'hairFront' && layer.sway !== 'common' && !layer.hidden);
+    for (let base of bases) {
+      let covered = strands.filter(strand => layers.indexOf(strand) < layers.indexOf(base));
+      if (covered.length) warnings.push(`${base.name}: 下地が、毛束 ${covered[0].name}${1 < covered.length ? ` など ${covered.length} 枚` : ''}より手前にあります。PSD で、前髪の毛束の奥へ移してください`);
+    }
   }
 
   let has = (role: string) => layers.some(layer => layer.role === role);

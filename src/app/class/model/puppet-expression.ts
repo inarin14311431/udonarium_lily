@@ -9,6 +9,7 @@ export const PUPPET_EXPRESSION_NAMES = [
   'blink', 'blinkLeft', 'blinkRight', 'blink_smile', 'blink_smile_L', 'blink_smile_R', 'relaxed_eye',
   'brow_happy', 'brow_angry', 'brow_sad', 'brow_surprised',
   'happy_mouth', 'sad_mouth', 'surprised_mouth',
+  'pupil_big', 'pupil_small',
   'aa', 'ih', 'ou', 'ee', 'oh',
 ];
 
@@ -31,24 +32,26 @@ export interface ExpressionShape {
   closeR: number;
   blush: number;      // 頬の赤みの強さ 0〜1
   cheek: number;      // 頬の持ち上がり 0〜1
+  pupil: number;      // 瞳孔の大きさ。正で大きい、負で小さい。-1〜1
+  light: number;      // 瞳の輝き。正でハイライトが大きい、負で薄い。-1〜1
 }
 
 export function emptyShape(): ExpressionShape {
   return {
     corner: 0, mouthOpen: 0, mouthWide: 0, browUp: 0, browAngle: 0,
-    narrowL: 0, narrowR: 0, arcL: 0, arcR: 0, closeL: 0, closeR: 0, blush: 0, cheek: 0,
+    narrowL: 0, narrowR: 0, arcL: 0, arcR: 0, closeL: 0, closeR: 0, blush: 0, cheek: 0, pupil: 0, light: 0,
   };
 }
 
 // 表情ごとの形。値は強さ 1 のときの量で、選んだ強さで割って重ねる
 const SHAPES: { [name: string]: Partial<ExpressionShape> } = {
-  happy: { corner: 0.8, mouthWide: 0.06, browUp: 0.25, browAngle: -0.2, narrowL: 0.25, narrowR: 0.25, arcL: 0.45, arcR: 0.45, blush: 0.25, cheek: 0.5 },
-  angry: { corner: -0.5, mouthOpen: 0.08, browUp: -0.5, browAngle: 1, narrowL: 0.35, narrowR: 0.35 },
-  sad: { corner: -0.8, browUp: 0.15, browAngle: -1, narrowL: 0.2, narrowR: 0.2 },
-  surprised: { mouthOpen: 0.45, mouthWide: -0.15, browUp: 1, narrowL: -0.5, narrowR: -0.5 },
-  relaxed: { corner: 0.35, browUp: 0.1, narrowL: 0.45, narrowR: 0.45, arcL: 0.5, arcR: 0.5, cheek: 0.3 },
-  shy: { corner: 0.5, browUp: 0.1, browAngle: -0.4, narrowL: 0.4, narrowR: 0.4, arcL: 0.5, arcR: 0.5, blush: 1, cheek: 0.6 },
-  sleepy: { corner: -0.15, browUp: -0.2, narrowL: 0.75, narrowR: 0.75, arcL: 0.15, arcR: 0.15 },
+  happy: { corner: 0.8, mouthWide: 0.06, browUp: 0.25, browAngle: -0.2, narrowL: 0.25, narrowR: 0.25, arcL: 0.45, arcR: 0.45, blush: 0.25, cheek: 0.5, pupil: 0.3, light: 0.6 },
+  angry: { corner: -0.5, mouthOpen: 0.08, browUp: -0.5, browAngle: 1, narrowL: 0.35, narrowR: 0.35, pupil: -0.4 },
+  sad: { corner: -0.8, browUp: 0.15, browAngle: -1, narrowL: 0.2, narrowR: 0.2, pupil: 0.2, light: -0.3 },
+  surprised: { mouthOpen: 0.45, mouthWide: -0.15, browUp: 1, narrowL: -0.5, narrowR: -0.5, pupil: -0.8, light: 0.2 },
+  relaxed: { corner: 0.35, browUp: 0.1, narrowL: 0.45, narrowR: 0.45, arcL: 0.5, arcR: 0.5, cheek: 0.3, pupil: 0.2 },
+  shy: { corner: 0.5, browUp: 0.1, browAngle: -0.4, narrowL: 0.4, narrowR: 0.4, arcL: 0.5, arcR: 0.5, blush: 1, cheek: 0.6, pupil: 0.5, light: 0.5 },
+  sleepy: { corner: -0.15, browUp: -0.2, narrowL: 0.75, narrowR: 0.75, arcL: 0.15, arcR: 0.15, light: -0.6 },
   blink: { closeL: 1, closeR: 1 },
   // VRM と同じく本人の左右。画面では反対側に見える
   blinkLeft: { closeR: 1 },
@@ -65,6 +68,8 @@ const SHAPES: { [name: string]: Partial<ExpressionShape> } = {
   brow_angry: { browUp: -0.4, browAngle: 1 },
   brow_sad: { browUp: 0.2, browAngle: -1 },
   brow_surprised: { browUp: 1 },
+  pupil_big: { pupil: 0.8, light: 0.4 },
+  pupil_small: { pupil: -0.9 },
   happy_mouth: { corner: 1, mouthWide: 0.08 },
   sad_mouth: { corner: -1 },
   surprised_mouth: { mouthOpen: 0.5, mouthWide: -0.2 },
@@ -83,7 +88,7 @@ export function hasPuppetShape(name: string): boolean {
 const LIMITS: { [key in keyof ExpressionShape]: [number, number] } = {
   corner: [-1, 1], mouthOpen: [0, 1], mouthWide: [-0.4, 0.4], browUp: [-1, 1], browAngle: [-1, 1],
   narrowL: [-0.6, 1], narrowR: [-0.6, 1], arcL: [0, 1], arcR: [0, 1],
-  closeL: [0, 1], closeR: [0, 1], blush: [0, 1], cheek: [0, 1],
+  closeL: [0, 1], closeR: [0, 1], blush: [0, 1], cheek: [0, 1], pupil: [-1, 1], light: [-1, 1],
 };
 
 // 手動で選んだ表情と、カメラの表情(brow_* と母音)を重ねて形にする

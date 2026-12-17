@@ -20,6 +20,7 @@
   .view { position: relative; min-height: 0; border: 1px solid #3a414a; border-radius: 4px; overflow: hidden; background: #fff; }
   .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #flat { object-fit: contain; }
+  summary { cursor: pointer; color: #9fc4ff; margin-top: 4px; }
   #compares { display: none; flex: 1; grid-template-columns: repeat(3, 1fr); gap: 8px; min-height: 0; }
   .comparing #compares { display: grid; }
   .comparing #views { flex: .6; }
@@ -67,7 +68,7 @@
   </div>
 </main>
 <aside>
-  <div class="drop">PSD か .p2d をページにドロップ<br>manifest.json も一緒に選ぶと、置き換え先や可動グループを指定できます。キーフォームと視点別素材の JSON も読めます<br>PSD はこのブラウザの中だけで変換します(送信しません)<div id="manifest" class="hint"></div></div>
+  <div class="drop">PSD か .p2d をページにドロップ<br>manifest.json も一緒に選ぶと、置き換え先や可動グループを指定できます。キーフォーム・視点別素材・調整値の JSON も読めます<br>PSD はこのブラウザの中だけで変換します(送信しません)<div id="manifest" class="hint"></div></div>
 
   <h2>見た目</h2>
   <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
@@ -104,14 +105,18 @@
   </div>
   <div class="box">
     <label><input id="uselimit" type="checkbox" checked> 可動範囲を制限する(端に近づくほど、ゆっくり止まる)</label>
-    <label class="row"><span>左右の範囲(度)</span><input id="yawlimit" type="range" min="5" max="28" step="1" value="20"><output id="yawlimitvalue">20</output></label>
-    <label class="row"><span>上下の範囲(度)</span><input id="pitchlimit" type="range" min="3" max="14" step="1" value="10"><output id="pitchlimitvalue">10</output></label>
-    <label class="row"><span>顎の下に足す影</span><input id="chinshadow" type="range" min="0" max="1" step="0.05" value="1"><output id="chinshadowvalue">1</output></label>
-    <div class="hint">影は、首の絵の上にエンジンが足す分です。首の絵に影が描いてあれば 0 にできます。点の編集中は、範囲の制限を外します</div>
+    <div class="hint">点の編集中は、範囲の制限を外します</div>
+    <div id="tuning"></div>
+    <div id="gazeinfo" class="hint"></div>
+    <label><input id="hairbase" type="checkbox" checked> 前髪の下地レイヤーを表示</label>
+    <div id="baseinfo" class="hint"></div>
+    <label><input id="wander" type="checkbox"> 視線と首を、別々の向きに動かし続ける(連続動作の確認)</label>
+    <div class="bar" style="margin-top:4px"><button id="tunereset">開いたときの値に戻す</button><button id="tunelegacy">E5 までの動きにする</button><button id="tunesave">調整値の JSON を書き出す</button></div>
+    <div class="hint">JSON は、ページへドロップすると読み込みます。「.p2d を書き出す」と、変えた項目がキャラクターの設定に入ります</div>
   </div>
   <div class="box">
     <label><input id="compare" type="checkbox"> 3つの状態を、同じ動きで並べて比べる</label>
-    <select id="comparemode"><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
+    <select id="comparemode"><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
   </div>
   <div class="box">
     <label><input id="usekeys" type="checkbox" checked> 補正を使う(外すと標準の変形だけ)</label><br>

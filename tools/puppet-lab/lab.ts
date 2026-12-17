@@ -7,6 +7,7 @@ import { decodePuppet, defaultGroup, Puppet, PuppetLayer, replaceHeader } from '
 import { parseManifest, PuppetManifest } from '../../src/app/class/model/puppet-manifest';
 import { convertPsd } from '../../src/app/class/model/psd-to-puppet';
 import { KeyformData } from '../../src/app/class/model/puppet-keyform';
+import { isTuning } from '../../src/app/class/model/puppet-tuning';
 import { isViewMaterials, parseViewMaterials, ViewMaterialData } from '../../src/app/class/model/puppet-view';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { visiblePicture } from '../../src/app/class/model/puppet-window';
@@ -154,14 +155,15 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
   }
 }
 
-// PSD / .p2d と、添える JSON(manifest、キーフォーム、視点別素材)を、まとめて受け取る
+// PSD / .p2d と、添える JSON(manifest、キーフォーム、視点別素材、調整値)を、まとめて受け取る
 async function openFiles(files: FileList | File[]) {
   let list = Array.from(files);
   let main = list.find(file => /\.(psd|p2d)$/i.test(file.name));
-  let keyforms: any = null, added = false, viewsAdded = false;
+  let keyforms: any = null, added = false, viewsAdded = false, tuning: any = null;
   for (let json of list.filter(file => /\.json$/i.test(file.name))) {
     try {
       let source = JSON.parse(await json.text());
+      if (isTuning(source)) { tuning = source; continue; }
       if (isViewMaterials(source)) {
         let read = parseViewMaterials(source);
         viewSpec = read.data;
@@ -187,6 +189,7 @@ async function openFiles(files: FileList | File[]) {
   }
   else if (keyforms && renderer) study.load(keyforms);
   else if (keyforms) $('status').textContent = 'キーフォームは、先に PSD か .p2d を開いてから読み込んでください';
+  if (tuning) study.loadTuning(tuning);
 }
 
 // ---- 役割の一覧と点検 ----
@@ -284,6 +287,10 @@ function frame(now: number) {
   if (!still && ($('follow') as HTMLInputElement).checked && pointer.inside) {
     motion.headYaw += pointer.x * 22; motion.headPitch += pointer.y * 14;
     motion.eyeYaw += pointer.x * 18; motion.eyePitch += pointer.y * 12;
+  }
+  if (!still && ($('wander') as HTMLInputElement).checked) {
+    motion.eyeYaw = 25 * Math.sin(time * 1.7); motion.eyePitch = 18 * Math.sin(time * 1.1);
+    motion.headYaw = 22 * Math.sin(time * 0.9 + 1); motion.headPitch = 10 * Math.sin(time * 0.7); motion.headRoll = 10 * Math.sin(time * 0.6);
   }
   if (gesture) {
     let t = (now - gesture.startedAt) / 1000;

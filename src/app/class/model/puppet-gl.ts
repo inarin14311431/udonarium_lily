@@ -107,8 +107,8 @@ void main() {
   color = read(imageA, coordA) * amounts.x + read(imageB, coordB) * amounts.y;
 }`;
 
-// 見せる範囲。dx, dy は、絵だけが範囲に対して動いた量(瞳の移動など)
-export interface PuppetWindow { texture: WebGLTexture; x: number; y: number; w: number; h: number; dx?: number; dy?: number; }
+// 見せる範囲。dx, dy は、絵だけが範囲に対して動いた量(瞳の移動など)。at は、網目の点ごとに、範囲のどこを見るかを決めるとき(瞳の変形)
+export interface PuppetWindow { texture: WebGLTexture; x: number; y: number; w: number; h: number; dx?: number; dy?: number; at?: Float32Array; }
 
 export class PuppetGL {
   private static _instance: PuppetGL;
@@ -220,7 +220,7 @@ export class PuppetGL {
     gl.uniform1f(this.uniforms.windowed, window ? 1 : 0);
     gl.uniform4f(this.uniforms.windowBox, (window?.x || 0) - (window?.dx || 0), (window?.y || 0) - (window?.dy || 0), window?.w || 1, window?.h || 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.rest);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.base, gl.STREAM_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, window?.at || mesh.base, gl.STREAM_DRAW);
     gl.enableVertexAttribArray(this.attributes.rest);
     gl.vertexAttribPointer(this.attributes.rest, 2, gl.FLOAT, false, 0, 0);
     // 絵は「透明度を掛けた色」で持っている。乗算などは下の透明度を変えない

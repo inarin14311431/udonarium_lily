@@ -49,11 +49,13 @@ export interface PuppetLayer {
   variant?: string;       // 差分の名前('a'、'closed' など)
   replaces?: string[];    // この差分を描くとき、描かないレイヤーの名前
   depth?: { z: number, bulge: number }; // 奥行きの上書き
+  root?: { x: number, y: number }; // 揺れの根元(絵の座標)。省略時はレイヤーの上端
   follow?: number;        // 頭の動きへの追随率の上書き(0〜1)
 }
 
 // 設定データ。役割ごとの奥行きや、向きの最大角を、コードを直さず差し替えられる(どれも省略可)
 export interface PuppetConfig {
+  relief?: number; // 顔の立体の強さ(1 が標準、0 で平ら)
   yaw?: number;    // 首を横に向ける最大の角度(度)
   pitch?: number;  // 上下の最大の角度(度)
   depth?: { [role: string]: { z: number, bulge: number } };

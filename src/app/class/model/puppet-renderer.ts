@@ -1,6 +1,7 @@
 // 2Dの顔(.p2d)を動かして描く。パーツを網目に分け、頂点を動かすことで表す(puppet-gl.ts)。
-// ・顔の向き: 頭を丸い面とみなして回し、奥のパーツほど逆にずらす
-// ・髪: 根元を固定して、毛先ほど大きく揺れる(2段の振り子)
+// ・顔の向き: 汎用の頭の立体(puppet-head.ts)に絵をのせて回す。輪郭・顎・目・鼻・口は同じ面に沿って変形する
+// ・首: 上端は頭、下端は体に付き、その間を混ぜて曲げる
+// ・髪: 毛束(レイヤー)ごとに根元を固定して、毛先ほど大きく揺れる(束ごとに2段の振り子)
 // ・まばたき: 上まつ毛を、下まぶたの曲線に沿うまで下ろして曲げる
 // ・口: 口の端を固定して下唇を下げ、唇の線にはさまれた形で中を見せる
 // 閉じ目や口の形の絵がなくても動く。動きは VRM と同じ FaceMotion で受け取る。
@@ -9,43 +10,40 @@ import { FaceMotion } from './face-motion';
 import { emptyShape, expressionShape, ExpressionShape } from './puppet-expression';
 import { defaultGroup, Puppet, PuppetConfig, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL } from './puppet-gl';
+import { faceDepth, HeadShape, makeHead, skullDepth, turn } from './puppet-head';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
 
 interface Box { x: number; y: number; w: number; h: number; }
 
-// 頭の面からの前後 z(顔の幅の半分を 1。正は手前)と、顔の丸みにどれだけ沿うか bulge
+// 奥行き。顔のパーツは「顔の面」、髪などは「頭蓋の面」の奥行きに bulge を掛け、z だけ手前へずらす(顔の幅の半分を 1)
 export const DEPTH: { [role in PuppetRole]: { z: number, bulge: number } } = {
-  hairBack: { z: -0.45, bulge: 0.15 }, ear: { z: -0.15, bulge: 0.3 }, face: { z: 0, bulge: 1 }, neck: { z: 0.12, bulge: 0 }, // 首は顎より手前に出さない(出すと頷きで首だけ前にせり出す)
-  blush: { z: 0, bulge: 1 }, nose: { z: 0.16, bulge: 1 },
-  lipUpper: { z: 0.02, bulge: 1 }, lipLower: { z: 0.02, bulge: 1 }, teethUpper: { z: -0.02, bulge: 1 },
-  teethLower: { z: -0.02, bulge: 1 }, tongue: { z: -0.04, bulge: 1 }, mouthInside: { z: -0.04, bulge: 1 },
-  eyeWhite: { z: -0.02, bulge: 1 }, iris: { z: -0.02, bulge: 1 }, pupil: { z: -0.02, bulge: 1 }, eyeHighlight: { z: -0.02, bulge: 1 },
-  lashUpper: { z: 0.02, bulge: 1 }, lashLower: { z: 0.02, bulge: 1 }, crease: { z: 0.02, bulge: 1 }, brow: { z: 0.06, bulge: 1 },
-  hairShadow: { z: 0.03, bulge: 1 }, hairSide: { z: 0.06, bulge: 0.8 }, hairFront: { z: 0.16, bulge: 0.9 },
-  hairHighlight: { z: 0.17, bulge: 0.9 }, hat: { z: 0.1, bulge: 0.8 }, body: { z: 0, bulge: 0 },
-  mouthShape: { z: 0.02, bulge: 1 }, eyeShape: { z: 0.0, bulge: 1 },
+  face: { z: 0, bulge: 1 }, blush: { z: 0, bulge: 1 }, nose: { z: 0.16, bulge: 1 },
+  lipUpper: { z: 0.02, bulge: 1 }, lipLower: { z: 0.02, bulge: 1 }, teethUpper: { z: 0, bulge: 1 },
+  teethLower: { z: 0, bulge: 1 }, tongue: { z: 0, bulge: 1 }, mouthInside: { z: 0, bulge: 1 }, mouthShape: { z: 0.02, bulge: 1 },
+  eyeWhite: { z: 0, bulge: 1 }, iris: { z: 0, bulge: 1 }, pupil: { z: 0, bulge: 1 }, eyeHighlight: { z: 0, bulge: 1 },
+  lashUpper: { z: 0.02, bulge: 1 }, lashLower: { z: 0.02, bulge: 1 }, crease: { z: 0.02, bulge: 1 }, eyeShape: { z: 0.01, bulge: 1 },
+  brow: { z: 0.04, bulge: 1 }, hairShadow: { z: 0.02, bulge: 1 },
+  hairFront: { z: 0.12, bulge: 1 }, hairHighlight: { z: 0.12, bulge: 1 }, hairSide: { z: 0.06, bulge: 0.8 },
+  hairBack: { z: -0.45, bulge: 0.15 }, ear: { z: -0.1, bulge: 0.3 }, hat: { z: 0.1, bulge: 1 },
+  neck: { z: -0.1, bulge: 0 }, body: { z: 0, bulge: 0 },
 };
 const EYE = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight']);
-// 目まわり全部(遠近で幅を変える対象)
-const EYE_ROLES = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight', 'lashUpper', 'lashLower', 'crease', 'eyeShape']);
-
-// 毛束の名前から、揺れの遅れ(0.75〜1.25)と位相(0〜2π)を決める。同じ名前なら毎回同じ
-function strand(name: string): [number, number] {
-  let hash = 2166136261;
-  for (let i = 0; i < name.length; i++) hash = Math.imul(hash ^ name.charCodeAt(i), 16777619);
-  let fraction = ((hash >>> 0) % 1000) / 1000;
-  return [0.75 + fraction * 0.5, fraction * Math.PI * 2];
-}
+// 顔の面の上で、ひとまとまりとして動くもの。keep は面の丸みにどれだけ沿うか(1 で皮膚と同じ、小さいほど形を保つ)
+type PatchName = 'eyeL' | 'eyeR' | 'browL' | 'browR' | 'mouth' | 'nose';
+interface Patch { x: number; y: number; z: number; keep: number; }
+const KEEP: { [kind: string]: number } = { eye: 0.75, brow: 0.8, mouth: 0.85, nose: 0.4 };
+const PATCH: { [role: string]: string } = {
+  eyeWhite: 'eye', iris: 'eye', pupil: 'eye', eyeHighlight: 'eye', lashUpper: 'eye', lashLower: 'eye', crease: 'eye', eyeShape: 'eye', brow: 'brow',
+  lipUpper: 'mouth', lipLower: 'mouth', teethUpper: 'mouth', teethLower: 'mouth', tongue: 'mouth', mouthInside: 'mouth', mouthShape: 'mouth', nose: 'nose',
+};
 const MOUTH = new Set<PuppetRole>(['mouthInside', 'teethUpper', 'teethLower', 'tongue']);
 // 髪の揺れの大きさ(前髪は目にかからないよう小さめ)
 const SWAY: { [role: string]: number } = { hairBack: 1, hairSide: 0.85, hairFront: 0.4, hairHighlight: 0.4, hairShadow: 0.4 };
 
-const YAW = 27;   // 首を横に向ける最大の角度(度)。PuppetConfig.yaw で差し替えられる
-const PITCH = 11; // 上下(度)。PuppetConfig.pitch
-// 顔の面の上に描かれたパーツ。輪郭より丸みの高い所に乗るので、向きを変えると輪郭より大きくずれる(顔が頭の中で回って見える)
-const FEATURE = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight', 'lashUpper', 'lashLower', 'crease', 'brow',
-  'lipUpper', 'lipLower', 'teethUpper', 'teethLower', 'tongue', 'mouthInside', 'nose', 'blush', 'mouthShape', 'eyeShape']);
-const SURFACE = 0.55, FEATURE_SURFACE = 0.85;
+const YAW = 28;   // 首を横に向ける最大の角度(度)。PuppetConfig.yaw で差し替えられる
+const PITCH = 14; // 上下(度)。PuppetConfig.pitch
+// 顔の面にのるもの(それ以外は頭蓋の面)
+const ON_FACE = new Set<PuppetRole>(['face', 'blush', 'hairShadow', ...Object.keys(PATCH) as PuppetRole[]]);
 const MASK_EYE = 1, MASK_LID = 2, MASK_MOUTH = 4;
 const STRIP = 32; // 切り抜き用の形の分割数
 
@@ -56,6 +54,9 @@ export interface PuppetView {
   reference?: boolean; // 原画の口(開口笑顔)で描く。口の差分を持つ PSD でも、口の開き 0 の閉口とは別に原画を確かめられる
 }
 
+// 毛束。根元 top から長さ length。光沢や影のレイヤーは、重なっている髪と同じ束として動かす
+interface Strand { top: number; length: number; phase: number; root: Swing; tip: Swing; }
+interface Swing { angle: number; speed: number; }
 interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; }
 interface Line { left: number; values: Float32Array; } // 列ごとの高さ(キャンバス座標)を持つ線
 interface Eye { left: number; right: number; top: Line; closed: Line; bottom: number; }
@@ -69,10 +70,12 @@ export class PuppetRenderer {
   private head: Box;        // 顔まわり(ズームの基準)
   private whole: Box;       // 全体
   private pivot: { x: number, y: number };  // 首の付け根(首を傾ける中心)
-  private center: { x: number, y: number }; // 顔の丸みの中心
-  private radius: { x: number, y: number };
+  private jaw: number;      // 顎の高さ(ここから下は、頭の動きへの追随を弱める)
+  private face: HeadShape;  // 汎用の頭の立体
+  private relief: number;   // 立体の強さ
+  private patches: { [name: string]: Patch } = {};
   private neck: Box;
-  private hairTop: number;  // 髪の根元の高さ
+  private strands = new Map<PuppetLayer, Strand>();
   private eyes: { [side: string]: Eye } = {};
   private mouth: Mouth = null;
   private parts: Part[] = [];
@@ -80,9 +83,6 @@ export class PuppetRenderer {
   private shapes: { [key: string]: Mesh } = {};   // 切り抜き用の形
   private fill: WebGLTexture = null;              // 口の中の地の色
   private generation = 0;
-  // 髪の振り子(根元側と毛先側の角度と速さ)
-  private root = { angle: 0, speed: 0 };
-  private tip = { angle: 0, speed: 0 };
   private lastYaw: number = null;  // 首を振る速さ(髪が遅れてなびく向きと大きさに使う)
   private yawSpeed = 0;
   private shape: ExpressionShape = emptyShape(); // 表情は急に切り替えず、少し遅れて追いつく
@@ -115,14 +115,19 @@ export class PuppetRenderer {
     // 顔に髪・帽子を少し足した範囲をアップの構図にする
     let around = boxes(layer => !['body', 'neck', 'hairBack', 'hairSide'].includes(layer.role)) || headBox;
     this.head = expand(merge(headBox, { x: headBox.x, y: around.y, w: headBox.w, h: headBox.y + headBox.h - around.y }), 0.18);
-    this.pivot = { x: headBox.x + headBox.w / 2, y: headBox.y + headBox.h * 0.98 };
-    this.center = { x: headBox.x + headBox.w / 2, y: headBox.y + headBox.h * 0.55 };
-    this.radius = { x: headBox.w * 0.62, y: headBox.h * 0.75 };
+    this.jaw = headBox.y + headBox.h * 0.98;
     this.neck = boxes(layer => layer.role === 'neck') || { x: headBox.x, y: headBox.y + headBox.h * 0.85, w: headBox.w, h: headBox.h * 0.3 };
-    this.hairTop = headBox.y + headBox.h * 0.1;
+    // 首を傾ける中心は、顎ではなく首の途中に置く。傾けると顎も少し横へ動く
+    let below = Math.min(headBox.h * 0.3, Math.max(0, this.neck.y + this.neck.h - this.jaw));
+    this.pivot = { x: headBox.x + headBox.w / 2, y: this.jaw + below * 0.4 };
+    let faceIndex = this.layers.findIndex(layer => layer.role === 'face');
+    this.face = makeHead(headBox, 0 <= faceIndex && face.h === this.layers[faceIndex].h ? this.outline(faceIndex) : null);
+    this.relief = Number.isFinite(this.config.relief) ? this.config.relief : 1;
+    for (let layer of this.layers) if (SWAY[layer.role]) this.strands.set(layer, this.makeStrand(layer));
 
     for (let side of ['L', 'R'] as PuppetSide[]) this.eyes[side] = this.makeEye(side);
     this.mouth = this.makeMouth();
+    this.makePatches();
   }
 
   get headBox(): Box { return this.head; }
@@ -237,7 +242,7 @@ export class PuppetRenderer {
     } else if (role === 'brow') {
       let lift = -m.browUp * 6 * u + (1 - Math.min(m.openL, m.openR)) * 2 * u;
       // 内側(顔の中心に近い側)ほど大きく動かして角度を付ける
-      let innerAtRight = layer.x + layer.w / 2 < this.center.x;
+      let innerAtRight = layer.x + layer.w / 2 < this.face.x;
       local = (x, y, out) => {
         let t = Math.min(1, Math.max(0, (x - layer.x) / Math.max(1, layer.w)));
         let inner = innerAtRight ? t : 1 - t;
@@ -256,7 +261,7 @@ export class PuppetRenderer {
       local = (x, y, out) => { out[0] = x; out[1] = y - m.cheek * 3 * u; };
     } else if (role === 'face' && this.mouth) {
       // 口を開くと、顎が少し下がる
-      let from = at(this.mouth.upper, this.center.x), length = Math.max(1, this.pivot.y - from);
+      let from = at(this.mouth.upper, this.face.x), length = Math.max(1, this.jaw - from);
       local = (x, y, out) => { out[0] = x; out[1] = y + smooth((y - from) / length) * m.mouth * 6 * u; };
     }
     return (x, y, out) => {
@@ -285,45 +290,51 @@ export class PuppetRenderer {
       out[1] = bottom + (y - bottom) * (1 + breath * 0.004);
       return;
     }
-    // 顎(pivot)より下は、頭の動きへの追随を弱める。首は下端で体に残し、
-    // 肩にかかる後ろ髪・横髪や耳・顎まわりも下ほど控えめにして、首周りが一緒に動く感じを減らす
     let bottomOfNeck = this.neck.y + this.neck.h;
-    let follow = headFollow(role, y, this.pivot.y, bottomOfNeck);
-    if (layer?.follow !== undefined) follow *= layer.follow;
-    // 呼吸の上下は従来通り(頭が静止しているときの描画を変えない)
-    let breathFollow = role === 'neck'
-      ? smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.pivot.y)) : 1;
-    let sway = SWAY[role];
-    if (sway) {
-      let t = Math.max(0, (y - this.hairTop) / (this.pivot.y + this.radius.y - this.hairTop));
-      // 毛束(レイヤー)ごとに、長さと位相を変える。長い束は大きく、短い束は小さく、揺れの遅れも少しずつ違う
-      let [lag, phase] = layer ? strand(layer.name) : [1, 0];
-      let length = layer && layer.h ? Math.min(1.15, Math.max(0.5, layer.h / Math.max(1, this.pivot.y + this.radius.y - this.hairTop) * 1.6)) : 1;
-      let wind = Math.sin(view.time * 1.3 + x / u * 0.018 + phase) * 0.008;
-      x += sway * (this.root.angle * t * t + (this.tip.angle * lag * length + wind) * t * t * t) * this.radius.y * 1.6;
-    }
-    // 目は向きによる遠近で幅を変える。奥側の目は細く、手前の目はわずかに広げる(顔の面に沿った見え方)
-    if (side && m.yaw && EYE_ROLES.has(role)) {
-      let eye = this.eyes[side];
-      if (eye) {
-        let far = (m.yaw > 0 ? 'R' : 'L') === side;
-        let scale = 1 + (far ? -0.22 : 0.06) * Math.abs(m.yaw) * follow;
-        let cx = (eye.left + eye.right) / 2;
-        x = cx + (x - cx) * scale;
-      }
-    }
-
     let depth = layer?.depth || this.depthTable[role] || this.depthTable.body;
-    let nx = (x - this.center.x) / this.radius.x, ny = (y - this.center.y) / this.radius.y;
-    let z = (depth.z + depth.bulge * (FEATURE.has(role) ? FEATURE_SURFACE : SURFACE) * Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny * 0.6))) * this.radius.x;
-    let yaw = m.yaw * this.yawMax * follow, pitch = m.pitch * this.pitchMax * follow;
-    let px = this.center.x + (x - this.center.x) * Math.cos(yaw) + z * Math.sin(yaw) + m.yaw * 5 * u * follow;
-    let py = this.center.y + (y - this.center.y) * Math.cos(pitch) + z * Math.sin(pitch) + m.pitch * 14 * u * follow; // うなずきが分かるように下げる
+    if (role === 'neck') {
+      // 首の上端は頭の付け根なので、顎ほど横へずれない。頭と一緒に動いた位置と、体に残った位置を、高さで混ぜて曲げる
+      let blend = headFollow('neck', y, this.jaw, bottomOfNeck) * (layer?.follow ?? 1);
+      this.moveHead(x, y, depth.z, 1, m, out);
+      let dx = out[0] - x;
+      // 上下は顎と同じだけ動かす(付け根のままだと、上を向いたときに顎と首の間が空く)
+      this.moveHead(x, y, faceDepth(this.face, this.face.x, this.jaw), 1, m, out);
+      out[0] = x + dx * blend;
+      out[1] = y + (out[1] - y - Math.abs(m.yaw) * 8 * u) * blend // 横向きでは少し持ち上げ、顎の付け根の隙間を塞ぐ
+        + breath * 1.2 * u * smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.jaw));
+      return;
+    }
+    // 顎より下は、頭の動きへの追随を弱める。肩にかかる後ろ髪・横髪や耳・顎まわりを下ほど控えめにして、首周りが一緒に動く感じを減らす
+    let follow = headFollow(role, y, this.jaw, bottomOfNeck) * (layer?.follow ?? 1);
+    let surface = this.depthAt(x, y, role, side); // 奥行きは、揺れる前の位置で決める
+    let strand = SWAY[role] && this.strands.get(layer);
+    if (strand) {
+      let t = Math.max(0, (y - strand.top) / strand.length);
+      let wind = Math.sin(view.time * 1.3 + strand.phase) * 0.012;
+      x += SWAY[role] * (strand.root.angle * t * t + (strand.tip.angle + wind) * t * t * t) * strand.length;
+    }
+    this.moveHead(x, y, depth.z + depth.bulge * surface, follow, m, out);
+    out[1] += breath * 1.2 * u;
+  }
 
+  // 頭の向き(yaw / pitch)と傾き(roll)
+  private moveHead(x: number, y: number, z: number, follow: number, m: Parameters, out: number[]) {
+    let u = this.unit;
+    turn(this.face, x, y, z * this.relief, m.yaw * this.yawMax * follow, m.pitch * this.pitchMax * follow, out);
     let roll = m.roll * follow;
-    let dx = px - this.pivot.x, dy = py - this.pivot.y;
+    let dx = out[0] + m.yaw * 8 * u * follow - this.pivot.x;
+    let dy = out[1] + m.pitch * 8 * u * follow - this.pivot.y; // うなずきが分かるように下げる
     out[0] = this.pivot.x + dx * Math.cos(roll) - dy * Math.sin(roll);
-    out[1] = this.pivot.y + dx * Math.sin(roll) + dy * Math.cos(roll) + breath * 1.2 * u * breathFollow;
+    out[1] = this.pivot.y + dx * Math.sin(roll) + dy * Math.cos(roll);
+  }
+
+  // その点の面の奥行き。目・眉・口・鼻は、まとまりの中心の奥行きを基準に、丸みを少し弱めて形を保つ
+  private depthAt(x: number, y: number, role: PuppetRole, side: string): number {
+    if (!ON_FACE.has(role)) return skullDepth(this.face, x, y);
+    let z = faceDepth(this.face, x, y);
+    let kind = PATCH[role];
+    let patch = kind && this.patches[kind === 'eye' || kind === 'brow' ? kind + side : kind];
+    return patch ? patch.z + (z - patch.z) * patch.keep : z;
   }
 
   // ---- 口の差分 ----
@@ -355,21 +366,77 @@ export class PuppetRenderer {
     return new Set(this.layers.filter(layer => !layer.hidden && parts.includes(layer.role) && (role === 'mouthShape' || layer.side === side)).map(layer => layer.name));
   }
 
-  // 髪の振り子を進める。頭が動くと、髪は少し残ってから追いつく
+  // 髪の振り子を、毛束ごとに進める。頭が動くと、髪は少し残ってから追いつく。長い束ほどゆっくり揺れる
   private swing(m: Parameters, view: PuppetView) {
     let dt = Number.isFinite(view.delta) ? Math.min(0.05, Math.max(0.001, view.delta)) : 0.033;
     // 首を振る速さ(1秒あたりの yaw の変化)をならして求める。頭を右へ振ると、髪は遅れて左へなびく
     let speed = this.lastYaw === null || !Number.isFinite(m.yaw) ? 0 : (m.yaw - this.lastYaw) / dt;
     this.lastYaw = Number.isFinite(m.yaw) ? m.yaw : null;
     this.yawSpeed += (speed - this.yawSpeed) * Math.min(1, dt / 0.06);
-    let drag = Math.max(-0.09, Math.min(0.09, -this.yawSpeed * 0.007));
-    let rest = -m.yaw * 0.05 - m.roll * 0.3 + drag; // 髪が落ち着く向き(首を傾けた分は、重力で下へ垂れる)
-    let step = (item: { angle: number, speed: number }, goal: number, stiffness: number, damping: number) => {
+    let drag = Math.max(-0.12, Math.min(0.12, -this.yawSpeed * 0.009));
+    let rest = -m.yaw * 0.04 + m.roll * 0.3 + drag; // 髪が落ち着く向き(首を傾けた分は、頭の傾きを打ち消す側=真下へ垂れる)
+    let step = (item: Swing, goal: number, stiffness: number, damping: number) => {
       item.speed += ((goal - item.angle) * stiffness - item.speed * damping) * dt;
       item.angle += item.speed * dt;
     };
-    step(this.root, rest, 55, 6.5);
-    step(this.tip, this.root.angle * 1.4 - rest * 0.4, 35, 4.5);
+    for (let strand of new Set(this.strands.values())) {
+      let pace = Math.min(1.8, Math.max(0.7, 1.6 * this.face.half / strand.length)); // 短い束ほど速い
+      step(strand.root, rest, 55 * pace, 6.5 * Math.sqrt(pace));
+      step(strand.tip, strand.root.angle * 1.4 - rest * 0.4, 35 * pace, 4.5 * Math.sqrt(pace));
+    }
+  }
+
+  private makeStrand(layer: PuppetLayer): Strand {
+    // 光沢・影は、いちばん広く重なっている髪の束と一緒に動かす(別々に揺れると、髪からずれる)
+    if (layer.role === 'hairHighlight' || layer.role === 'hairShadow') {
+      let overlap = (other: PuppetLayer) => Math.max(0, Math.min(layer.x + layer.w, other.x + other.w) - Math.max(layer.x, other.x))
+        * Math.max(0, Math.min(layer.y + layer.h, other.y + other.h) - Math.max(layer.y, other.y));
+      let base = this.layers.filter(other => !other.hidden && (other.role === 'hairFront' || other.role === 'hairSide' || other.role === 'hairBack') && overlap(other))
+        .sort((a, b) => (a.role === 'hairBack' ? 1 : 0) - (b.role === 'hairBack' ? 1 : 0) || overlap(b) - overlap(a))[0];
+      if (base) {
+        if (!this.strands.has(base)) this.strands.set(base, this.makeStrand(base));
+        return this.strands.get(base);
+      }
+    }
+    let bottom = layer.y + layer.h;
+    // 根元の指定がなければレイヤーの上端。ただし頭のてっぺんの髪は頭に張り付いているので、生え際より上は揺らさない
+    let top = layer.root ? layer.root.y : Math.max(layer.y, this.face.top + this.face.height * 0.1);
+    top = Math.min(top, bottom - layer.h * 0.2);
+    return {
+      top: top, length: Math.max(1, bottom - top), phase: phaseOf(layer.name),
+      root: { angle: 0, speed: 0 }, tip: { angle: 0, speed: 0 },
+    };
+  }
+
+  // 目・眉・口・鼻の中心と、その奥行き
+  private makePatches() {
+    for (let name of ['eyeL', 'eyeR', 'browL', 'browR', 'mouth', 'nose'] as PatchName[]) {
+      let kind = name.replace(/[LR]$/, ''), side = name.slice(kind.length);
+      let found = this.layers.filter(layer => !layer.hidden && PATCH[layer.role] === kind && (!side || layer.side === side));
+      let white = found.filter(layer => layer.role === 'eyeWhite');
+      let box = union(white.length ? white : found);
+      if (!box) continue;
+      let x = box.x + box.w / 2, y = box.y + box.h / 2;
+      this.patches[name] = { x: x, y: y, z: faceDepth(this.face, x, y), keep: KEEP[kind] };
+    }
+  }
+
+  // 顔の絵の、行ごとの左右の端
+  private outline(index: number): { left: number[], right: number[] } {
+    let layer = this.layers[index], data = pixels(this.images[index]);
+    if (!data) return null;
+    let left: number[] = [], right: number[] = [];
+    for (let y = 0; y < data.height; y++) {
+      let first = NaN, last = NaN;
+      for (let x = 0; x < data.width; x++) {
+        if (data.data[(y * data.width + x) * 4 + 3] < 128) continue;
+        if (isNaN(first)) first = x;
+        last = x;
+      }
+      left.push(layer.x + first);
+      right.push(layer.x + last);
+    }
+    return { left: left, right: right };
   }
 
   // ---- 目 ----
@@ -549,8 +616,8 @@ export class PuppetRenderer {
 
   // 絵を WebGL に入れ、網目を作る
   private upload(gl: PuppetGL) {
-    let cell = 14 * this.unit;
     this.parts = this.layers.map((layer, index) => {
+      let cell = (ON_FACE.has(layer.role) ? 9 : 14) * this.unit; // 顔の面は、丸みが滑らかに出るよう細かく分ける
       let columns = Math.min(40, Math.max(4, Math.round(layer.w / cell)));
       let rows = Math.min(40, Math.max(4, Math.round(layer.h / cell)));
       return { layer: layer, mesh: new Mesh(layer.x, layer.y, layer.w, layer.h, columns, rows), texture: gl.texture(this.images[index]) };
@@ -637,6 +704,13 @@ function averageColor(image: ImageBitmap): string {
 
 function at(line: Line, x: number): number {
   return line.values[Math.min(line.values.length - 1, Math.max(0, Math.round(x - line.left)))];
+}
+
+// 名前から、風の揺れの位相(0〜2π)を決める。同じ名前なら毎回同じ
+function phaseOf(name: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < name.length; i++) hash = Math.imul(hash ^ name.charCodeAt(i), 16777619);
+  return ((hash >>> 0) % 1000) / 1000 * Math.PI * 2;
 }
 
 // 0〜1 の範囲に収めて、端をなめらかにする

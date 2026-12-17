@@ -91,6 +91,7 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
       layer.variant = override?.variant ?? variant?.variant;
     }
     if (override?.depth) layer.depth = override.depth;
+    if (override?.root) layer.root = { x: override.root.x * scale, y: override.root.y * scale };
     if (override?.follow !== undefined) layer.follow = override.follow;
     layers.push(layer);
   }

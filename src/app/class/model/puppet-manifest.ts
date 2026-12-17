@@ -4,7 +4,8 @@
 //   { "layers": [ ... ], "config": { "yaw": 27, "mouth": { "closed": 0.1 } } }
 //   { "layers": { "mouth__a": { "replace_ids": [...] } } }
 // 1件の項目: id(または name / layer: レイヤー名)、role、group(head / neck / body)、side(L / R)、
-//   variant_of、variant、replace_ids(または replaces)、hidden、depth({z, bulge})、follow(0〜1)
+//   variant_of、variant、replace_ids(または replaces)、hidden、depth({z, bulge})、follow(0〜1)、
+//   root_anchor([x, y]: 揺れの根元。PSD の座標)
 import { PUPPET_ROLES, PuppetConfig, PuppetGroup, PuppetRole, PuppetSide } from './puppet-format';
 
 export interface LayerOverride {
@@ -17,6 +18,7 @@ export interface LayerOverride {
   hidden?: boolean;
   depth?: { z: number, bulge: number };
   follow?: number;
+  root?: { x: number, y: number };
 }
 
 export interface PuppetManifest {
@@ -55,6 +57,8 @@ export function parseManifest(source: any): PuppetManifest {
     if (Array.isArray(replaces)) override.replaces = replaces.map(String);
     if (typeof item.hidden === 'boolean') override.hidden = item.hidden;
     if (item.depth && Number.isFinite(item.depth.z) && Number.isFinite(item.depth.bulge)) override.depth = { z: item.depth.z, bulge: item.depth.bulge };
+    let root = item.root_anchor ?? item.root;
+    if (Array.isArray(root) && Number.isFinite(root[0]) && Number.isFinite(root[1])) override.root = { x: root[0], y: root[1] };
     if (Number.isFinite(item.follow)) override.follow = Math.min(1, Math.max(0, item.follow));
     manifest.layers[key] = override;
   }

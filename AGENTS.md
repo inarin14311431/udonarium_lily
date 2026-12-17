@@ -60,10 +60,13 @@ AI(Claude Code など)が編集するときの前提・構成・約束ごとを�
 | --- | --- |
 | `puppet-expression.ts` | 2Dの顔で選べる表情と、表情名から顔の形への変換(three を使わない。VRM と同じ `faceExpression` の選択・同期をそのまま使う)。`*.spec.ts` にテストがある |
 | `puppet-format.ts` | 独自形式 `.p2d` の定義(three を使わない)。`PuppetRole` はレイヤー名から決める役割(`roleOf`) |
-| `psd-to-puppet.ts` | PSD → `.p2d`。**ブラウザの中だけで変換**し、元の PSD は送らない |
+| `psd-to-puppet.ts` | PSD → `.p2d`。**ブラウザの中だけで変換**し、元の PSD は送らない。レイヤーマスクとクリッピングは、**絵に焼き込まず**別に持つ(`PuppetLayer.mask` / `clip`)。瞳を動かしたときに、マスクの外の描き足しが要るため。フォルダのマスクには未対応 |
+| `puppet-window.ts` | マスクとクリッピングを、レイヤーごとの「見せる範囲」の絵にまとめる。描画では瞳だけが動き、範囲(目の開口部)は動かない |
 | `puppet-gl.ts` | WebGL2 の共有コンテキスト、メッシュ(格子)の変形、テクスチャ、ステンシルのマスク |
 | `puppet-renderer.ts` | 2Dの顔の描画。顔の向き(最大 yaw 28°・pitch 14°)は `puppet-head.ts` の立体に絵をのせて回す。役割ごとの奥行きは `DEPTH`。首は上端が頭・下端が体に付き、髪は毛束(レイヤー)ごとの振り子で揺れる。呼び出しは `renderer.draw(canvas, motion, {zoom, time, delta})` |
-| `puppet-head.ts` | 顔の特徴を持たない汎用の頭の立体(純粋な計算)。顔の絵の輪郭を行ごとに測り、中心線と輪郭の線の奥行き(`CENTER` / `EDGE`)から面を作る。**キャラクター専用の数値を入れない**。面が裏返らないことを `*.spec.ts` で確かめている |
+| `puppet-head.ts` | 顔の特徴を持たない汎用の頭の立体(純粋な計算)。顔の絵の輪郭を行ごとに測り、中心線と輪郭の線の奥行き(`CENTER` / `EDGE`)から面を作る。**キャラクター専用の数値を入れない**。面が裏返らないことを `*.spec.ts` で確かめている。面の傾きを、最大角(左右と上下を同時に回した場合)でも裏返らない上限(`slopeLimit`)に抑える |
+| `puppet-mesh-check.ts` | 網目の三角形の、裏返りと潰れの検査(純粋な計算)。テストと試験ページで使う |
+| `puppet-keyform.ts` | キャラクター固有の角度別の補正(キーフォーム)。標準の変形の後に足す。データが無ければ標準のまま。書き方は `tools/puppet-lab/KEYFORMS.md` |
 | `puppet-variant.ts` | 描き込み済みの差分(`mouth__closed`、`eye_L__half` など)を、口と目の開きから選ぶ |
 | `puppet-manifest.ts` | PSD に添える manifest.json(任意)の読み込み。`replace_ids`・`group`(head/neck/body)・`depth`・`follow`・`root_anchor`(毛束の根元)・`config` |
 

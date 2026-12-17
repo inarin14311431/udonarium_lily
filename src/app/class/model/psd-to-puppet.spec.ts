@@ -38,4 +38,13 @@ describe('psd-to-puppet のレイヤーの並び', () => {
     expect(flat.length).toBe(1);
     expect(flat[0].opacity).toBeCloseTo(0.2);
   });
+
+  it('クリッピング先は、同じフォルダの、すぐ奥にあるクリッピングでないレイヤー', () => {
+    let image = { width: 1, height: 1 };
+    let cavity: any = { name: 'cavity', imageData: image }, teeth: any = { name: 'teeth', clipping: true, imageData: image }, tongue: any = { name: 'tongue', clipping: true, imageData: image };
+    let flat = flattenPsdLayers([{ name: 'face', imageData: image }, cavity, teeth, tongue], false);
+    expect(flat.map(item => item.base?.name)).toEqual([undefined, undefined, 'cavity', 'cavity']);
+    let reversed = flattenPsdLayers([tongue, teeth, cavity, { name: 'face', imageData: image }], true);
+    expect(reversed.map(item => item.base?.name)).toEqual([undefined, undefined, 'cavity', 'cavity']);
+  });
 });

@@ -4,6 +4,8 @@
 // 画像はレイヤーごとに、不透明な範囲だけを切り出した PNG か WebP。位置はヘッダーの x, y(キャンバス上の左上)。
 // レイヤーは PSD と同じく、奥から手前の順に並べる。
 
+import { KeyformData } from './puppet-keyform';
+
 export const PUPPET_MAGIC = 'P2D1';
 export const PUPPET_VERSION = 1;
 
@@ -50,8 +52,13 @@ export interface PuppetLayer {
   replaces?: string[];    // この差分を描くとき、描かないレイヤーの名前
   depth?: { z: number, bulge: number }; // 奥行きの上書き
   root?: { x: number, y: number }; // 揺れの根元(絵の座標)。省略時はレイヤーの上端
+  mask?: number;          // PSD のレイヤーマスク(header.masks の番号)。絵とは別に持ち、描くときに掛ける
+  clip?: number;          // PSD のクリッピング先(header.layers の番号)。その絵の内側だけに描く
   follow?: number;        // 頭の動きへの追随率の上書き(0〜1)
 }
+
+// レイヤーマスク。画像の透明度がマスクの濃さ。範囲の外は outside(0 か 1)
+export interface PuppetMask { x: number; y: number; w: number; h: number; outside: number; offset: number; length: number; mime: string; }
 
 // 設定データ。役割ごとの奥行きや、向きの最大角を、コードを直さず差し替えられる(どれも省略可)
 export interface PuppetConfig {
@@ -71,11 +78,28 @@ export interface PuppetHeader {
   height: number;
   layers: PuppetLayer[];
   config?: PuppetConfig;
+  masks?: PuppetMask[];
+  keyforms?: KeyformData; // キャラクター固有の角度別の補正(puppet-keyform.ts)
 }
 
 export interface Puppet {
   header: PuppetHeader;
   images: ImageBitmap[]; // layers と同じ順
+  masks?: ImageBitmap[]; // header.masks と同じ順
+}
+
+// 「hair_side_L_cheek_gold」のように、先頭の語が部位を表す名前。後ろの語(cheek・flip・cap など)は毛束の呼び名なので、先頭を優先する
+const HAIR_WORDS: [PuppetRole, RegExp][] = [
+  ['hairHighlight', /^(highlight|hl|ring|gloss)$/], ['hairShadow', /^shadow$/],
+  ['hat', /^(ribbon|pin|hairpin|clip|band|accessory|ornament)$/],
+  ['hairBack', /^(back|rear|nape)$/], ['hairSide', /^(side|sidelock|temple)$/],
+];
+
+function structuredRole(text: string): PuppetRole {
+  let words = text.split('/').pop().toLowerCase().split(/[^a-z0-9]+/).filter(word => word);
+  if (words[0] !== 'hair') return null;
+  for (let [role, pattern] of HAIR_WORDS) if (words.some(word => pattern.test(word))) return role;
+  return 'hairFront';
 }
 
 // 役割の判定。上から順に試し、最初に当てはまったものを使う。日本語の名前(Live2D-Parts-Splitter の名前を含む)と英語の名前を受け付ける
@@ -84,27 +108,27 @@ const RULES: [PuppetRole, RegExp][] = [
   ['hairHighlight', /髪ハイライト|天使の輪|hair.?h(igh)?l(ight)?|angel.?ring/i],
   ['hairShadow', /前髪.*影|影.*前髪|髪.*影|影.*髪|sh(adow)?.?bang|hair.?shadow/i],
   ['pupil', /瞳孔|pupil/i],
-  ['iris', /虹彩|瞳|iris/i],
+  ['iris', /虹彩|瞳|(^|[^a-z]|eye)iris/i],
   ['eyeWhite', /白目|sclera|eye.?white/i],
-  ['lashLower', /下まつ毛|下睫毛|涙袋|lash.?low|lower.?lash/i],
-  ['lashUpper', /上まつ毛|上睫毛|まつ毛|睫毛|アイライン|lash|eyeliner/i],
+  ['lashLower', /下まつ毛|下睫毛|涙袋|lash.?low|lower.?(eye.?)?lash/i],
+  ['lashUpper', /上まつ毛|上睫毛|まつ毛|睫毛|アイライン|(^|[^a-z]|eye|upper)lash|eyeliner/i],
   ['crease', /二重|crease/i],
-  ['brow', /眉|brow/i],
+  ['brow', /眉|(^|[^a-z]|eye)brow(?!n)/i],
   ['teethLower', /下の歯|teeth.?low|lower.?teeth/i],
   ['teethUpper', /歯|teeth/i],
   ['tongue', /舌|tongue/i],
   ['mouthInside', /口内|口の中|mouth.?(in|cavity)/i],
   ['lipLower', /下唇|lip.?low|lower.?lip/i],
-  ['lipUpper', /上唇|唇|lip/i],
-  ['blush', /頬|チーク|blush|cheek/i],
+  ['lipUpper', /上唇|唇|(^|[^a-z]|upper)lip/i],
+  ['blush', /頬|チーク|blush|(^|[^a-z])cheek/i],
   ['nose', /鼻|nose/i],
-  ['ear', /耳|ear/i],
-  ['hat', /帽子|ベレー|頭飾り|サングラス|メガネ|眼鏡|ピアス|イヤリング|ヘッドホン|hat|beret|cap\b|sunglasses|glasses|earring|headphone/i],
+  ['ear', /耳|(^|[^a-z])ear/i],
+  ['hat', /帽子|ベレー|頭飾り|サングラス|メガネ|眼鏡|ピアス|イヤリング|ヘッドホン|(^|[^a-z])(hat|cap)($|[^a-z])|beret|sunglasses|glasses|earring|headphone/i],
   ['hairBack', /後ろ髪|後髪|髪.*後|hair.?back|back.?hair/i],
   ['hairSide', /横髪|もみあげ|side.?(hair|lock)|temple|(^|[\/_\s])side($|[_\s])/i], // side_L_front のような名前も
   ['hairFront', /前髪|頭頂|アホ毛|ヘアピン|髪|bang|crown|ahoge|hair/i],
-  ['neck', /首|顎|neck|chin/i],
-  ['face', /顔|輪郭|face|skin/i],
+  ['neck', /首|顎|neck|(^|[^a-z])chin/i],
+  ['face', /顔|輪郭|(^|[^a-z])(face|skin)/i],
 ];
 
 // 衣装側(体)として扱う言葉。首元のガード・金具は、名前に「首」(neck)があっても体
@@ -118,12 +142,14 @@ export function variantOf(name: string): { family: string, variant: string } {
 }
 
 export function roleOf(name: string): { role: PuppetRole, side: PuppetSide } {
-  let text = name.normalize('NFKC');
+  let text = name.normalize('NFKC').replace(/([a-z0-9])([A-Z])/g, '$1_$2'); // UpperLip のような名前も、語の境目で切る
   let variant = variantOf(text);
   if (variant) {
     if (/^(mouth|口)/i.test(variant.family)) return { role: 'mouthShape', side: '' };
     if (/^(eye|目)/i.test(variant.family)) return { role: 'eyeShape', side: sideOf(variant.family) };
   }
+  let structured = structuredRole(text);
+  if (structured) return { role: structured, side: sideOf(text) };
   let role: PuppetRole = 'body';
   // 首の影・首元のリボンは体として扱う
   if (!BODY_WORDS.test(text) || /顎|chin/i.test(text)) {
@@ -154,18 +180,30 @@ export function blendOf(mode: string): PuppetBlend {
 }
 
 // 1つのファイルにまとめる
-export async function encodePuppet(header: Omit<PuppetHeader, 'format' | 'version'>, images: Blob[]): Promise<Blob> {
+export async function encodePuppet(header: Omit<PuppetHeader, 'format' | 'version'>, images: Blob[], masks: Blob[] = []): Promise<Blob> {
   let offset = 0;
-  let layers = header.layers.map((layer, index) => {
-    let item = { ...layer, offset: offset, length: images[index].size, mime: images[index].type || 'image/png' };
-    offset += images[index].size;
-    return item;
-  });
-  let json = new TextEncoder().encode(JSON.stringify({ ...header, format: 'p2d', version: PUPPET_VERSION, layers: layers }));
+  let place = <T>(item: T, image: Blob) => {
+    let placed = { ...item, offset: offset, length: image.size, mime: image.type || 'image/png' };
+    offset += image.size;
+    return placed;
+  };
+  let layers = header.layers.map((layer, index) => place(layer, images[index]));
+  let packed = masks.map((mask, index) => place(header.masks[index], mask)); // 古いエンジンは読み飛ばす
+  let json = new TextEncoder().encode(JSON.stringify({ ...header, format: 'p2d', version: PUPPET_VERSION, layers: layers, masks: packed.length ? packed : undefined }));
   let head = new Uint8Array(8);
   head.set(new TextEncoder().encode(PUPPET_MAGIC), 0);
   new DataView(head.buffer).setUint32(4, json.byteLength, true);
-  return new Blob([head, json, ...images], { type: 'application/octet-stream' });
+  return new Blob([head, json, ...images, ...masks], { type: 'application/octet-stream' });
+}
+
+// 画像はそのままで、ヘッダーの設定だけを差し替えた .p2d を作る
+export function replaceHeader(data: ArrayBuffer, patch: Partial<Pick<PuppetHeader, 'config' | 'keyforms'>>): Blob {
+  let { header, imageStart } = readPuppetHeader(data);
+  let json = new TextEncoder().encode(JSON.stringify({ ...header, ...patch }));
+  let head = new Uint8Array(8);
+  head.set(new TextEncoder().encode(PUPPET_MAGIC), 0);
+  new DataView(head.buffer).setUint32(4, json.byteLength, true);
+  return new Blob([head, json, new Uint8Array(data, imageStart)], { type: 'application/octet-stream' });
 }
 
 export function isPuppetData(data: ArrayBuffer): boolean {
@@ -191,7 +229,8 @@ export function readPuppetHeader(data: ArrayBuffer): { header: PuppetHeader, ima
     throw new Error('unsupported p2d header');
   }
   let imageBytes = data.byteLength - (8 + length);
-  for (let layer of header.layers) {
+  if (header.masks !== undefined && (!Array.isArray(header.masks) || MAX_LAYERS < header.masks.length)) throw new Error('broken p2d masks');
+  for (let layer of [...header.layers, ...(header.masks || [])]) {
     if (!layer || !Number.isSafeInteger(layer.offset) || !Number.isSafeInteger(layer.length)
       || layer.offset < 0 || layer.length < 0 || imageBytes < layer.offset + layer.length
       || !IMAGE_MIMES.has(layer.mime)) {
@@ -203,9 +242,7 @@ export function readPuppetHeader(data: ArrayBuffer): { header: PuppetHeader, ima
 
 export async function decodePuppet(data: ArrayBuffer): Promise<Puppet> {
   let { header, imageStart } = readPuppetHeader(data);
-  let images = await Promise.all(header.layers.map(layer => {
-    let blob = new Blob([new Uint8Array(data, imageStart + layer.offset, layer.length)], { type: layer.mime });
-    return createImageBitmap(blob);
-  }));
-  return { header: header, images: images };
+  let read = (items: { offset: number, length: number, mime: string }[]) => Promise.all(items.map(item =>
+    createImageBitmap(new Blob([new Uint8Array(data, imageStart + item.offset, item.length)], { type: item.mime }))));
+  return { header: header, images: await read(header.layers), masks: await read(header.masks || []) };
 }

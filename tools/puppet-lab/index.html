@@ -20,6 +20,10 @@
   .view { position: relative; min-height: 0; border: 1px solid #3a414a; border-radius: 4px; overflow: hidden; background: #fff; }
   .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #flat { object-fit: contain; }
+  #overlay { pointer-events: none; touch-action: none; }
+  .number { width: 70px; background: #1e2227; color: inherit; border: 1px solid #55606d; border-radius: 4px; padding: 2px 4px; }
+  #solo, #target { max-width: 200px; }
+  .box { border: 1px solid #3a414a; border-radius: 4px; padding: 6px; margin-top: 6px; }
   .view .cap { position: absolute; left: 6px; top: 4px; z-index: 1; font-size: 11px; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 3px; color: #fff; }
   #status { color: #ffd479; min-height: 1.4em; }
   .row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 6px; align-items: center; }
@@ -43,7 +47,7 @@
     <h1>2Dの顔 試験ページ</h1>
     <label class="file">PSD / .p2d を選ぶ<input id="pick" type="file" accept=".psd,.p2d,.json" multiple hidden></label>
     <button id="last">前回のファイルを開く</button>
-    <button id="export" disabled title="PSD から作った .p2d を保存します。素材投稿の「2Dの顔」にそのまま使えます">.p2d を書き出す</button>
+    <button id="export" disabled title="いまの設定で .p2d を保存します(研究欄の補正と立体の強さも入ります)。素材投稿の「2Dの顔」にそのまま使えます">.p2d を書き出す</button>
     <button id="shot">いまの絵をPNGで保存</button>
     <span id="fps" class="hint"></span>
   </div>
@@ -51,11 +55,11 @@
   <div id="status"></div>
   <div id="views">
     <div class="view"><span class="cap">元絵(レイヤーをそのまま重ねたもの)</span><canvas id="flat"></canvas></div>
-    <div class="view" id="stagebox"><span class="cap">エンジンの絵(ユドナリウムと同じ描画)</span><canvas id="stage"></canvas></div>
+    <div class="view" id="stagebox"><span class="cap">エンジンの絵(ユドナリウムと同じ描画)</span><canvas id="stage"></canvas><canvas id="overlay"></canvas></div>
   </div>
 </main>
 <aside>
-  <div class="drop">PSD か .p2d をページにドロップ<br>manifest.json も一緒に選ぶと、置き換え先や可動グループを指定できます<br>PSD はこのブラウザの中だけで変換します(送信しません)<div id="manifest" class="hint"></div></div>
+  <div class="drop">PSD か .p2d をページにドロップ<br>manifest.json も一緒に選ぶと、置き換え先や可動グループを指定できます。キーフォームの JSON も読めます<br>PSD はこのブラウザの中だけで変換します(送信しません)<div id="manifest" class="hint"></div></div>
 
   <h2>見た目</h2>
   <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
@@ -71,6 +75,36 @@
   <h2>表情</h2>
   <label class="row"><span>強さ</span><input id="strength" type="range" min="0" max="100" value="100"><span></span></label>
   <div id="expressions"></div>
+
+  <h2>研究: 角度別の補正(キーフォーム)と網目の検査</h2>
+  <div id="angleinfo" class="hint"></div>
+  <div class="bar" style="margin-top:4px">
+    <button data-yaw="-1" data-pitch="0">左 最大</button><button data-yaw="0" data-pitch="0">正面</button><button data-yaw="1" data-pitch="0">右 最大</button>
+    <button data-yaw="0" data-pitch="-1">上 最大</button><button data-yaw="0" data-pitch="1">下 最大</button>
+  </div>
+  <label class="row"><span>立体の強さ</span><input id="relief" type="range" min="0" max="2" step="0.05" value="1"><output id="reliefvalue">1.00</output></label>
+  <button id="reliefreset">立体の強さを元に戻す</button>
+  <label class="row" style="margin-top:4px"><span>1枚だけ表示</span><select id="solo"></select><span></span></label>
+  <label><input id="showmesh" type="checkbox"> 網目を表示(顔。1枚だけ表示のときはそのレイヤー)</label><br>
+  <label><input id="showfold" type="checkbox"> 裏返った三角形を赤で表示</label>
+  <div id="foldinfo" class="hint"></div>
+  <button id="scan">45 通りの角度をまとめて検査</button>
+  <div id="scanresult" class="hint"></div>
+  <div class="box">
+    <label><input id="usekeys" type="checkbox" checked> 補正を使う(外すと標準の変形だけ)</label><br>
+    <label><input id="editkeys" type="checkbox"> 制御点を表示して編集(揺れは止まります)</label>
+    <div id="keyinfo" class="hint">補正なし(標準の変形だけ)</div>
+    <div class="bar" style="margin-top:4px">
+      <button id="template" title="開いているキャラクターの顔・目・口・髪の位置に、補正 0 の点を置きます">標準の点を置く</button>
+      <button id="clearform">この角度の補正を消す</button><button id="savekeys">JSON を書き出す</button>
+    </div>
+    <div id="pointname" style="margin-top:4px">点を選んでいません</div>
+    <div class="bar">変位 x <input id="dx" class="number" type="number" step="1"> y <input id="dy" class="number" type="number" step="1"><button id="deletepoint">点を消す</button></div>
+    <div class="bar" style="margin-top:4px">相手 <select id="target"></select><button id="addpoint">点を足す</button></div>
+    <div class="hint">正面以外で点をドラッグすると、その角度の補正になります。正面では、点の置き場所が動きます。線の根元が、標準の変形での位置です</div>
+  </div>
+  <div class="bar" style="margin-top:6px"><label class="file">この角度の参考絵を重ねる<input id="refpick" type="file" accept="image/*" hidden></label></div>
+  <label class="row"><span>参考絵の濃さ</span><input id="refalpha" type="range" min="0" max="100" value="45"><span></span></label>
 
   <h2>点検</h2>
   <ul id="notes"><li class="hint" style="list-style:none;margin-left:-18px">ファイルを開くと、足りないレイヤーなどをここに出します</li></ul>

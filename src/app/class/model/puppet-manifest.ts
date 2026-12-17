@@ -6,6 +6,8 @@
 // 1件の項目: id(または name / layer: レイヤー名)、role、group(head / neck / body)、side(L / R)、
 //   variant_of、variant、replace_ids(または replaces)、hidden、depth({z, bulge})、follow(0〜1)、
 //   root_anchor([x, y]: 揺れの根元。PSD の座標)
+// いちばん外側に "keyforms" を置くと、角度別の補正も一緒に渡せる(書き方は puppet-keyform.ts)
+import { KeyformData, parseKeyforms } from './puppet-keyform';
 import { PUPPET_ROLES, PuppetConfig, PuppetGroup, PuppetRole, PuppetSide } from './puppet-format';
 
 export interface LayerOverride {
@@ -24,6 +26,7 @@ export interface LayerOverride {
 export interface PuppetManifest {
   layers: { [name: string]: LayerOverride };
   config?: PuppetConfig;
+  keyforms?: KeyformData;
   warnings: string[];
 }
 
@@ -42,7 +45,9 @@ export function parseManifest(source: any): PuppetManifest {
     if (!key) continue;
     let override: LayerOverride = {};
     if (item.role !== undefined) {
-      if (PUPPET_ROLES.includes(item.role)) override.role = item.role;
+      // hair_side のような書き方も、エンジンの役割(hairSide)に直して受け取る
+      let role = String(item.role).replace(/_([a-z])/g, (_, letter) => letter.toUpperCase()) as PuppetRole;
+      if (PUPPET_ROLES.includes(role)) override.role = role;
       // 制作ツール独自の役割名(garment、mouth_state など)は、エンジンの役割ではないので読み飛ばす(名前から判定する)
     }
     if (item.group !== undefined) {
@@ -64,6 +69,11 @@ export function parseManifest(source: any): PuppetManifest {
   }
   if (source && typeof source === 'object' && !Array.isArray(source) && source.config && typeof source.config === 'object') {
     manifest.config = source.config;
+  }
+  if (source?.keyforms) {
+    let read = parseKeyforms(source.keyforms);
+    if (read.data) manifest.keyforms = read.data;
+    manifest.warnings.push(...read.warnings);
   }
   return manifest;
 }

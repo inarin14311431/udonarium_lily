@@ -1,4 +1,6 @@
+import { Mesh } from './puppet-gl';
 import { faceDepth, makeHead, skullDepth, turn } from './puppet-head';
+import { inspectMesh } from './puppet-mesh-check';
 
 describe('puppet-head', () => {
   const head = makeHead({ x: 800, y: 600, w: 480, h: 720 });
@@ -43,5 +45,58 @@ describe('puppet-head', () => {
 
   it('髪の面は、中央が手前で端が奥', () => {
     expect(skullDepth(head, 1040, 800)).toBeGreaterThan(skullDepth(head, 1250, 800));
+  });
+
+  // 実際の顔の輪郭に似せて、こめかみの欠け・細い顎・左右の違い・ぎざぎざを入れた輪郭
+  const contour = () => {
+    let left: number[] = [], right: number[] = [];
+    let shape: [number, number][] = [[0, 0.5], [0.08, 0.82], [0.2, 0.96], [0.45, 1], [0.62, 0.95], [0.76, 0.8], [0.88, 0.5], [0.95, 0.26], [1, 0.06]];
+    for (let i = 0; i <= 720; i++) {
+      let v = i / 720, k = shape.findIndex(item => v <= item[0]) || 1, [a, from] = shape[k - 1], [b, to] = shape[k];
+      let width = (from + (to - from) * (v - a) / (b - a)) * 240, notch = 0.3 < v && v < 0.42 ? 26 : 0;
+      left.push(1040 - width + notch + (i % 9) - 4);
+      right.push(1040 + width * 0.96 - (i % 7) + 3);
+    }
+    return { left: left, right: right };
+  };
+  const inspect = (relief: number) => {
+    let edges = contour(), shaped = makeHead({ x: 800, y: 600, w: 480, h: 720 }, edges, { relief: relief, yaw: RIGHT, pitch: DOWN });
+    let visible = (x: number, y: number) => edges.left[Math.round(y - 600)] <= x && x <= edges.right[Math.round(y - 600)];
+    let total = { folded: 0, smallest: Infinity };
+    for (let a = -4; a <= 4; a++) {
+      for (let b = -2; b <= 2; b++) {
+        let mesh = new Mesh(800, 600, 480, 720, 29, 40);
+        mesh.deform((x, y, out) => turn(shaped, x, y, faceDepth(shaped, x, y), RIGHT * a / 4, DOWN * b / 2, out));
+        let report = inspectMesh(mesh, visible);
+        expect(report.triangles).toBeGreaterThan(1000);
+        total.folded += report.folded.length;
+        total.smallest = Math.min(total.smallest, report.smallest);
+      }
+    }
+    return total;
+  };
+
+  it('実際の顔に近い輪郭で、左右と上下を同時に大きく回しても、網目の三角形が裏返らず、潰れすぎない', () => {
+    for (let relief of [0.8, 1, 1.4, 2, 3]) {
+      let result = inspect(relief);
+      expect(result.folded).toBe(0);
+      expect(result.smallest).toBeGreaterThan(0.08);
+    }
+  });
+
+  it('裏返りを抑えても、標準の強さでは顔の中央の立体感は減らない', () => {
+    let edges = contour(), box = { x: 800, y: 600, w: 480, h: 720 };
+    let free = makeHead(box, edges, { relief: 1, yaw: 0.01, pitch: 0.01 }), kept = makeHead(box, edges, { relief: 1, yaw: RIGHT, pitch: DOWN });
+    expect(faceDepth(kept, 1040, 1040)).toBeGreaterThan(faceDepth(free, 1040, 1040) * 0.97);
+  });
+
+  it('裏返った三角形と、潰れた三角形を数えられる', () => {
+    let mesh = new Mesh(0, 0, 30, 10, 3, 1);
+    mesh.deform((x, y, out) => { out[0] = x === 20 ? 5 : x === 30 ? 6 : x; out[1] = y; });
+    let report = inspectMesh(mesh);
+    expect(report.triangles).toBe(6);
+    expect(report.folded).toEqual([2, 3]);
+    expect(report.squeezed).toEqual([4, 5]);
+    expect(report.smallest).toBeCloseTo(-0.5);
   });
 });

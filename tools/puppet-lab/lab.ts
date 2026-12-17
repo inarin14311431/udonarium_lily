@@ -3,10 +3,13 @@
 import { IdleMotion, FaceMotion } from '../../src/app/class/model/face-motion';
 import { PUPPET_EXPRESSION_NAMES } from '../../src/app/class/model/puppet-expression';
 import { HEAD_GESTURES } from '../../src/app/class/model/head-gesture-data';
-import { decodePuppet, defaultGroup, Puppet, PuppetLayer } from '../../src/app/class/model/puppet-format';
+import { decodePuppet, defaultGroup, Puppet, PuppetLayer, replaceHeader } from '../../src/app/class/model/puppet-format';
 import { parseManifest, PuppetManifest } from '../../src/app/class/model/puppet-manifest';
 import { convertPsd } from '../../src/app/class/model/psd-to-puppet';
+import { KeyformData } from '../../src/app/class/model/puppet-keyform';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
+import { visiblePicture } from '../../src/app/class/model/puppet-window';
+import { Study } from './study';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -41,7 +44,8 @@ async function recall(): Promise<{ name: string, data: ArrayBuffer }> {
 let renderer: PuppetRenderer = null;
 let puppet: Puppet = null;
 let fileName = '';
-let exportBlob: Blob = null; // PSD から作った .p2d
+let exportBlob: Blob = null; // 開いているものの .p2d
+let study: Study = null;
 let manifest: PuppetManifest = null; // 添えた manifest.json
 let lastSource: { name: string, data: ArrayBuffer, kind: 'psd' | 'p2d' } = null;
 const idle = new IdleMotion();
@@ -115,7 +119,7 @@ function buildControls() {
 }
 
 // ---- 読み込み ----
-async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d') {
+async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyforms: KeyformData = null) {
   $('status').textContent = '読み込み中…';
   lastSource = { name: name, data: data, kind: source };
   try {
@@ -125,21 +129,19 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d') {
       let converted = await convertPsd(new File([data], name), name.replace(/\.[^.]+$/, ''), manifest);
       blob = converted.blob;
       notes = converted.warnings;
-      exportBlob = converted.blob;
-    } else {
-      blob = new Blob([data]);
-      exportBlob = null;
-    }
+    } else blob = new Blob([data]);
     let next = await decodePuppet(await blob.arrayBuffer());
     renderer?.dispose();
     renderer = new PuppetRenderer(next);
     puppet = next;
+    exportBlob = blob;
     fileName = name;
     showLayers(next, notes);
     drawFlat(next);
     ($('export') as HTMLButtonElement).disabled = !exportBlob;
     $('title').textContent = `${name}(${next.header.width}×${next.header.height}、${next.header.layers.length} レイヤー)`;
     $('status').textContent = '';
+    study.open(renderer, next, keyforms);
     remember(name, data);
   } catch (e) {
     console.error(e);
@@ -147,22 +149,27 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d') {
   }
 }
 
-// PSD / .p2d と、添える manifest.json(replace_ids や可動グループの指定)を、まとめて受け取る
+// PSD / .p2d と、添える JSON(manifest、またはキーフォーム)を、まとめて受け取る
 async function openFiles(files: FileList | File[]) {
   let list = Array.from(files);
-  let json = list.find(file => /\.json$/i.test(file.name));
   let main = list.find(file => /\.(psd|p2d)$/i.test(file.name));
-  if (json) {
+  let keyforms: any = null, added = false;
+  for (let json of list.filter(file => /\.json$/i.test(file.name))) {
     try {
-      manifest = parseManifest(JSON.parse(await json.text()));
+      let source = JSON.parse(await json.text());
+      if (source?.format === 'p2d-keyforms' || Array.isArray(source?.forms)) { keyforms = source; continue; }
+      manifest = parseManifest(source);
+      added = true;
       $('manifest').textContent = `manifest: ${json.name}(${Object.keys(manifest.layers).length} 件)`;
     } catch (e) {
-      manifest = null;
-      $('manifest').textContent = 'manifest を読めませんでした: ' + (e as Error).message;
+      $('manifest').textContent = `${json.name} を読めませんでした: ` + (e as Error).message;
     }
   }
-  if (main) await open(main.name, await main.arrayBuffer(), /\.p2d$/i.test(main.name) ? 'p2d' : 'psd');
-  else if (json && lastSource) await open(lastSource.name, lastSource.data, lastSource.kind); // manifest だけ足したときは、同じファイルを読み直す
+  if (main) await open(main.name, await main.arrayBuffer(), /\.p2d$/i.test(main.name) ? 'p2d' : 'psd', keyforms);
+  // manifest だけ足したときは、同じファイルを読み直す(編集中の補正は、manifest に補正が無ければ残す)
+  else if (added && lastSource) await open(lastSource.name, lastSource.data, lastSource.kind, keyforms || (manifest.keyforms ? null : study.keyforms));
+  else if (keyforms && renderer) study.load(keyforms);
+  else if (keyforms) $('status').textContent = 'キーフォームは、先に PSD か .p2d を開いてから読み込んでください';
 }
 
 // ---- 役割の一覧と点検 ----
@@ -214,11 +221,12 @@ function drawFlat(next: Puppet) {
   canvas.width = width; canvas.height = height;
   let context = canvas.getContext('2d');
   context.clearRect(0, 0, width, height);
+  let pictures = { layers: next.header.layers, images: next.images, masks: next.header.masks || [], maskImages: next.masks || [] };
   next.header.layers.forEach((layer, index) => {
     if (layer.hidden) return; // 表情差分は、元絵には重ねない
     context.globalAlpha = layer.opacity;
     context.globalCompositeOperation = layer.blend === 'multiply' ? 'multiply' : layer.blend === 'add' ? 'lighter' : layer.blend === 'screen' ? 'screen' : 'source-over';
-    context.drawImage(next.images[index], layer.x, layer.y);
+    context.drawImage(visiblePicture(pictures, index), layer.x, layer.y); // マスクとクリッピングを掛けた絵
   });
   context.globalAlpha = 1; context.globalCompositeOperation = 'source-over';
 }
@@ -248,13 +256,15 @@ function frame(now: number) {
     eyeYaw: values.eyeYaw, eyePitch: values.eyePitch,
     headYaw: values.headYaw, headPitch: values.headPitch, headRoll: values.headRoll,
   };
-  if (($('idle') as HTMLInputElement).checked) {
+  let still = study.editing; // 点を編集している間は、待機の揺れ・マウスの追従・首の傾き・呼吸を止める
+  if (still) motion.headRoll = 0;
+  if (!still && ($('idle') as HTMLInputElement).checked) {
     let wiggle = idle.next(time, true);
     motion.blinkLeft = Math.max(motion.blinkLeft, wiggle.blinkLeft);
     motion.blinkRight = Math.max(motion.blinkRight, wiggle.blinkRight);
     motion.headYaw += wiggle.headYaw; motion.headPitch += wiggle.headPitch; motion.headRoll += wiggle.headRoll;
   }
-  if (($('follow') as HTMLInputElement).checked && pointer.inside) {
+  if (!still && ($('follow') as HTMLInputElement).checked && pointer.inside) {
     motion.headYaw += pointer.x * 22; motion.headPitch += pointer.y * 14;
     motion.eyeYaw += pointer.x * 18; motion.eyePitch += pointer.y * 12;
   }
@@ -264,11 +274,26 @@ function frame(now: number) {
     if (item.seconds <= t) gesture = null;
     else { let offset = item.offset(t); motion.headYaw += offset.yaw; motion.headPitch += offset.pitch; }
   }
-  renderer.draw(stage, motion, { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: time, delta: delta, reference: ($('reference') as HTMLInputElement).checked }, manual);
+  renderer.draw(stage, motion, { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: still ? 0 : time, delta: delta, reference: ($('reference') as HTMLInputElement).checked }, manual);
+  study.draw(now);
 }
 
 function start() {
   buildControls();
+  study = new Study({
+    // つまみの首 左右 ±30 / 上下 ±20 が、エンジンの最大角に当たる
+    setAngle: (yaw, pitch) => {
+      let pose = renderer.pose;
+      for (let [id, value] of [['headYaw', yaw / pose.yawMax * 30], ['headPitch', pitch / pose.pitchMax * 20]] as [string, number][]) {
+        let input = $('s-' + id) as HTMLInputElement;
+        input.value = String(value);
+        input.oninput(null);
+      }
+    },
+    message: text => $('status').textContent = text,
+    download: download,
+    fileName: () => fileName.replace(/\.[^.]+$/, '') || 'puppet',
+  });
   let stage = $('stage');
   stage.onpointermove = event => {
     let box = stage.getBoundingClientRect();
@@ -288,7 +313,8 @@ function start() {
     if (files?.length) openFiles(files);
   });
   $('background').onchange = () => $('stagebox').style.background = ($('background') as HTMLSelectElement).value;
-  $('export').onclick = () => download(exportBlob, fileName.replace(/\.[^.]+$/, '') + '.p2d');
+  // 研究欄で決めた補正と立体の強さも、一緒に入れる
+  $('export').onclick = async () => download(replaceHeader(await exportBlob.arrayBuffer(), study.headerPatch), fileName.replace(/\.[^.]+$/, '') + '.p2d');
   $('shot').onclick = () => ($('stage') as HTMLCanvasElement).toBlob(blob => blob && download(blob, 'puppet-lab.png'));
   $('last').onclick = async () => {
     let item = await recall();

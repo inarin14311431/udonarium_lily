@@ -1,0 +1,402 @@
+// 試験ページの「研究」欄。角度別の補正(キーフォーム)の編集、立体の強さ、網目の表示と検査、レイヤーの単独表示、参考絵の重ね。
+// 研究用なので、ユドナリウム本体には入れない。
+import { Puppet, PuppetConfig } from '../../src/app/class/model/puppet-format';
+import { KeyForm, KeyformData, KeyPoint, parseKeyforms } from '../../src/app/class/model/puppet-keyform';
+import { inspectMesh } from '../../src/app/class/model/puppet-mesh-check';
+import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const checked = (id: string) => ($(id) as HTMLInputElement).checked;
+const TARGETS = ['face', 'eyeL', 'eyeR', 'browL', 'browR', 'nose', 'mouth', 'hairFront', 'hairSideL', 'hairSideR', 'hairBack', 'ear', 'hat', 'head'];
+const COLORS: { [kind: string]: string } = { face: '#ff5c5c', eye: '#3aa0ff', brow: '#b06bff', nose: '#ff9d2e', mouth: '#ff4fb0', hair: '#23b26d' };
+const colorOf = (target: string) => COLORS[Object.keys(COLORS).find(kind => target.startsWith(kind))] || '#888';
+
+interface Host {
+  setAngle(yaw: number, pitch: number): void; // エンジンの角度(度)になるよう、つまみを動かす
+  message(text: string): void;
+  download(blob: Blob, name: string): void;
+  fileName(): string;
+}
+
+export class Study {
+  private renderer: PuppetRenderer = null;
+  private puppet: Puppet = null;
+  private data: KeyformData = null;
+  private selected: string = null;
+  private dragging = false;
+  private adding = false;
+  private references: { yaw: number, pitch: number, image: ImageBitmap }[] = [];
+  private checkedAt = 0;
+
+  constructor(private host: Host) {
+    let overlay = $('overlay') as HTMLCanvasElement;
+    overlay.onpointerdown = event => this.grab(event);
+    overlay.onpointermove = event => { if (this.dragging) this.drag(event); };
+    overlay.onpointerup = overlay.onpointercancel = () => this.dragging = false;
+
+    $('relief').oninput = () => this.showRelief(true);
+    $('reliefreset').onclick = () => { ($('relief') as HTMLInputElement).value = String(this.defaultRelief); this.showRelief(true); };
+    $('usekeys').onchange = () => this.applySwitches();
+    $('solo').onchange = () => this.applySwitches();
+    $('editkeys').onchange = () => { overlay.style.pointerEvents = checked('editkeys') ? 'auto' : 'none'; this.showPoint(); };
+    document.querySelectorAll<HTMLButtonElement>('[data-yaw]').forEach(button => button.onclick = () => {
+      let pose = this.renderer?.pose;
+      if (pose) this.host.setAngle(Number(button.dataset.yaw) * pose.yawMax, Number(button.dataset.pitch) * pose.pitchMax);
+    });
+    $('template').onclick = () => this.makeTemplate();
+    $('clearform').onclick = () => {
+      let form = this.currentForm();
+      if (!form) { this.host.message('この角度には、登録した補正がありません'); return; }
+      this.data.forms.splice(this.data.forms.indexOf(form), 1);
+      this.changed();
+    };
+    $('addpoint').onclick = () => {
+      if (!this.atFront()) { this.host.message('点を足すのは、正面(左右 0・上下 0)で行ってください'); return; }
+      this.adding = true;
+      this.host.message('絵の上をクリックすると、そこに点を足します');
+    };
+    $('deletepoint').onclick = () => {
+      if (!this.data || !this.selected) return;
+      this.data.points = this.data.points.filter(point => point.id !== this.selected);
+      for (let form of this.data.forms) { delete form.offsets?.[this.selected]; delete form.positions?.[this.selected]; }
+      this.selected = null;
+      this.changed();
+    };
+    for (let id of ['dx', 'dy']) $(id).onchange = () => {
+      let point = this.point(), form = point && !this.atFront() && this.ensureForm();
+      let values = [Number(($('dx') as HTMLInputElement).value), Number(($('dy') as HTMLInputElement).value)];
+      if (form && values.every(Number.isFinite)) this.write(form, point, values[0], values[1]);
+    };
+    $('savekeys').onclick = () => {
+      if (!this.data) { this.host.message('書き出す補正がありません'); return; }
+      this.host.download(new Blob([JSON.stringify(this.data, null, 2)], { type: 'application/json' }), this.host.fileName() + '-keyforms.json');
+    };
+    ($('refpick') as HTMLInputElement).onchange = async event => {
+      let input = event.target as HTMLInputElement, file = input.files[0];
+      if (file) await this.addReference(file);
+      input.value = '';
+    };
+    $('scan').onclick = () => this.scan();
+    for (let target of TARGETS) $('target').append(new Option(target, target));
+  }
+
+  get keyforms(): KeyformData { return this.data; }
+  get editing(): boolean { return checked('editkeys'); }
+
+  // 書き出す .p2d に入れる設定
+  get headerPatch(): { keyforms: KeyformData, config: PuppetConfig } {
+    let relief = this.renderer?.pose.relief ?? 1;
+    return {
+      keyforms: this.data || undefined,
+      config: relief === this.defaultRelief ? this.puppet.header.config : { ...(this.puppet.header.config || {}), relief: relief },
+    };
+  }
+
+  private get defaultRelief(): number {
+    let relief = this.puppet?.header.config?.relief;
+    return Number.isFinite(relief) ? relief : 1;
+  }
+
+  // 新しいファイルを開いた。keyforms: 引き継ぐ補正(無ければファイルに入っているもの)
+  open(renderer: PuppetRenderer, puppet: Puppet, keyforms: KeyformData = null) {
+    let sameSize = this.puppet && this.puppet.header.width === puppet.header.width && this.puppet.header.height === puppet.header.height;
+    if (!sameSize) this.references = [];
+    this.renderer = renderer;
+    this.puppet = puppet;
+    this.selected = null;
+    let solo = $('solo') as HTMLSelectElement, before = solo.value;
+    solo.replaceChildren(new Option('すべて(ふつうの表示)', ''), ...[...puppet.header.layers].reverse().map(layer => new Option(layer.name, layer.name)));
+    solo.value = puppet.header.layers.some(layer => layer.name === before) ? before : '';
+    ($('relief') as HTMLInputElement).value = String(this.defaultRelief);
+    this.showRelief(false);
+    this.data = null;
+    let source = keyforms || puppet.header.keyforms;
+    if (source) this.load(source); else this.changed();
+    this.applySwitches();
+    $('scanresult').textContent = '';
+  }
+
+  // キーフォームの JSON を読む。座標は、開いている絵の大きさに直す
+  load(source: any): string[] {
+    let { data, warnings } = parseKeyforms(source);
+    if (data && this.puppet) {
+      let { width, height } = this.puppet.header;
+      let k = data.canvas ? width / data.canvas[0] : 1;
+      if (data.canvas && 0.01 < Math.abs(data.canvas[1] * k / height - 1)) warnings.push('キーフォームの canvas と、絵の縦横比が違います');
+      let scale = (value: [number, number]): [number, number] => [round(value[0] * k), round(value[1] * k)];
+      let all = (items: { [id: string]: [number, number] }) => Object.fromEntries(Object.entries(items || {}).map(([id, value]) => [id, scale(value)]));
+      this.data = {
+        ...data, canvas: [width, height], points: data.points.map(point => ({ ...point, at: scale(point.at) })),
+        forms: data.forms.map(form => ({ yaw: form.yaw, pitch: form.pitch, offsets: all(form.offsets), positions: all(form.positions) })),
+      };
+      this.changed();
+    }
+    if (warnings.length) this.host.message(warnings.join(' / '));
+    return warnings;
+  }
+
+  private applySwitches() {
+    if (!this.renderer) return;
+    this.renderer.study.keyforms = checked('usekeys');
+    this.renderer.study.solo = ($('solo') as HTMLSelectElement).value || null;
+  }
+
+  private showRelief(apply: boolean) {
+    let value = Number(($('relief') as HTMLInputElement).value);
+    $('reliefvalue').textContent = value.toFixed(2);
+    if (apply) this.renderer?.setRelief(value);
+  }
+
+  private changed() {
+    this.renderer?.setKeyforms(this.data);
+    let forms = this.data?.forms.map(form => `左右${form.yaw} 上下${form.pitch}`) || [];
+    $('keyinfo').textContent = this.data ? `制御点 ${this.data.points.length}、登録した角度 ${forms.length ? forms.join(' / ') : 'なし'}` : '補正なし(標準の変形だけ)';
+    this.showPoint();
+  }
+
+  private makeTemplate() {
+    if (!this.renderer) return;
+    let { width, height } = this.puppet.header;
+    let points = this.renderer.standardPoints();
+    if (this.data) {
+      // すでにある点と補正は残し、無い点だけを足す
+      let ids = new Set(this.data.points.map(point => point.id));
+      this.data.points.push(...points.filter(point => !ids.has(point.id)));
+    } else this.data = { format: 'p2d-keyforms', version: 1, canvas: [width, height], points: points, forms: [] };
+    ($('editkeys') as HTMLInputElement).checked = true;
+    $('editkeys').onchange(null);
+    this.changed();
+  }
+
+  // ---- 点の編集 ----
+
+  private point(): KeyPoint { return this.data?.points.find(point => point.id === this.selected) || null; }
+
+  private angle(): { yaw: number, pitch: number } {
+    let pose = this.renderer.pose;
+    return { yaw: Math.round(pose.yaw * 10) / 10 || 0, pitch: Math.round(pose.pitch * 10) / 10 || 0 };
+  }
+
+  private atFront(): boolean { let { yaw, pitch } = this.angle(); return !yaw && !pitch; }
+
+  private currentForm(): KeyForm {
+    let { yaw, pitch } = this.angle();
+    return this.data?.forms.find(form => Math.abs(form.yaw - yaw) < 0.06 && Math.abs(form.pitch - pitch) < 0.06) || null;
+  }
+
+  // いまの角度の form。無ければ、いま見えている補正(補間した値)を写して作るので、作っただけでは形は変わらない
+  private ensureForm(): KeyForm {
+    let form = this.currentForm();
+    if (form || this.atFront()) return form;
+    let offsets: { [id: string]: [number, number] } = {};
+    for (let point of this.data.points) {
+      let [x, y] = this.renderer.correction(point.target, point.at[0], point.at[1]);
+      if (0.05 < Math.hypot(x, y)) offsets[point.id] = [round(x), round(y)];
+    }
+    form = { ...this.angle(), offsets: offsets, positions: {} };
+    this.data.forms.push(form);
+    return form;
+  }
+
+  private write(form: KeyForm, point: KeyPoint, dx: number, dy: number) {
+    form.offsets = form.offsets || {};
+    form.offsets[point.id] = [round(dx), round(dy)];
+    delete form.positions?.[point.id];
+    this.changed();
+  }
+
+  // 画面の位置 → 絵の座標
+  private locate(event: PointerEvent): [number, number] {
+    let overlay = $('overlay') as HTMLCanvasElement, box = overlay.getBoundingClientRect(), pose = this.renderer.pose;
+    return [((event.clientX - box.left) * overlay.width / box.width - pose.x) / pose.scale, ((event.clientY - box.top) * overlay.height / box.height - pose.y) / pose.scale];
+  }
+
+  private grab(event: PointerEvent) {
+    if (!this.renderer) return;
+    let [x, y] = this.locate(event);
+    if (this.adding) {
+      this.adding = false;
+      let { width, height } = this.puppet.header, target = ($('target') as HTMLSelectElement).value;
+      this.data = this.data || { format: 'p2d-keyforms', version: 1, canvas: [width, height], points: [], forms: [] };
+      let number = 1;
+      while (this.data.points.some(point => point.id === `${target}_p${number}`)) number++;
+      this.selected = `${target}_p${number}`;
+      this.data.points.push({ id: this.selected, target: target, at: [round(x), round(y)] });
+      this.host.message('');
+      this.changed();
+      return;
+    }
+    let reach = 14 * (window.devicePixelRatio || 1) / this.renderer.pose.scale, best: KeyPoint = null;
+    for (let point of this.data?.points || []) {
+      let [px, py] = this.renderer.place(point.target, point.at[0], point.at[1]), distance = Math.hypot(px - x, py - y);
+      if (distance < reach) { reach = distance; best = point; }
+    }
+    this.selected = best?.id || null;
+    this.dragging = !!best;
+    if (best) (event.target as HTMLElement).setPointerCapture(event.pointerId);
+    this.showPoint();
+  }
+
+  private drag(event: PointerEvent) {
+    let point = this.point();
+    if (!point) return;
+    let [x, y] = this.locate(event);
+    if (this.atFront()) {
+      point.at = [round(x), round(y)]; // 正面では、点の置き場所そのものを動かす
+      this.changed();
+      return;
+    }
+    let form = this.ensureForm();
+    let [px, py] = this.renderer.place(point.target, point.at[0], point.at[1]);
+    let [cx, cy] = this.renderer.correction(point.target, point.at[0], point.at[1]);
+    let follow = this.renderer.standard(point.target, point.at[0], point.at[1], 0, 0)[2];
+    this.write(form, point, cx + (x - px) / Math.max(0.2, follow), cy + (y - py) / Math.max(0.2, follow));
+    this.renderer.refreshKeyforms(); // 次に描く前にもう一度動かされても、ずれないようにする
+  }
+
+  private showPoint() {
+    let point = this.point();
+    $('pointname').textContent = point ? `${point.id}(${point.target}、正面 ${point.at.join(', ')})` : '点を選んでいません';
+    let offset = point && this.currentForm()?.offsets?.[point.id];
+    ($('dx') as HTMLInputElement).value = offset ? String(offset[0]) : '';
+    ($('dy') as HTMLInputElement).value = offset ? String(offset[1]) : '';
+  }
+
+  // ---- 参考絵 ----
+
+  async addReference(file: File) {
+    if (!this.renderer) return;
+    let angle = this.angle();
+    try {
+      let image = await createImageBitmap(file);
+      this.references = this.references.filter(item => item.yaw !== angle.yaw || item.pitch !== angle.pitch);
+      this.references.push({ ...angle, image: image });
+      this.host.message(`参考絵を、左右 ${angle.yaw}・上下 ${angle.pitch} の絵として重ねます(この角度の近くでだけ見えます)`);
+    } catch (e) { this.host.message('参考絵を読めませんでした'); }
+  }
+
+  // ---- 重ね描き ----
+
+  private shownAngle = '';
+
+  draw(now: number) {
+    let overlay = $('overlay') as HTMLCanvasElement, stage = $('stage') as HTMLCanvasElement;
+    if (overlay.width !== stage.width || overlay.height !== stage.height) { overlay.width = stage.width; overlay.height = stage.height; }
+    let context = overlay.getContext('2d');
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, overlay.width, overlay.height);
+    if (!this.renderer) return;
+    let pose = this.renderer.pose, ratio = window.devicePixelRatio || 1;
+    let angle = this.angle();
+
+    let reference = this.references.find(item => Math.abs(item.yaw - angle.yaw) <= 3 && Math.abs(item.pitch - angle.pitch) <= 3);
+    if (reference) {
+      context.globalAlpha = Number(($('refalpha') as HTMLInputElement).value) / 100;
+      context.drawImage(reference.image, pose.x, pose.y, this.puppet.header.width * pose.scale, this.puppet.header.height * pose.scale);
+      context.globalAlpha = 1;
+    }
+
+    let showMesh = checked('showmesh'), showFold = checked('showfold');
+    if (showMesh || showFold) this.drawMeshes(context, pose, showMesh, showFold, now);
+    else $('foldinfo').textContent = '';
+
+    if (this.editing) {
+      for (let point of this.data?.points || []) {
+        let [x, y] = this.renderer.place(point.target, point.at[0], point.at[1]);
+        let [sx, sy] = this.renderer.standard(point.target, point.at[0], point.at[1], pose.yaw, pose.pitch);
+        let to = (px: number, py: number): [number, number] => [pose.x + px * pose.scale, pose.y + py * pose.scale];
+        context.strokeStyle = context.fillStyle = colorOf(point.target);
+        context.lineWidth = 1.5 * ratio;
+        context.beginPath(); // 標準の変形での位置から、補正した位置までの線
+        context.moveTo(...to(sx, sy));
+        context.lineTo(...to(x, y));
+        context.stroke();
+        context.beginPath();
+        context.arc(...to(x, y), (point.id === this.selected ? 7 : 4.5) * ratio, 0, Math.PI * 2);
+        context.fill();
+        context.strokeStyle = '#fff';
+        context.stroke();
+        if (point.id === this.selected) {
+          context.font = `${12 * ratio}px sans-serif`;
+          context.lineWidth = 3 * ratio;
+          let [tx, ty] = to(x, y);
+          context.strokeText(point.id, tx + 10 * ratio, ty - 6 * ratio);
+          context.fillText(point.id, tx + 10 * ratio, ty - 6 * ratio);
+        }
+      }
+    }
+
+    let form = this.currentForm();
+    let state = this.atFront() ? '正面(補正は常に 0)' : !this.data?.forms.length ? '標準の変形だけ' : !checked('usekeys') ? '補正を切っています'
+      : form ? '登録した角度' : '登録した角度の間を補間';
+    $('angleinfo').textContent = `左右 ${pose.yaw.toFixed(1)}°(最大 ${pose.yawMax.toFixed(0)}) / 上下 ${pose.pitch.toFixed(1)}°(最大 ${pose.pitchMax.toFixed(0)}) / 傾き ${pose.roll.toFixed(1)}° — ${state}`;
+    let key = `${angle.yaw}/${angle.pitch}`;
+    if (key !== this.shownAngle && document.activeElement?.id !== 'dx' && document.activeElement?.id !== 'dy') { this.shownAngle = key; this.showPoint(); }
+  }
+
+  private drawMeshes(context: CanvasRenderingContext2D, pose: PuppetRenderer['pose'], showMesh: boolean, showFold: boolean, now: number) {
+    let solo = ($('solo') as HTMLSelectElement).value, notes: string[] = [], folds = 0, smallest = Infinity;
+    for (let { layer, mesh, visible } of this.renderer.meshes) {
+      let moved = mesh.moved, index = mesh.index;
+      let trace = (t: number) => {
+        for (let k = 0; k < 4; k++) {
+          let i = index[t * 3 + k % 3] * 2, x = pose.x + moved[i] * pose.scale, y = pose.y + moved[i + 1] * pose.scale;
+          if (k) context.lineTo(x, y); else context.moveTo(x, y);
+        }
+      };
+      // 網目は、1枚だけの表示ならそのレイヤー、ふつうの表示なら顔のものを描く(全部を描くと見分けられない)
+      if (showMesh && (solo || layer.role === 'face')) {
+        context.strokeStyle = 'rgba(0, 110, 255, .55)';
+        context.lineWidth = 1;
+        context.beginPath();
+        for (let t = 0; t * 3 < index.length; t++) trace(t);
+        context.stroke();
+      }
+      if (!showFold) continue;
+      let report = inspectMesh(mesh, visible);
+      for (let [list, color] of [[report.squeezed, 'rgba(255, 190, 0, .6)'], [report.folded, 'rgba(255, 0, 0, .85)']] as [number[], string][]) {
+        if (!list.length) continue;
+        context.fillStyle = context.strokeStyle = color;
+        context.lineWidth = 1.5;
+        context.beginPath();
+        for (let t of list) trace(t);
+        context.fill();
+        context.stroke();
+      }
+      folds += report.folded.length;
+      smallest = Math.min(smallest, report.smallest);
+      if (report.folded.length) notes.push(`${layer.name} ${report.folded.length}`);
+    }
+    if (200 < now - this.checkedAt) {
+      this.checkedAt = now;
+      $('foldinfo').textContent = showFold ? `裏返り(赤)${folds} 個${notes.length ? '(' + notes.join('、') + ')' : ''}、いちばん潰れた所の面積比 ${Number.isFinite(smallest) ? smallest.toFixed(2) : '—'}(黄は 0.2 未満)` : '';
+    }
+  }
+
+  // 左右・上下を組み合わせた 45 通りで、描いた全レイヤーの網目を調べる
+  scan() {
+    if (!this.renderer) return;
+    let canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    let layers = new Map<string, { folds: number, smallest: number, at: string }>();
+    for (let i = -4; i <= 4; i++) {
+      for (let j = -2; j <= 2; j++) {
+        let motion = { blinkLeft: 0, blinkRight: 0, expressions: {}, eyeYaw: 0, eyePitch: 0, headYaw: i * 7.5, headPitch: j * 10, headRoll: 0 };
+        this.renderer.draw(canvas, motion, { zoom: 0, time: 0, delta: 0.001 });
+        let pose = this.renderer.pose;
+        for (let { layer, mesh, visible } of this.renderer.meshes) {
+          let report = inspectMesh(mesh, visible), item = layers.get(layer.name) || { folds: 0, smallest: Infinity, at: '' };
+          item.folds += report.folded.length;
+          if (report.smallest < item.smallest) { item.smallest = report.smallest; item.at = `左右${pose.yaw.toFixed(0)} 上下${pose.pitch.toFixed(0)}`; }
+          layers.set(layer.name, item);
+        }
+      }
+    }
+    let list = [...layers].sort((a, b) => a[1].smallest - b[1].smallest), total = list.reduce((sum, item) => sum + item[1].folds, 0);
+    $('scanresult').textContent = `45 通りの角度で、裏返り ${total} 個(${list.filter(item => item[1].folds).length} 枚のレイヤー)。潰れの大きい順: `
+      + list.slice(0, 5).map(([name, item]) => `${name} ${item.smallest.toFixed(2)}${item.folds ? `・裏返り${item.folds}` : ''}(${item.at})`).join('、');
+    return { total: total, layers: list };
+  }
+}
+
+function round(value: number): number { return Math.round(value * 10) / 10; }

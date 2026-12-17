@@ -1,7 +1,8 @@
 // PSD(パーツ分けした立ち絵)を .p2d にする。ブラウザの中だけで行い、PSD そのものは送らない。
 // ag-psd は大きいので、使うときだけ読み込む。
-import { blendOf, defaultGroup, encodePuppet, PuppetLayer, PuppetRole, roleOf, variantOf } from './puppet-format';
+import { blendOf, defaultGroup, encodePuppet, PuppetLayer, PuppetMask, PuppetRole, roleOf, variantOf } from './puppet-format';
 import { overrideFor, PuppetManifest, resolveNames } from './puppet-manifest';
+import { PuppetPictures, visiblePicture } from './puppet-window';
 
 export interface PuppetConversion {
   blob: Blob;
@@ -15,9 +16,9 @@ export interface PuppetConversion {
 
 const MAX_SIDE = 2048; // 大きすぎる PSD は縮める
 
-// 口の差分を描くとき、置き換えるもの(replace_ids が無いときの既定)
 // 目の差分を描くとき、置き換えるもの(replace_ids が無いときの既定。同じ側の目)
 const EYE_PARTS = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight', 'lashUpper', 'lashLower', 'crease']);
+// 口の差分を描くとき、置き換えるもの
 const MOUTH_PARTS = new Set<PuppetRole>(['lipUpper', 'lipLower', 'teethUpper', 'teethLower', 'tongue', 'mouthInside']);
 
 export async function convertPsd(file: File, name: string, manifest: PuppetManifest = null): Promise<PuppetConversion> {
@@ -39,12 +40,11 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
   let warnings: string[] = [];
   if (manifest) warnings.push(...manifest.warnings);
   if (reversed) warnings.push('レイヤーが手前から奥の順に並んでいたので、奥から手前の順に直して読みました');
-  let previewScale = Math.min(1, 480 / Math.max(width, height));
-  let preview = document.createElement('canvas');
-  preview.width = Math.round(width * previewScale);
-  preview.height = Math.round(height * previewScale);
-  let previewContext = preview.getContext('2d');
-  previewContext.imageSmoothingQuality = 'high';
+  let pictures: HTMLCanvasElement[] = [];
+  let masks: PuppetMask[] = [];
+  let maskPictures: HTMLCanvasElement[] = [];
+  let maskKeys = new Map<string, number>(); // 同じ中身のマスクは1枚にまとめる
+  let places = new Map<any, number>();      // PSD のレイヤー → layers の番号
   for (let item of flat) {
     let source = item.layer.imageData as ImageData;
     let trimmed = trim(source);
@@ -70,12 +70,8 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
       canvas = small;
     }
     images.push(await toImage(canvas));
+    pictures.push(canvas);
     let blend = blendOf(item.layer.blendMode);
-    if (!item.hidden) {
-    previewContext.globalAlpha = item.opacity;
-    previewContext.globalCompositeOperation = blend === 'multiply' ? 'multiply' : blend === 'add' ? 'lighter' : blend === 'screen' ? 'screen' : 'source-over';
-    previewContext.drawImage(canvas, x * previewScale, y * previewScale, canvas.width * previewScale, canvas.height * previewScale);
-    }
     let { role, side } = roleOf(item.name);
     let override = overrideFor(manifest, item.name);
     let layer: PuppetLayer = {
@@ -93,8 +89,33 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
     if (override?.depth) layer.depth = override.depth;
     if (override?.root) layer.root = { x: override.root.x * scale, y: override.root.y * scale };
     if (override?.follow !== undefined) layer.follow = override.follow;
+    if (item.masked) warnings.push(`${item.name}: フォルダのマスクには対応していません(マスクなしで読みました)`);
+    let mask = readMask(item.layer, scale);
+    if (mask) {
+      let known = maskKeys.get(mask.key);
+      if (known === undefined) {
+        maskKeys.set(mask.key, known = masks.length);
+        masks.push({ ...mask.place, offset: 0, length: 0, mime: '' });
+        maskPictures.push(mask.canvas);
+      }
+      layer.mask = known;
+    }
+    places.set(item.layer, layers.length);
     layers.push(layer);
   }
+
+  // クリッピング先。PSD と同じく、同じフォルダの中で、すぐ奥にある「クリッピングでないレイヤー」
+  for (let item of flat) {
+    let index = places.get(item.layer);
+    if (index === undefined || !item.layer.clipping) continue;
+    let base = places.get(item.base);
+    if (base === undefined) warnings.push(`${item.name}: クリッピング先のレイヤーが見つからないので、そのまま描きます`);
+    else layers[index].clip = base;
+  }
+  let masked = layers.filter(layer => layer.mask !== undefined);
+  if (masked.length) warnings.push(`レイヤーマスクを ${masked.length} 枚のレイヤーから読みました(絵には焼き込まず、描くときに掛けます)`);
+  let clipped = layers.filter(layer => layer.clip !== undefined);
+  if (clipped.length) warnings.push(`クリッピングを ${clipped.length} 枚読みました(${clipped.map(layer => `${layer.name} → ${layers[layer.clip].name}`).join('、')})`);
 
   // 口の差分が置き換えるレイヤー。replace_ids があればそれに従い、無ければ唇・歯・舌・口内の全部
   let names = layers.map(layer => layer.name);
@@ -125,29 +146,100 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
   if (!has('eyeWhite')) warnings.push('白目のレイヤーがないので、まばたきは上まつ毛を下ろすだけになります');
   if (!has('lipUpper') && !has('lipLower')) warnings.push('唇のレイヤーがないので、口は動きません');
 
-  let blob = await encodePuppet({ name: name, width: width, height: height, layers: layers, ...(manifest?.config ? { config: manifest.config } : {}) }, images);
+  let header = {
+    name: name, width: width, height: height, layers: layers, masks: masks,
+    ...(manifest?.config ? { config: manifest.config } : {}), ...(manifest?.keyforms ? { keyforms: manifest.keyforms } : {}),
+  };
+  // マスクは、WebP の圧縮で縁がにじまないよう PNG にする
+  let maskImages = await Promise.all(maskPictures.map(canvas => new Promise<Blob>(resolve => canvas.toBlob(resolve, 'image/png'))));
+  let blob = await encodePuppet(header, images, maskImages);
+  let preview = drawPreview(width, height, { layers: layers, images: pictures, masks: masks, maskImages: maskPictures });
   return {
     blob: blob, name: name, width: width, height: height, warnings: warnings, preview: await toImage(preview),
     layers: layers.map(layer => ({ name: layer.name, role: layer.role, side: layer.side })),
   };
 }
 
+// 重ねた見た目
+function drawPreview(width: number, height: number, source: PuppetPictures): HTMLCanvasElement {
+  let scale = Math.min(1, 480 / Math.max(width, height));
+  let canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  let context = canvas.getContext('2d');
+  context.imageSmoothingQuality = 'high';
+  source.layers.forEach((layer, index) => {
+    if (layer.hidden) return;
+    context.globalAlpha = layer.opacity;
+    context.globalCompositeOperation = layer.blend === 'multiply' ? 'multiply' : layer.blend === 'add' ? 'lighter' : layer.blend === 'screen' ? 'screen' : 'source-over';
+    context.drawImage(visiblePicture(source, index), layer.x * scale, layer.y * scale, layer.w * scale, layer.h * scale);
+  });
+  return canvas;
+}
+
+// レイヤーマスクを、透明度がマスクの濃さの絵にする。ag-psd が返すレイヤーの絵には、マスクは掛かっていない
+function readMask(layer: any, scale: number): { key: string, canvas: HTMLCanvasElement, place: { x: number, y: number, w: number, h: number, outside: number } } {
+  let mask = layer.mask;
+  if (!mask || mask.disabled) return null;
+  let image = mask.imageData as ImageData, outside = mask.defaultColor ? 1 : 0;
+  let left = (mask.left || 0) + (mask.positionRelativeToLayer ? layer.left || 0 : 0);
+  let top = (mask.top || 0) + (mask.positionRelativeToLayer ? layer.top || 0 : 0);
+  if (!image?.width || !image.height) return null;
+  let full = document.createElement('canvas');
+  full.width = image.width;
+  full.height = image.height;
+  let context = full.getContext('2d');
+  let shape = context.createImageData(image.width, image.height);
+  let hash = 2166136261;
+  for (let i = 0; i < shape.data.length; i += 4) {
+    shape.data[i] = shape.data[i + 1] = shape.data[i + 2] = 255;
+    shape.data[i + 3] = image.data[i]; // マスクは白黒の絵として入っている
+    hash = Math.imul(hash ^ image.data[i], 16777619);
+  }
+  context.putImageData(shape, 0, 0);
+  let x = Math.floor(left * scale), y = Math.floor(top * scale);
+  let w = Math.max(1, Math.ceil((left + image.width) * scale) - x), h = Math.max(1, Math.ceil((top + image.height) * scale) - y);
+  let canvas = full;
+  if (scale < 1) {
+    canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    let small = canvas.getContext('2d');
+    small.imageSmoothingQuality = 'high';
+    small.drawImage(full, 0, 0, w, h);
+  }
+  return { key: [x, y, w, h, outside, hash].join(), canvas: canvas, place: { x: x, y: y, w: w, h: h, outside: outside } };
+}
+
+export interface FlatLayer {
+  layer: any; name: string; opacity: number; hidden: boolean;
+  base?: any;       // クリッピング先の PSD のレイヤー
+  masked?: boolean; // マスクのついたフォルダの中にある
+}
+
 // フォルダの中も階層ごとに平らにする。reverse なら、各階層の並びを反転して奥から手前の順にする。非表示のレイヤーは使わない(表情差分を除く)
-export function flattenPsdLayers(children: any[], reverse: boolean): { layer: any, name: string, opacity: number, hidden: boolean }[] {
-  let flat: { layer: any, name: string, opacity: number, hidden: boolean }[] = [];
-  let walk = (items: any[], prefix: string, opacity: number) => {
+export function flattenPsdLayers(children: any[], reverse: boolean): FlatLayer[] {
+  let flat: FlatLayer[] = [];
+  let walk = (items: any[], prefix: string, opacity: number, masked: boolean) => {
     let list = [...(items || [])];
     if (reverse) list.reverse();
+    let base: any = null;
     for (let layer of list) {
+      if (!layer.clipping) base = layer;
       let label = prefix ? `${prefix}/${layer.name || ''}` : layer.name || '';
       // 非表示のレイヤーは使わない。ただし mouth__a のような表情差分は、非表示のまま読む
       if (layer.hidden && (layer.children || !variantOf(label))) continue;
       let alpha = opacity * (layer.opacity ?? 1);
-      if (layer.children) walk(layer.children, label, alpha);
-      else if (layer.imageData && layer.imageData.width && layer.imageData.height) flat.push({ layer: layer, name: label, opacity: layer.hidden ? 1 : alpha, hidden: !!layer.hidden });
+      if (layer.children) walk(layer.children, label, alpha, masked || !!(layer.mask && !layer.mask.disabled));
+      else if (layer.imageData && layer.imageData.width && layer.imageData.height) {
+        flat.push({
+          layer: layer, name: label, opacity: layer.hidden ? 1 : alpha, hidden: !!layer.hidden,
+          ...(layer.clipping && base ? { base: base } : {}), ...(masked ? { masked: true } : {}),
+        });
+      }
     }
   };
-  walk(children, '', 1);
+  walk(children, '', 1, false);
   return flat;
 }
 

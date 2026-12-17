@@ -9,9 +9,11 @@
 import { FaceMotion } from './face-motion';
 import { emptyShape, expressionShape, ExpressionShape } from './puppet-expression';
 import { defaultGroup, Puppet, PuppetConfig, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
-import { Mesh, PuppetGL } from './puppet-gl';
+import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { faceDepth, HeadShape, makeHead, skullDepth, turn } from './puppet-head';
+import { KeyformData, Keyforms, KeyPoint, parseKeyforms } from './puppet-keyform';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
+import { layerWindow, PuppetPictures, visiblePicture } from './puppet-window';
 
 interface Box { x: number; y: number; w: number; h: number; }
 
@@ -30,7 +32,7 @@ export const DEPTH: { [role in PuppetRole]: { z: number, bulge: number } } = {
 const EYE = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight']);
 // 顔の面の上で、ひとまとまりとして動くもの。keep は面の丸みにどれだけ沿うか(1 で皮膚と同じ、小さいほど形を保つ)
 type PatchName = 'eyeL' | 'eyeR' | 'browL' | 'browR' | 'mouth' | 'nose';
-interface Patch { x: number; y: number; z: number; keep: number; }
+interface Patch { box: Box; z: number; keep: number; }
 const KEEP: { [kind: string]: number } = { eye: 0.75, brow: 0.8, mouth: 0.85, nose: 0.4 };
 const PATCH: { [role: string]: string } = {
   eyeWhite: 'eye', iris: 'eye', pupil: 'eye', eyeHighlight: 'eye', lashUpper: 'eye', lashLower: 'eye', crease: 'eye', eyeShape: 'eye', brow: 'brow',
@@ -43,6 +45,8 @@ const SWAY: { [role: string]: number } = { hairBack: 1, hairSide: 0.85, hairFron
 const YAW = 28;   // 首を横に向ける最大の角度(度)。PuppetConfig.yaw で差し替えられる
 const PITCH = 14; // 上下(度)。PuppetConfig.pitch
 // 顔の面にのるもの(それ以外は頭蓋の面)
+const FACE_KEYS = ['face', 'head'];
+const DEGREE = 180 / Math.PI;
 const ON_FACE = new Set<PuppetRole>(['face', 'blush', 'hairShadow', ...Object.keys(PATCH) as PuppetRole[]]);
 const MASK_EYE = 1, MASK_LID = 2, MASK_MOUTH = 4;
 const STRIP = 32; // 切り抜き用の形の分割数
@@ -54,10 +58,10 @@ export interface PuppetView {
   reference?: boolean; // 原画の口(開口笑顔)で描く。口の差分を持つ PSD でも、口の開き 0 の閉口とは別に原画を確かめられる
 }
 
-// 毛束。根元 top から長さ length。光沢や影のレイヤーは、重なっている髪と同じ束として動かす
-interface Strand { top: number; length: number; phase: number; root: Swing; tip: Swing; }
+// 毛束。(x, y) が根元、(dx, dy) が根元から毛先への向き、length が長さ。光沢や影のレイヤーは、重なっている髪と同じ束として動かす
+interface Strand { x: number; y: number; dx: number; dy: number; length: number; phase: number; root: Swing; tip: Swing; }
 interface Swing { angle: number; speed: number; }
-interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; }
+interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; window?: PuppetWindow; }
 interface Line { left: number; values: Float32Array; } // 列ごとの高さ(キャンバス座標)を持つ線
 interface Eye { left: number; right: number; top: Line; closed: Line; bottom: number; }
 interface Mouth { left: number; width: number; upper: Line; lower: Line; color: string; }
@@ -66,6 +70,18 @@ type Warp = (x: number, y: number, out: number[]) => void;
 export class PuppetRenderer {
   private layers: PuppetLayer[];
   private images: ImageBitmap[];
+  private pictures: PuppetPictures;
+  private size: { w: number, h: number };
+  private headBounds: Box;
+  private edges: { left: number[], right: number[] };
+  private keyforms: Keyforms = null; // キャラクター固有の角度別の補正
+  private keyCache = new Map<string, string[]>();
+  private now: Parameters = null;
+  private frame = { scale: 1, x: 0, y: 0 };
+  private alphas = new Map<PuppetLayer, ImageData>();
+  private painted = new Set<Mesh>(); // 直前に描いた網目
+  // 研究用(試験ページ)の切り替え。solo は1枚だけ描くレイヤーの名前
+  readonly study = { keyforms: true, solo: null as string };
   private unit: number;     // 顔の幅を基準にした大きさ(顔の幅 265px のときに 1)
   private head: Box;        // 顔まわり(ズームの基準)
   private whole: Box;       // 全体
@@ -85,6 +101,8 @@ export class PuppetRenderer {
   private generation = 0;
   private lastYaw: number = null;  // 首を振る速さ(髪が遅れてなびく向きと大きさに使う)
   private yawSpeed = 0;
+  private lastPitch: number = null;
+  private pitchSpeed = 0;
   private shape: ExpressionShape = emptyShape(); // 表情は急に切り替えず、少し遅れて追いつく
   private config: PuppetConfig;
   private depthTable: { [role: string]: { z: number, bulge: number } };
@@ -99,6 +117,8 @@ export class PuppetRenderer {
   constructor(puppet: Puppet) {
     this.layers = puppet.header.layers;
     this.images = puppet.images;
+    this.size = { w: puppet.header.width, h: puppet.header.height };
+    this.pictures = { layers: this.layers, images: puppet.images, masks: puppet.header.masks || [], maskImages: puppet.masks || [] };
     this.config = puppet.header.config || {};
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
@@ -121,20 +141,46 @@ export class PuppetRenderer {
     let below = Math.min(headBox.h * 0.3, Math.max(0, this.neck.y + this.neck.h - this.jaw));
     this.pivot = { x: headBox.x + headBox.w / 2, y: this.jaw + below * 0.4 };
     let faceIndex = this.layers.findIndex(layer => layer.role === 'face');
-    this.face = makeHead(headBox, 0 <= faceIndex && face.h === this.layers[faceIndex].h ? this.outline(faceIndex) : null);
-    this.relief = Number.isFinite(this.config.relief) ? this.config.relief : 1;
+    this.headBounds = headBox;
+    this.edges = 0 <= faceIndex && face.h === this.layers[faceIndex].h ? this.outline(faceIndex) : null;
+    this.shapeHead(Number.isFinite(this.config.relief) ? this.config.relief : 1);
     for (let layer of this.layers) if (SWAY[layer.role]) this.strands.set(layer, this.makeStrand(layer));
 
     for (let side of ['L', 'R'] as PuppetSide[]) this.eyes[side] = this.makeEye(side);
     this.mouth = this.makeMouth();
     this.makePatches();
+    if (puppet.header.keyforms) this.setKeyforms(puppet.header.keyforms);
+  }
+
+  private shapeHead(relief: number) {
+    this.relief = Math.min(3, Math.max(0, relief));
+    this.face = makeHead(this.headBounds, this.edges, { relief: this.relief, yaw: this.yawMax, pitch: this.pitchMax });
+  }
+
+  // 立体の強さを変える
+  setRelief(relief: number) {
+    this.shapeHead(relief);
+    this.makePatches();
+    if (this.keyforms) this.setKeyforms(this.keyforms.data);
+  }
+
+  // 角度別の補正を入れ替える。null で無くす。戻り値は注意書き
+  setKeyforms(source: any): string[] {
+    this.keyforms = null;
+    if (!source) return [];
+    let { data, warnings } = parseKeyforms(source);
+    if (!data) return warnings;
+    data.canvas = data.canvas || [this.size.w, this.size.h];
+    this.keyforms = new Keyforms(data, this.size.w / data.canvas[0], this.face.half,
+      (point, x, y, yaw, pitch) => this.standard(point.target, x, y, yaw, pitch));
+    return warnings;
   }
 
   get headBox(): Box { return this.head; }
 
   dispose() {
     this.release();
-    for (let image of this.images) image.close?.();
+    for (let image of [...this.images, ...this.pictures.maskImages]) (image as ImageBitmap).close?.();
     this.images = [];
   }
 
@@ -155,10 +201,11 @@ export class PuppetRenderer {
       if (!Number.isFinite(this.shape[key])) this.shape[key] = goal[key]; // 壊れていたら目標へ戻す
       else this.shape[key] += (goal[key] - this.shape[key]) * rate;
     }
-    let m = toParameters(motion, this.shape);
+    let m = this.now = toParameters(motion, this.shape);
+    this.keyforms?.pose(m.yaw * this.yawMax * DEGREE, m.pitch * this.pitchMax * DEGREE);
     this.swing(m, view);
     // 構図: zoom 0 で全体、1 で顔のアップ
-    let target = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
+    let target = this.frame = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
     gl.begin(canvas.width, canvas.height, target.scale, target.x, target.y);
 
     // 口の差分を選ぶ。選ばれたら、その差分が置き換えるレイヤー(唇・歯・舌・口内)は描かない
@@ -175,8 +222,14 @@ export class PuppetRenderer {
     }
 
     let done: { [key: string]: boolean } = {};
+    this.painted.clear();
     for (let part of this.parts) {
       let role = part.layer.role, side = part.layer.side;
+      if (this.study.solo !== null) {
+        // 研究用: 1枚だけを、切り抜きなしで描く
+        if (part.layer.name === this.study.solo) this.paint(gl, part, this.warpFor(part.layer, m, view), 'normal', null);
+        continue;
+      }
       if (part.layer.hidden) {
         // 非表示のレイヤー(差分)は、選ばれた口・目の差分だけを描く
         let picked = role === 'mouthShape' ? variant && part.layer.variant === variant
@@ -203,14 +256,15 @@ export class PuppetRenderer {
     context.drawImage(gl.canvas, 0, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
   }
 
-  private paint(gl: PuppetGL, part: Part, warp: Warp, blend = part.layer?.blend) {
+  private paint(gl: PuppetGL, part: Part, warp: Warp, blend = part.layer?.blend, window = part.window) {
     part.mesh.deform(warp);
+    this.painted.add(part.mesh);
     let opacity = part.layer?.opacity ?? 1;
     // 照れ・笑顔では頬の赤みを濃くする。表情がなければ元の濃さのまま
     if (part.layer?.role === 'blush' && 0 < this.shape.blush) {
       opacity = Math.min(1, opacity + (1 - opacity) * this.shape.blush * 0.85);
     }
-    gl.draw(part.mesh, part.texture, blend, opacity);
+    gl.draw(part.mesh, part.texture, blend, opacity, 0, window);
   }
 
   // ---- 動き ----
@@ -295,10 +349,10 @@ export class PuppetRenderer {
     if (role === 'neck') {
       // 首の上端は頭の付け根なので、顎ほど横へずれない。頭と一緒に動いた位置と、体に残った位置を、高さで混ぜて曲げる
       let blend = headFollow('neck', y, this.jaw, bottomOfNeck) * (layer?.follow ?? 1);
-      this.moveHead(x, y, depth.z, 1, m, out);
+      this.moveHead(x, y, depth.z * this.relief, 1, m, out);
       let dx = out[0] - x;
       // 上下は顎と同じだけ動かす(付け根のままだと、上を向いたときに顎と首の間が空く)
-      this.moveHead(x, y, faceDepth(this.face, this.face.x, this.jaw), 1, m, out);
+      this.moveHead(x, y, faceDepth(this.face, this.face.x, this.jaw), 1, m, out, this.face.x, this.jaw, FACE_KEYS);
       out[0] = x + dx * blend;
       out[1] = y + (out[1] - y - Math.abs(m.yaw) * 8 * u) * blend // 横向きでは少し持ち上げ、顎の付け根の隙間を塞ぐ
         + breath * 1.2 * u * smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.jaw));
@@ -308,24 +362,146 @@ export class PuppetRenderer {
     let follow = headFollow(role, y, this.jaw, bottomOfNeck) * (layer?.follow ?? 1);
     let surface = this.depthAt(x, y, role, side); // 奥行きは、揺れる前の位置で決める
     let strand = SWAY[role] && this.strands.get(layer);
+    let restX = x, restY = y;
     if (strand) {
-      let t = Math.max(0, (y - strand.top) / strand.length);
+      // 根元から毛先への向きに沿った割合 t。曲がる向きは、毛束に直角
+      let t = Math.min(1.2, Math.max(0, ((x - strand.x) * strand.dx + (y - strand.y) * strand.dy) / strand.length));
       let wind = Math.sin(view.time * 1.3 + strand.phase) * 0.012;
-      x += SWAY[role] * (strand.root.angle * t * t + (strand.tip.angle + wind) * t * t * t) * strand.length;
+      let bend = SWAY[role] * (strand.root.angle * t * t + (strand.tip.angle + wind) * t * t * t) * strand.length;
+      x += bend * strand.dy;
+      y -= bend * strand.dx;
     }
-    this.moveHead(x, y, depth.z + depth.bulge * surface, follow, m, out);
+    this.moveHead(x, y, depth.z * this.relief + depth.bulge * surface, follow, m, out, restX, restY, this.keysFor(role, side, layer));
     out[1] += breath * 1.2 * u;
   }
 
-  // 頭の向き(yaw / pitch)と傾き(roll)
-  private moveHead(x: number, y: number, z: number, follow: number, m: Parameters, out: number[]) {
-    let u = this.unit;
-    turn(this.face, x, y, z * this.relief, m.yaw * this.yawMax * follow, m.pitch * this.pitchMax * follow, out);
+  // 頭の向き(yaw / pitch)と傾き(roll)。keys があれば、正面での位置 (restX, restY) の角度別の補正を足す
+  private moveHead(x: number, y: number, z: number, follow: number, m: Parameters, out: number[],
+    restX = x, restY = y, keys: string[] = null) {
+    this.turnHead(x, y, z, m.yaw * follow, m.pitch * follow, out);
+    if (keys && this.keyforms && this.study.keyforms) for (let key of keys) this.keyforms.add(key, restX, restY, follow, out);
     let roll = m.roll * follow;
-    let dx = out[0] + m.yaw * 8 * u * follow - this.pivot.x;
-    let dy = out[1] + m.pitch * 8 * u * follow - this.pivot.y; // うなずきが分かるように下げる
+    let dx = out[0] - this.pivot.x, dy = out[1] - this.pivot.y;
     out[0] = this.pivot.x + dx * Math.cos(roll) - dy * Math.sin(roll);
     out[1] = this.pivot.y + dx * Math.sin(roll) + dy * Math.cos(roll);
+  }
+
+  // 標準の変形(頭の立体)。yaw・pitch は最大角に対する割合。頭全体も、向いた側へ少しずらす
+  private turnHead(x: number, y: number, z: number, yaw: number, pitch: number, out: number[]) {
+    turn(this.face, x, y, z, yaw * this.yawMax, pitch * this.pitchMax, out);
+    out[0] += yaw * 8 * this.unit;
+    out[1] += pitch * 8 * this.unit; // うなずきが分かるように下げる
+  }
+
+  // このレイヤーに効く補正の相手(target)の名前
+  private keysFor(role: PuppetRole, side: string, layer: PuppetLayer): string[] {
+    if (!this.keyforms) return null;
+    let id = role + '/' + (side || '') + '/' + (layer?.name || '');
+    let keys = this.keyCache.get(id);
+    if (!keys) {
+      let kind = PATCH[role] || (role === 'hairHighlight' ? 'hairFront' : ON_FACE.has(role) ? 'face' : role);
+      keys = [...(layer ? ['layer:' + layer.name] : []), kind, ...(side ? [kind + side] : []), 'head'];
+      this.keyCache.set(id, keys);
+    }
+    return keys;
+  }
+
+  // ---- 研究用(試験ページ) ----
+
+  // 補正の相手 target の上の点を、その角度(度)で、標準の変形だけで動かした位置と、頭への追随率
+  standard(target: string, x: number, y: number, yaw: number, pitch: number): [number, number, number] {
+    let { role, side, layer } = this.targetRole(target);
+    let depth = layer?.depth || this.depthTable[role] || this.depthTable.body;
+    let follow = headFollow(role, y, this.jaw, this.neck.y + this.neck.h) * (layer?.follow ?? 1);
+    let out = [0, 0];
+    this.turnHead(x, y, depth.z * this.relief + depth.bulge * this.depthAt(x, y, role, side),
+      yaw / DEGREE / this.yawMax * follow, pitch / DEGREE / this.pitchMax * follow, out);
+    return [out[0], out[1], follow];
+  }
+
+  private targetRole(target: string): { role: PuppetRole, side: string, layer: PuppetLayer } {
+    if (target.startsWith('layer:')) {
+      let layer = this.layers.find(item => item.name === target.slice(6)) || null;
+      return { role: layer?.role || 'hat', side: layer?.side || '', layer: layer };
+    }
+    let match = /^(.*?)(L|R)?$/.exec(target), kind = match[1], side = match[2] || '';
+    let role = kind === 'eye' ? 'eyeWhite' : kind === 'mouth' ? 'lipUpper' : kind === 'head' ? 'hat' : kind;
+    return { role: role in DEPTH ? role as PuppetRole : 'hat', side: side, layer: null };
+  }
+
+  // いまの角度(度)と、絵の座標から画面の画素への変換
+  get pose(): { yaw: number, pitch: number, roll: number, yawMax: number, pitchMax: number, relief: number, scale: number, x: number, y: number } {
+    let m = this.now;
+    return {
+      yaw: (m?.yaw || 0) * this.yawMax * DEGREE, pitch: (m?.pitch || 0) * this.pitchMax * DEGREE, roll: (m?.roll || 0) * DEGREE,
+      yawMax: this.yawMax * DEGREE, pitchMax: this.pitchMax * DEGREE, relief: this.relief, ...this.frame,
+    };
+  }
+
+  get keyformData(): KeyformData { return this.keyforms?.data || null; }
+
+  // 制御点の、いまの角度での位置(補正を含む。首の傾き・呼吸・揺れは含まない)
+  place(target: string, x: number, y: number): [number, number] {
+    let { yaw, pitch } = this.pose, [px, py, follow] = this.standard(target, x, y, yaw, pitch), out = [px, py];
+    if (this.keyforms && this.study.keyforms) {
+      let { role, side, layer } = this.targetRole(target);
+      for (let key of target === 'head' ? ['head'] : this.keysFor(role, side, layer)) this.keyforms.add(key, x, y, follow, out);
+    }
+    return [out[0], out[1]];
+  }
+
+  // いまの角度での、この相手だけの補正の変位
+  correction(target: string, x: number, y: number): [number, number] {
+    let out = [0, 0];
+    this.keyforms?.add(target, x, y, 1, out);
+    return [out[0], out[1]];
+  }
+
+  // 補正を入れ替えた後、描く前に、いまの角度での値を用意する
+  refreshKeyforms() { this.keyforms?.pose(this.pose.yaw, this.pose.pitch); }
+
+  // 直前に描いた網目。visible は、その位置に絵があるか(マスクとクリッピングを掛けた後)
+  get meshes(): { layer: PuppetLayer, mesh: Mesh, visible: (x: number, y: number) => boolean }[] {
+    return this.parts.map((part, index) => ({
+      layer: part.layer, mesh: part.mesh,
+      visible: (x: number, y: number) => {
+        let data = this.alphas.get(part.layer);
+        if (!data) this.alphas.set(part.layer, data = pixels(visiblePicture(this.pictures, index)));
+        let px = Math.floor(x - part.layer.x), py = Math.floor(y - part.layer.y);
+        return 0 <= px && px < data.width && 0 <= py && py < data.height && 128 <= data.data[(py * data.width + px) * 4 + 3];
+      },
+    })).filter(item => this.painted.has(item.mesh));
+  }
+
+  // このキャラクターの顔に合わせた、制御点のひな型(位置だけ。補正の値は入っていない)
+  standardPoints(): KeyPoint[] {
+    let points: KeyPoint[] = [];
+    let add = (id: string, target: string, x: number, y: number) => points.push({ id: id, target: target, at: [Math.round(x), Math.round(y)] });
+    let head = this.face, width = (side: Float32Array, v: number) => side[Math.round(v * (side.length - 1))] * head.half;
+    for (let [name, v] of [['temple', 0.4], ['eyeline', 0.55], ['cheek', 0.7], ['jaw', 0.84], ['chinside', 0.94]] as [string, number][]) {
+      add(`face_${name}_L`, 'face', head.x - width(head.left, v), head.top + head.height * v);
+      add(`face_${name}_R`, 'face', head.x + width(head.right, v), head.top + head.height * v);
+    }
+    add('face_chin', 'face', head.x, head.top + head.height);
+    add('face_center', 'face', head.x, head.top + head.height * 0.62);
+    for (let name of Object.keys(this.patches)) {
+      let box = this.patches[name].box;
+      if (name === 'nose') { add('nose_tip', name, box.x + box.w / 2, box.y + box.h / 2); continue; }
+      add(`${name}_left`, name, box.x, box.y + box.h / 2);
+      add(`${name}_right`, name, box.x + box.w, box.y + box.h / 2);
+      if (name.startsWith('brow')) { add(`${name}_center`, name, box.x + box.w / 2, box.y + box.h / 2); continue; }
+      add(`${name}_top`, name, box.x + box.w / 2, box.y);
+      add(`${name}_bottom`, name, box.x + box.w / 2, box.y + box.h);
+    }
+    for (let target of ['hairFront', 'hairSideL', 'hairSideR']) {
+      let box = union(this.layers.filter(layer => !layer.hidden && (layer.role === target || layer.role + layer.side === target)));
+      if (!box) continue;
+      for (let t of [0.1, 0.5, 0.9]) {
+        if (target === 'hairFront') add(`${target}_${t * 10}`, target, box.x + box.w * t, box.y + box.h * 0.8);
+        else add(`${target}_${t * 10}`, target, box.x + box.w / 2, box.y + box.h * t);
+      }
+    }
+    return points;
   }
 
   // その点の面の奥行き。目・眉・口・鼻は、まとまりの中心の奥行きを基準に、丸みを少し弱めて形を保つ
@@ -374,13 +550,18 @@ export class PuppetRenderer {
     this.lastYaw = Number.isFinite(m.yaw) ? m.yaw : null;
     this.yawSpeed += (speed - this.yawSpeed) * Math.min(1, dt / 0.06);
     let drag = Math.max(-0.12, Math.min(0.12, -this.yawSpeed * 0.009));
-    let rest = -m.yaw * 0.04 + m.roll * 0.3 + drag; // 髪が落ち着く向き(首を傾けた分は、頭の傾きを打ち消す側=真下へ垂れる)
+    let pitchSpeed = this.lastPitch === null || !Number.isFinite(m.pitch) ? 0 : (m.pitch - this.lastPitch) / dt;
+    this.lastPitch = Number.isFinite(m.pitch) ? m.pitch : null;
+    this.pitchSpeed += (pitchSpeed - this.pitchSpeed) * Math.min(1, dt / 0.06);
+    let lift = Math.max(-0.08, Math.min(0.08, -this.pitchSpeed * 0.006)); // うなずくと、横へ跳ねた毛が上下に遅れる
+    let sideways = -m.yaw * 0.04 + m.roll * 0.3 + drag; // 髪が落ち着く向き(首を傾けた分は、頭の傾きを打ち消す側=真下へ垂れる)
     let step = (item: Swing, goal: number, stiffness: number, damping: number) => {
       item.speed += ((goal - item.angle) * stiffness - item.speed * damping) * dt;
       item.angle += item.speed * dt;
     };
     for (let strand of new Set(this.strands.values())) {
       let pace = Math.min(1.8, Math.max(0.7, 1.6 * this.face.half / strand.length)); // 短い束ほど速い
+      let rest = sideways * strand.dy - lift * strand.dx; // 毛束に直角な分だけが、毛束を曲げる
       step(strand.root, rest, 55 * pace, 6.5 * Math.sqrt(pace));
       step(strand.tip, strand.root.angle * 1.4 - rest * 0.4, 35 * pace, 4.5 * Math.sqrt(pace));
     }
@@ -398,14 +579,37 @@ export class PuppetRenderer {
         return this.strands.get(base);
       }
     }
+    let swing = () => ({ angle: 0, speed: 0 });
+    let lean = layer.root && this.leanOf(layer);
+    if (lean) return { x: layer.root.x, y: layer.root.y, ...lean, phase: phaseOf(layer.name), root: swing(), tip: swing() };
+    // 根元の指定がなければレイヤーの上端から真下。ただし頭のてっぺんの髪は頭に張り付いているので、生え際より上は揺らさない
     let bottom = layer.y + layer.h;
-    // 根元の指定がなければレイヤーの上端。ただし頭のてっぺんの髪は頭に張り付いているので、生え際より上は揺らさない
     let top = layer.root ? layer.root.y : Math.max(layer.y, this.face.top + this.face.height * 0.1);
     top = Math.min(top, bottom - layer.h * 0.2);
     return {
-      top: top, length: Math.max(1, bottom - top), phase: phaseOf(layer.name),
-      root: { angle: 0, speed: 0 }, tip: { angle: 0, speed: 0 },
+      x: layer.root ? layer.root.x : layer.x + layer.w / 2, y: top, dx: 0, dy: 1, length: Math.max(1, bottom - top),
+      phase: phaseOf(layer.name), root: swing(), tip: swing(),
     };
+  }
+
+  // 根元の指定があるとき、根元から絵の重心へ向かう向きを、毛束の向きとする(横へ跳ねた毛は横向きになる)。
+  // 重心が根元に近すぎて向きが決まらなければ null
+  private leanOf(layer: PuppetLayer): { dx: number, dy: number, length: number } {
+    let data = pixels(this.images[this.layers.indexOf(layer)]);
+    let points: [number, number][] = [], cx = 0, cy = 0;
+    for (let y = 0; data && y < data.height; y += 4) {
+      for (let x = 0; x < data.width; x += 4) {
+        if (data.data[(y * data.width + x) * 4 + 3] < 128) continue;
+        let px = layer.x + x - layer.root.x, py = layer.y + y - layer.root.y;
+        points.push([px, py]);
+        cx += px; cy += py;
+      }
+    }
+    let far = Math.hypot(cx, cy);
+    if (!points.length || far < points.length * Math.max(4, Math.min(layer.w, layer.h) * 0.15)) return null;
+    let dx = cx / far, dy = cy / far;
+    let reach = points.map(point => point[0] * dx + point[1] * dy).sort((a, b) => a - b);
+    return { dx: dx, dy: dy, length: Math.max(1, reach[Math.floor(reach.length * 0.98)]) };
   }
 
   // 目・眉・口・鼻の中心と、その奥行き
@@ -417,7 +621,7 @@ export class PuppetRenderer {
       let box = union(white.length ? white : found);
       if (!box) continue;
       let x = box.x + box.w / 2, y = box.y + box.h / 2;
-      this.patches[name] = { x: x, y: y, z: faceDepth(this.face, x, y), keep: KEEP[kind] };
+      this.patches[name] = { box: box, z: faceDepth(this.face, x, y), keep: KEEP[kind] };
     }
   }
 
@@ -471,7 +675,8 @@ export class PuppetRenderer {
     let white = parts.filter(part => part.layer.role === 'eyeWhite');
     let gx = m.gazeX * 7 * this.unit, gy = m.gazeY * 4 * this.unit;
     let look = (part: Part, follow: number) =>
-      this.paint(gl, part, (x, y, out) => this.warp(x + gx * follow, y + gy * follow, part.layer.role, m, view, out, part.layer));
+      this.paint(gl, part, (x, y, out) => this.warp(x + gx * follow, y + gy * follow, part.layer.role, m, view, out, part.layer),
+        part.layer.blend, part.window && { ...part.window, dx: gx * follow, dy: gy * follow }); // マスク(目の開口部)は、瞳と一緒には動かさない
     if (!white.length) {
       for (let part of parts) look(part, 1);
       return;
@@ -492,11 +697,12 @@ export class PuppetRenderer {
     for (let part of white) {
       let warp: Warp = (x, y, out) => this.warp(x, y, 'eyeWhite', m, view, out, null, side);
       gl.clipped(MASK_LID, () => this.paint(gl, part, warp));
-      gl.mask(MASK_EYE, MASK_LID, () => gl.draw(part.mesh, part.texture, 'normal', 1, 0.5));
+      gl.mask(MASK_EYE, MASK_LID, () => gl.draw(part.mesh, part.texture, 'normal', 1, 0.5, part.window));
     }
     for (let part of parts) {
       let role = part.layer.role;
-      if (role !== 'eyeWhite') gl.clipped(MASK_EYE, () => look(part, role === 'iris' ? 1 : role === 'pupil' ? 1.05 : 1.1));
+      // PSD のマスクがあれば、滑らかな縁のそちらで切り抜く。無ければ白目の形で切り抜く
+      if (role !== 'eyeWhite') gl.clipped(part.window ? MASK_LID : MASK_EYE, () => look(part, role === 'iris' ? 1 : role === 'pupil' ? 1.05 : 1.1));
     }
     gl.clearMasks();
   }
@@ -553,7 +759,7 @@ export class PuppetRenderer {
             y += shift;
           }
           this.warp(x, y, role, m, view, out);
-        });
+        }, part.layer.blend, null); // 中身は口の形で切り抜くので、PSD のクリッピングは使わない
       }
     });
     gl.clearMasks();
@@ -583,7 +789,7 @@ export class PuppetRenderer {
   // 絵の列ごとの高さ。top は上端、bottom は下端、middle は濃さの中心。絵のない列は隣の値でつなぐ
   private profile(index: number, left: number, width: number, kind: 'top' | 'bottom' | 'middle'): Line {
     let layer = this.layers[index];
-    let data = pixels(this.images[index]);
+    let data = pixels(visiblePicture(this.pictures, index));
     let values = new Float32Array(width).fill(NaN);
     for (let column = 0; column < width; column++) {
       let x = left + column - layer.x;
@@ -620,7 +826,11 @@ export class PuppetRenderer {
       let cell = (ON_FACE.has(layer.role) ? 9 : 14) * this.unit; // 顔の面は、丸みが滑らかに出るよう細かく分ける
       let columns = Math.min(40, Math.max(4, Math.round(layer.w / cell)));
       let rows = Math.min(40, Math.max(4, Math.round(layer.h / cell)));
-      return { layer: layer, mesh: new Mesh(layer.x, layer.y, layer.w, layer.h, columns, rows), texture: gl.texture(this.images[index]) };
+      let window = layerWindow(this.pictures, index, 10 * this.unit);
+      return {
+        layer: layer, mesh: new Mesh(layer.x, layer.y, layer.w, layer.h, columns, rows), texture: gl.texture(this.images[index]),
+        window: window && { texture: gl.texture(window.canvas), x: window.x, y: window.y, w: window.canvas.width, h: window.canvas.height },
+      };
     });
     let shadow = this.makeChinShadow();
     this.shadow = shadow && {
@@ -638,7 +848,10 @@ export class PuppetRenderer {
   private release() {
     let gl = PuppetGL.instance;
     if (this.generation !== gl.generation || !gl.gl) return;
-    for (let part of this.parts) gl.gl.deleteTexture(part.texture);
+    for (let part of this.parts) {
+      gl.gl.deleteTexture(part.texture);
+      if (part.window) gl.gl.deleteTexture(part.window.texture);
+    }
     if (this.shadow) gl.gl.deleteTexture(this.shadow.texture);
     gl.gl.deleteTexture(this.fill);
     this.parts = [];
@@ -681,7 +894,7 @@ export class PuppetRenderer {
 }
 
 // 絵の画素を読む(読めなければ null)
-function pixels(image: ImageBitmap): ImageData {
+function pixels(image: ImageBitmap | HTMLCanvasElement): ImageData {
   if (!image || !image.width || !image.height) return null;
   let canvas = document.createElement('canvas');
   canvas.width = image.width;

@@ -45,25 +45,39 @@ export class Mesh {
 const VERTEX = `#version 300 es
 in vec2 position;
 in vec2 uv;
+in vec2 rest;        // 変形前の位置
+uniform vec4 windowBox; // 見せる範囲の絵の置き場所(x, y, 幅, 高さ)
 uniform vec4 view; // x' = x * view.x + view.z, y' = y * view.y + view.w
 out vec2 coord;
+out vec2 windowCoord;
 void main() {
   coord = uv;
+  windowCoord = (rest - windowBox.xy) / windowBox.zw;
   gl_Position = vec4(position * view.xy + view.zw, 0.0, 1.0);
 }`;
 
 const FRAGMENT = `#version 300 es
 precision mediump float;
 in vec2 coord;
+in vec2 windowCoord;
 uniform sampler2D image;
+uniform sampler2D windowImage; // 見せる範囲(透明度が濃さ)
+uniform float windowed;
 uniform float opacity;
 uniform float cut; // これより薄い画素は捨てる(切り抜きの型を作るとき)
 out vec4 color;
 void main() {
   vec4 texel = texture(image, coord);
+  if (0.5 < windowed) {
+    vec2 inside = step(vec2(0.0), windowCoord) * step(windowCoord, vec2(1.0));
+    texel *= texture(windowImage, windowCoord).a * inside.x * inside.y;
+  }
   if (texel.a < cut) discard;
   color = texel * opacity;
 }`;
+
+// 見せる範囲。dx, dy は、絵だけが範囲に対して動いた量(瞳の移動など)
+export interface PuppetWindow { texture: WebGLTexture; x: number; y: number; w: number; h: number; dx?: number; dy?: number; }
 
 export class PuppetGL {
   private static _instance: PuppetGL;
@@ -77,9 +91,10 @@ export class PuppetGL {
   generation = 0; // 文脈が作り直されたら増える(絵の入れ直しが必要)
 
   private program: WebGLProgram;
-  private buffers: { position: WebGLBuffer, uv: WebGLBuffer, index: WebGLBuffer };
-  private attributes: { position: number, uv: number };
-  private uniforms: { view: WebGLUniformLocation, opacity: WebGLUniformLocation, cut: WebGLUniformLocation };
+  private buffers: { position: WebGLBuffer, uv: WebGLBuffer, rest: WebGLBuffer, index: WebGLBuffer };
+  private attributes: { position: number, uv: number, rest: number };
+  private white: WebGLTexture;
+  private uniforms: { view: WebGLUniformLocation, opacity: WebGLUniformLocation, cut: WebGLUniformLocation, windowed: WebGLUniformLocation, windowBox: WebGLUniformLocation, windowImage: WebGLUniformLocation };
 
   private constructor() {
     this.canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); this.gl = null; });
@@ -102,14 +117,20 @@ export class PuppetGL {
     gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
     gl.linkProgram(program);
     this.program = program;
-    this.buffers = { position: gl.createBuffer(), uv: gl.createBuffer(), index: gl.createBuffer() };
-    this.attributes = { position: gl.getAttribLocation(program, 'position'), uv: gl.getAttribLocation(program, 'uv') };
+    this.buffers = { position: gl.createBuffer(), uv: gl.createBuffer(), rest: gl.createBuffer(), index: gl.createBuffer() };
+    this.attributes = { position: gl.getAttribLocation(program, 'position'), uv: gl.getAttribLocation(program, 'uv'), rest: gl.getAttribLocation(program, 'rest') };
     this.uniforms = {
       view: gl.getUniformLocation(program, 'view'),
       opacity: gl.getUniformLocation(program, 'opacity'),
       cut: gl.getUniformLocation(program, 'cut'),
+      windowed: gl.getUniformLocation(program, 'windowed'),
+      windowBox: gl.getUniformLocation(program, 'windowBox'),
+      windowImage: gl.getUniformLocation(program, 'windowImage'),
     };
     this.gl = gl;
+    let white = document.createElement('canvas');
+    white.width = white.height = 1;
+    this.white = this.texture(white);
     this.generation++;
   }
 
@@ -142,13 +163,23 @@ export class PuppetGL {
     gl.stencilMask(0xff);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     gl.useProgram(this.program);
+    gl.uniform1i(this.uniforms.windowImage, 1);
     gl.enable(gl.BLEND);
     gl.disable(gl.STENCIL_TEST);
     gl.uniform4f(this.uniforms.view, 2 * scale / width, -2 * scale / height, 2 * x / width - 1, 1 - 2 * y / height);
   }
 
-  draw(mesh: Mesh, texture: WebGLTexture, blend: PuppetBlend, opacity = 1, cut = 0) {
+  draw(mesh: Mesh, texture: WebGLTexture, blend: PuppetBlend, opacity = 1, cut = 0, window: PuppetWindow = null) {
     let gl = this.gl;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, window?.texture || this.white);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1f(this.uniforms.windowed, window ? 1 : 0);
+    gl.uniform4f(this.uniforms.windowBox, (window?.x || 0) - (window?.dx || 0), (window?.y || 0) - (window?.dy || 0), window?.w || 1, window?.h || 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.rest);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.base, gl.STREAM_DRAW);
+    gl.enableVertexAttribArray(this.attributes.rest);
+    gl.vertexAttribPointer(this.attributes.rest, 2, gl.FLOAT, false, 0, 0);
     // 絵は「透明度を掛けた色」で持っている。乗算などは下の透明度を変えない
     if (blend === 'multiply') gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     else if (blend === 'add') gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);

@@ -3,7 +3,8 @@
 import { IdleMotion, FaceMotion } from '../../src/app/class/model/face-motion';
 import { PUPPET_EXPRESSION_NAMES } from '../../src/app/class/model/puppet-expression';
 import { HEAD_GESTURES } from '../../src/app/class/model/head-gesture-data';
-import { decodePuppet, Puppet, PuppetLayer } from '../../src/app/class/model/puppet-format';
+import { decodePuppet, defaultGroup, Puppet, PuppetLayer } from '../../src/app/class/model/puppet-format';
+import { parseManifest, PuppetManifest } from '../../src/app/class/model/puppet-manifest';
 import { convertPsd } from '../../src/app/class/model/psd-to-puppet';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 
@@ -41,6 +42,8 @@ let renderer: PuppetRenderer = null;
 let puppet: Puppet = null;
 let fileName = '';
 let exportBlob: Blob = null; // PSD から作った .p2d
+let manifest: PuppetManifest = null; // 添えた manifest.json
+let lastSource: { name: string, data: ArrayBuffer, kind: 'psd' | 'p2d' } = null;
 const idle = new IdleMotion();
 const manual: { [name: string]: number } = {};
 let gesture: { id: string, startedAt: number } = null;
@@ -114,11 +117,12 @@ function buildControls() {
 // ---- 読み込み ----
 async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d') {
   $('status').textContent = '読み込み中…';
+  lastSource = { name: name, data: data, kind: source };
   try {
     let blob: Blob;
     let notes: string[] = [];
     if (source === 'psd') {
-      let converted = await convertPsd(new File([data], name), name.replace(/\.[^.]+$/, ''));
+      let converted = await convertPsd(new File([data], name), name.replace(/\.[^.]+$/, ''), manifest);
       blob = converted.blob;
       notes = converted.warnings;
       exportBlob = converted.blob;
@@ -143,9 +147,22 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d') {
   }
 }
 
-async function openFile(file: File) {
-  let data = await file.arrayBuffer();
-  await open(file.name, data, /\.p2d$/i.test(file.name) ? 'p2d' : 'psd');
+// PSD / .p2d と、添える manifest.json(replace_ids や可動グループの指定)を、まとめて受け取る
+async function openFiles(files: FileList | File[]) {
+  let list = Array.from(files);
+  let json = list.find(file => /\.json$/i.test(file.name));
+  let main = list.find(file => /\.(psd|p2d)$/i.test(file.name));
+  if (json) {
+    try {
+      manifest = parseManifest(JSON.parse(await json.text()));
+      $('manifest').textContent = `manifest: ${json.name}(${Object.keys(manifest.layers).length} 件)`;
+    } catch (e) {
+      manifest = null;
+      $('manifest').textContent = 'manifest を読めませんでした: ' + (e as Error).message;
+    }
+  }
+  if (main) await open(main.name, await main.arrayBuffer(), /\.p2d$/i.test(main.name) ? 'p2d' : 'psd');
+  else if (json && lastSource) await open(lastSource.name, lastSource.data, lastSource.kind); // manifest だけ足したときは、同じファイルを読み直す
 }
 
 // ---- 役割の一覧と点検 ----
@@ -153,8 +170,9 @@ const ROLE_LABEL: { [role: string]: string } = {
   face: '顔', ear: '耳', blush: '頬', nose: '鼻', neck: '首', eyeWhite: '白目', iris: '虹彩', pupil: '瞳孔', eyeHighlight: '瞳ハイライト',
   lashUpper: '上まつ毛', lashLower: '下まつ毛', crease: '二重', brow: '眉', lipUpper: '上唇', lipLower: '下唇', teethUpper: '上の歯',
   teethLower: '下の歯', tongue: '舌', mouthInside: '口内', hairFront: '前髪', hairSide: '横髪', hairBack: '後ろ髪', hairHighlight: '髪ハイライト',
-  hairShadow: '髪の影', hat: '帽子', body: '体(動かない)',
+  hairShadow: '髪の影', hat: '帽子', mouthShape: '口の差分', eyeShape: '目の差分', body: '体',
 };
+const GROUP_LABEL: { [group: string]: string } = { head: '頭', neck: '首', body: '体' };
 
 function check(layers: PuppetLayer[]): string[] {
   let notes: string[] = [];
@@ -167,7 +185,9 @@ function check(layers: PuppetLayer[]): string[] {
       notes.push(`${ROLE_LABEL[role]}は左右そろっていません(${has(role, 'L') ? '向かって左だけ' : has(role, 'R') ? '向かって右だけ' : '左右の指定なし'})`);
     }
   }
-  let body = layers.filter(layer => layer.role === 'body').map(layer => layer.name);
+  let variants = layers.filter(layer => layer.hidden);
+  if (variants.length) notes.push(`非表示の差分 ${variants.length} 枚(${variants.map(layer => layer.variant || layer.name).join('、')})は、選ばれたときだけ描きます`);
+  let body = layers.filter(layer => layer.role === 'body' && !layer.hidden && defaultGroup(layer.role) === (layer.group || 'body')).map(layer => layer.name);
   if (body.length) notes.push(`役割を判定できなかったレイヤー: ${body.slice(0, 8).join('、')}${8 < body.length ? ` ほか${body.length - 8}件` : ''}`);
   return notes;
 }
@@ -177,10 +197,10 @@ function showLayers(next: Puppet, converterNotes: string[]) {
   let notes = [...new Set([...converterNotes, ...check(layers)])];
   $('notes').innerHTML = notes.length ? notes.map(note => `<li>${escape(note)}</li>`).join('') : '<li class="ok">点検で気づいた点はありません</li>';
   let rows = layers.map((layer, index) => `<tr class="${layer.role === 'body' ? 'unknown' : ''}">
-    <td>${layers.length - index}</td><td>${escape(layer.name)}</td><td>${ROLE_LABEL[layer.role] || layer.role}</td><td>${layer.side === 'L' ? '左' : layer.side === 'R' ? '右' : ''}</td>
+    <td>${layers.length - index}</td><td>${escape(layer.name)}${layer.hidden ? ' <i>(差分)</i>' : ''}</td><td>${ROLE_LABEL[layer.role] || layer.role}</td><td>${GROUP_LABEL[layer.group || defaultGroup(layer.role)]}</td><td>${layer.side === 'L' ? '左' : layer.side === 'R' ? '右' : ''}</td>
     <td>${layer.blend === 'normal' ? '' : layer.blend}${layer.opacity < 1 ? ' ' + Math.round(layer.opacity * 100) + '%' : ''}</td><td>${layer.w}×${layer.h}</td></tr>`);
   // 手前のものを上に並べる(PSD のレイヤーパネルと同じ向き)
-  $('layers').innerHTML = `<tr><th>順</th><th>名前</th><th>役割</th><th>左右</th><th>合成</th><th>大きさ</th></tr>` + rows.reverse().join('');
+  $('layers').innerHTML = `<tr><th>順</th><th>名前</th><th>役割</th><th>群</th><th>左右</th><th>合成</th><th>大きさ</th></tr>` + rows.reverse().join('');
 }
 
 function escape(text: string): string {
@@ -195,6 +215,7 @@ function drawFlat(next: Puppet) {
   let context = canvas.getContext('2d');
   context.clearRect(0, 0, width, height);
   next.header.layers.forEach((layer, index) => {
+    if (layer.hidden) return; // 表情差分は、元絵には重ねない
     context.globalAlpha = layer.opacity;
     context.globalCompositeOperation = layer.blend === 'multiply' ? 'multiply' : layer.blend === 'add' ? 'lighter' : layer.blend === 'screen' ? 'screen' : 'source-over';
     context.drawImage(next.images[index], layer.x, layer.y);
@@ -243,7 +264,7 @@ function frame(now: number) {
     if (item.seconds <= t) gesture = null;
     else { let offset = item.offset(t); motion.headYaw += offset.yaw; motion.headPitch += offset.pitch; }
   }
-  renderer.draw(stage, motion, { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: time, delta: delta }, manual);
+  renderer.draw(stage, motion, { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: time, delta: delta, reference: ($('reference') as HTMLInputElement).checked }, manual);
 }
 
 function start() {
@@ -256,15 +277,15 @@ function start() {
   stage.onpointerleave = () => pointer.inside = false;
 
   ($('pick') as HTMLInputElement).onchange = event => {
-    let file = (event.target as HTMLInputElement).files[0];
-    if (file) openFile(file);
+    let files = (event.target as HTMLInputElement).files;
+    if (files.length) openFiles(files);
     (event.target as HTMLInputElement).value = '';
   };
   window.addEventListener('dragover', event => event.preventDefault());
   window.addEventListener('drop', event => {
     event.preventDefault();
-    let file = event.dataTransfer?.files[0];
-    if (file) openFile(file);
+    let files = event.dataTransfer?.files;
+    if (files?.length) openFiles(files);
   });
   $('background').onchange = () => $('stagebox').style.background = ($('background') as HTMLSelectElement).value;
   $('export').onclick = () => download(exportBlob, fileName.replace(/\.[^.]+$/, '') + '.p2d');

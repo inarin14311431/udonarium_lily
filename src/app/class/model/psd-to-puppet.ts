@@ -1,6 +1,7 @@
 // PSD(パーツ分けした立ち絵)を .p2d にする。ブラウザの中だけで行い、PSD そのものは送らない。
 // ag-psd は大きいので、使うときだけ読み込む。
-import { blendOf, encodePuppet, PuppetLayer, roleOf } from './puppet-format';
+import { blendOf, defaultGroup, encodePuppet, PuppetLayer, PuppetRole, roleOf, variantOf } from './puppet-format';
+import { overrideFor, PuppetManifest, resolveNames } from './puppet-manifest';
 
 export interface PuppetConversion {
   blob: Blob;
@@ -14,14 +15,17 @@ export interface PuppetConversion {
 
 const MAX_SIDE = 2048; // 大きすぎる PSD は縮める
 
-export async function convertPsd(file: File, name: string): Promise<PuppetConversion> {
+// 口の差分を描くとき、置き換えるもの(replace_ids が無いときの既定)
+const MOUTH_PARTS = new Set<PuppetRole>(['lipUpper', 'lipLower', 'teethUpper', 'teethLower', 'tongue', 'mouthInside']);
+
+export async function convertPsd(file: File, name: string, manifest: PuppetManifest = null): Promise<PuppetConversion> {
   let { readPsd } = await import('ag-psd');
   let psd = readPsd(await file.arrayBuffer(), { useImageData: true, skipCompositeImageData: true, skipThumbnail: true });
   let scale = Math.min(1, MAX_SIDE / Math.max(psd.width, psd.height));
   let width = Math.round(psd.width * scale);
   let height = Math.round(psd.height * scale);
 
-  // フォルダの中も平らにする。非表示のレイヤーは使わない。
+  // フォルダの中も平らにする。非表示のレイヤーは、表情差分(mouth__a など)だけ読む。
   // PSD の規格では、ag-psd の children は先頭が最背面(奥から手前)。ところが、ツールで書き出した PSD には
   // 手前から奥の順に書いたものがあるので、顔と髪・体などの前後関係から、どちらの並びかを判定して合わせる
   let reversed = isFrontFirst(flattenPsdLayers(psd.children, false));
@@ -31,6 +35,7 @@ export async function convertPsd(file: File, name: string): Promise<PuppetConver
   let layers: PuppetLayer[] = [];
   let images: Blob[] = [];
   let warnings: string[] = [];
+  if (manifest) warnings.push(...manifest.warnings);
   if (reversed) warnings.push('レイヤーが手前から奥の順に並んでいたので、奥から手前の順に直して読みました');
   let previewScale = Math.min(1, 480 / Math.max(width, height));
   let preview = document.createElement('canvas');
@@ -64,14 +69,48 @@ export async function convertPsd(file: File, name: string): Promise<PuppetConver
     }
     images.push(await toImage(canvas));
     let blend = blendOf(item.layer.blendMode);
+    if (!item.hidden) {
     previewContext.globalAlpha = item.opacity;
     previewContext.globalCompositeOperation = blend === 'multiply' ? 'multiply' : blend === 'add' ? 'lighter' : blend === 'screen' ? 'screen' : 'source-over';
     previewContext.drawImage(canvas, x * previewScale, y * previewScale, canvas.width * previewScale, canvas.height * previewScale);
+    }
     let { role, side } = roleOf(item.name);
-    layers.push({
-      name: item.name, role: role, side: side, blend: blend, opacity: item.opacity,
+    let override = overrideFor(manifest, item.name);
+    let layer: PuppetLayer = {
+      name: item.name, role: override?.role ?? role, side: override?.side ?? side, blend: blend, opacity: item.opacity,
       x: x, y: y, w: canvas.width, h: canvas.height, offset: 0, length: 0, mime: '',
-    });
+    };
+    if (item.hidden || override?.hidden) layer.hidden = true;
+    let group = override?.group ?? defaultGroup(layer.role);
+    if (group !== defaultGroup(layer.role)) layer.group = group;
+    let variant = variantOf(item.name);
+    if (variant || override?.variantOf) {
+      layer.variantOf = override?.variantOf ?? variant?.family;
+      layer.variant = override?.variant ?? variant?.variant;
+    }
+    if (override?.depth) layer.depth = override.depth;
+    if (override?.follow !== undefined) layer.follow = override.follow;
+    layers.push(layer);
+  }
+
+  // 口の差分が置き換えるレイヤー。replace_ids があればそれに従い、無ければ唇・歯・舌・口内の全部
+  let names = layers.map(layer => layer.name);
+  for (let layer of layers) {
+    if (layer.role !== 'mouthShape') continue;
+    let ids = overrideFor(manifest, layer.name)?.replaces;
+    if (ids) {
+      let resolved = resolveNames(ids, names);
+      layer.replaces = resolved.names;
+      if (resolved.missing.length) warnings.push(`${layer.name} の replace_ids に、見つからないレイヤーがあります: ${resolved.missing.join('、')}`);
+    } else {
+      layer.replaces = layers.filter(other => !other.hidden && MOUTH_PARTS.has(other.role)).map(other => other.name);
+    }
+  }
+  let shapes = layers.filter(layer => layer.role === 'mouthShape');
+  if (shapes.length) {
+    let found = shapes.map(layer => layer.variant).join('、');
+    warnings.push(`口の差分を ${shapes.length} 枚読みました(${found})。口の開きに応じて切り替えます`);
+    if (!shapes.some(layer => layer.variant === 'closed')) warnings.push('口の差分に closed(閉口)がありません。口を閉じたときは曲線の口を使います');
   }
 
   let has = (role: string) => layers.some(layer => layer.role === role);
@@ -79,25 +118,26 @@ export async function convertPsd(file: File, name: string): Promise<PuppetConver
   if (!has('eyeWhite')) warnings.push('白目のレイヤーがないので、まばたきは上まつ毛を下ろすだけになります');
   if (!has('lipUpper') && !has('lipLower')) warnings.push('唇のレイヤーがないので、口は動きません');
 
-  let blob = await encodePuppet({ name: name, width: width, height: height, layers: layers }, images);
+  let blob = await encodePuppet({ name: name, width: width, height: height, layers: layers, ...(manifest?.config ? { config: manifest.config } : {}) }, images);
   return {
     blob: blob, name: name, width: width, height: height, warnings: warnings, preview: await toImage(preview),
     layers: layers.map(layer => ({ name: layer.name, role: layer.role, side: layer.side })),
   };
 }
 
-// フォルダの中も階層ごとに平らにする。reverse なら、各階層の並びを反転して奥から手前の順にする。非表示のレイヤーは使わない
-export function flattenPsdLayers(children: any[], reverse: boolean): { layer: any, name: string, opacity: number }[] {
-  let flat: { layer: any, name: string, opacity: number }[] = [];
+// フォルダの中も階層ごとに平らにする。reverse なら、各階層の並びを反転して奥から手前の順にする。非表示のレイヤーは使わない(表情差分を除く)
+export function flattenPsdLayers(children: any[], reverse: boolean): { layer: any, name: string, opacity: number, hidden: boolean }[] {
+  let flat: { layer: any, name: string, opacity: number, hidden: boolean }[] = [];
   let walk = (items: any[], prefix: string, opacity: number) => {
     let list = [...(items || [])];
     if (reverse) list.reverse();
     for (let layer of list) {
-      if (layer.hidden) continue;
       let label = prefix ? `${prefix}/${layer.name || ''}` : layer.name || '';
+      // 非表示のレイヤーは使わない。ただし mouth__a のような表情差分は、非表示のまま読む
+      if (layer.hidden && (layer.children || !variantOf(label))) continue;
       let alpha = opacity * (layer.opacity ?? 1);
       if (layer.children) walk(layer.children, label, alpha);
-      else if (layer.imageData && layer.imageData.width && layer.imageData.height) flat.push({ layer: layer, name: label, opacity: alpha });
+      else if (layer.imageData && layer.imageData.width && layer.imageData.height) flat.push({ layer: layer, name: label, opacity: layer.hidden ? 1 : alpha, hidden: !!layer.hidden });
     }
   };
   walk(children, '', 1);

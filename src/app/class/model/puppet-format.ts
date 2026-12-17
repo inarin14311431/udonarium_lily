@@ -13,7 +13,18 @@ export type PuppetRole =
   | 'eyeWhite' | 'iris' | 'pupil' | 'eyeHighlight' | 'lashUpper' | 'lashLower' | 'crease' | 'brow'
   | 'lipUpper' | 'lipLower' | 'teethUpper' | 'teethLower' | 'tongue' | 'mouthInside'
   | 'hairFront' | 'hairSide' | 'hairBack' | 'hairHighlight' | 'hairShadow' | 'hat'
+  | 'mouthShape' | 'eyeShape' // 描き込み済みの口・目の差分(mouth__a、eye_R__closed など。普段は非表示)
   | 'body';
+
+// 動かし方のグループ。頭だけを動かしたとき、HEAD は一緒に動き、NECK は上端だけ追い、BODY は動かない。
+// 役割(意味)・描画順(並び)とは別に持ち、レイヤーごとに上書きできる
+export type PuppetGroup = 'head' | 'neck' | 'body';
+
+export const PUPPET_ROLES: PuppetRole[] = [
+  'face', 'ear', 'blush', 'nose', 'neck', 'eyeWhite', 'iris', 'pupil', 'eyeHighlight', 'lashUpper', 'lashLower', 'crease', 'brow',
+  'lipUpper', 'lipLower', 'teethUpper', 'teethLower', 'tongue', 'mouthInside', 'hairFront', 'hairSide', 'hairBack',
+  'hairHighlight', 'hairShadow', 'hat', 'mouthShape', 'eyeShape', 'body',
+];
 
 export type PuppetSide = 'L' | 'R' | '';
 export type PuppetBlend = 'normal' | 'multiply' | 'add' | 'screen';
@@ -31,6 +42,22 @@ export interface PuppetLayer {
   offset: number; // 画像の位置(画像の並びの先頭から)
   length: number;
   mime: string;
+  // ここから下は省略できる(古い .p2d には無い)。省略時は役割と名前から決める
+  hidden?: boolean;       // 普段は描かない(表情差分)。選ばれたときだけ描く
+  group?: PuppetGroup;    // 可動グループ。省略時は defaultGroup(role)
+  variantOf?: string;     // 差分の系統('mouth'、'eye_R' など)
+  variant?: string;       // 差分の名前('a'、'closed' など)
+  replaces?: string[];    // この差分を描くとき、描かないレイヤーの名前
+  depth?: { z: number, bulge: number }; // 奥行きの上書き
+  follow?: number;        // 頭の動きへの追随率の上書き(0〜1)
+}
+
+// 設定データ。役割ごとの奥行きや、向きの最大角を、コードを直さず差し替えられる(どれも省略可)
+export interface PuppetConfig {
+  yaw?: number;    // 首を横に向ける最大の角度(度)
+  pitch?: number;  // 上下の最大の角度(度)
+  depth?: { [role: string]: { z: number, bulge: number } };
+  mouth?: { closed?: number, slight?: number, wide?: number, vowel?: number }; // 口差分を切り替える開きのしきい値
 }
 
 export interface PuppetHeader {
@@ -40,6 +67,7 @@ export interface PuppetHeader {
   width: number;
   height: number;
   layers: PuppetLayer[];
+  config?: PuppetConfig;
 }
 
 export interface Puppet {
@@ -49,7 +77,7 @@ export interface Puppet {
 
 // 役割の判定。上から順に試し、最初に当てはまったものを使う。日本語の名前(Live2D-Parts-Splitter の名前を含む)と英語の名前を受け付ける
 const RULES: [PuppetRole, RegExp][] = [
-  ['eyeHighlight', /瞳ハイライト|目ハイライト|eye.?h(igh)?l(ight)?|catch.?light/i],
+  ['eyeHighlight', /瞳ハイライト|目ハイライト|キャッチライト|eye.?h(igh)?l(ight)?|catch.?light|glint|sparkle/i],
   ['hairHighlight', /髪ハイライト|天使の輪|hair.?h(igh)?l(ight)?|angel.?ring/i],
   ['hairShadow', /前髪.*影|影.*前髪|髪.*影|影.*髪|sh(adow)?.?bang|hair.?shadow/i],
   ['pupil', /瞳孔|pupil/i],
@@ -68,7 +96,7 @@ const RULES: [PuppetRole, RegExp][] = [
   ['blush', /頬|チーク|blush|cheek/i],
   ['nose', /鼻|nose/i],
   ['ear', /耳|ear/i],
-  ['hat', /帽子|ベレー|頭飾り|hat|beret|cap\b/i],
+  ['hat', /帽子|ベレー|頭飾り|サングラス|メガネ|眼鏡|ピアス|イヤリング|ヘッドホン|hat|beret|cap\b|sunglasses|glasses|earring|headphone/i],
   ['hairBack', /後ろ髪|後髪|髪.*後|hair.?back|back.?hair/i],
   ['hairSide', /横髪|もみあげ|side.?(hair|lock)|temple|(^|[\/_\s])side($|[_\s])/i], // side_L_front のような名前も
   ['hairFront', /前髪|頭頂|アホ毛|ヘアピン|髪|bang|crown|ahoge|hair/i],
@@ -76,16 +104,36 @@ const RULES: [PuppetRole, RegExp][] = [
   ['face', /顔|輪郭|face|skin/i],
 ];
 
+// 衣装側(体)として扱う言葉。首元のガード・金具は、名前に「首」(neck)があっても体
+const BODY_WORDS = /影.*首|首.*影|首元|リボン|ribbon|collar|襟|guard|hardware|fitting|ガード|金具|garment|衣装/i;
+
+// 差分のレイヤー名。「系統__差分」(mouth__a、eye_R__closed)。フォルダ名は取り除いて見る
+export function variantOf(name: string): { family: string, variant: string } {
+  let base = name.normalize('NFKC').split('/').pop();
+  let match = /^(.+?)__(.+)$/.exec(base);
+  return match ? { family: match[1], variant: match[2] } : null;
+}
+
 export function roleOf(name: string): { role: PuppetRole, side: PuppetSide } {
   let text = name.normalize('NFKC');
+  let variant = variantOf(text);
+  if (variant) {
+    if (/^(mouth|口)/i.test(variant.family)) return { role: 'mouthShape', side: '' };
+    if (/^(eye|目)/i.test(variant.family)) return { role: 'eyeShape', side: sideOf(variant.family) };
+  }
   let role: PuppetRole = 'body';
   // 首の影・首元のリボンは体として扱う
-  if (!/影.*首|首.*影|首元|リボン|ribbon|collar|襟/i.test(text) || /顎|chin/i.test(text)) {
+  if (!BODY_WORDS.test(text) || /顎|chin/i.test(text)) {
     for (let [candidate, pattern] of RULES) {
       if (pattern.test(text)) { role = candidate; break; }
     }
   }
   return { role: role, side: sideOf(text) };
+}
+
+// 役割から決まる可動グループ
+export function defaultGroup(role: PuppetRole): PuppetGroup {
+  return role === 'neck' ? 'neck' : role === 'body' ? 'body' : 'head';
 }
 
 function sideOf(text: string): PuppetSide {

@@ -1,5 +1,5 @@
 import { Mesh } from './puppet-gl';
-import { faceDepth, makeHead, skullDepth, turn } from './puppet-head';
+import { faceDepth, makeHead, skullDepth, turn, softLimit } from './puppet-head';
 import { inspectMesh } from './puppet-mesh-check';
 
 describe('puppet-head', () => {
@@ -98,5 +98,29 @@ describe('puppet-head', () => {
     expect(report.folded).toEqual([2, 3]);
     expect(report.squeezed).toEqual([4, 5]);
     expect(report.smallest).toBeCloseTo(-0.5);
+  });
+});
+
+describe('動かす範囲の制限', () => {
+  it('小さい動きはそのまま、端ではゆるやかに止まる', () => {
+    expect(softLimit(0, 20, 28)).toBe(0);
+    expect(softLimit(10, 20, 28)).toBe(10);
+    expect(softLimit(-10, 20, 28)).toBe(-10);
+    let last = 0, step = Infinity;
+    for (let angle = 1; angle <= 40; angle++) {
+      let value = softLimit(angle, 20, 28);
+      expect(value).toBeGreaterThan(last);
+      expect(value).toBeLessThan(20);
+      expect(value - last).toBeLessThanOrEqual(step + 1e-9); // 動きは、だんだん小さくなる
+      step = value - last;
+      last = value;
+    }
+    expect(last).toBeGreaterThan(19.5);
+  });
+
+  it('範囲が最大角以上なら、これまでと同じ', () => {
+    expect(softLimit(27, 28, 28)).toBe(27);
+    expect(softLimit(-40, 30, 28)).toBe(-28);
+    expect(softLimit(15, 0, 28)).toBe(0);
   });
 });

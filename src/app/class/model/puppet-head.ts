@@ -163,3 +163,13 @@ function curve(points: [number, number][], t: number): number {
   }
   return points[points.length - 1][1];
 }
+
+// 動かす範囲の制限。範囲の6割までは元のまま動かし、そこから先は少しずつ動きを小さくして、limit で急に止まらないようにする。
+// limit が max(立体を作った最大の角度)以上なら、制限なし
+export function softLimit(angle: number, limit: number, max: number): number {
+  let size = Math.abs(angle);
+  if (max <= limit) return Math.sign(angle) * Math.min(size, max);
+  let knee = limit * 0.6;
+  if (size <= knee || limit <= 0) return limit <= 0 ? 0 : angle;
+  return Math.sign(angle) * (knee + (limit - knee) * Math.tanh((size - knee) / (limit - knee)));
+}

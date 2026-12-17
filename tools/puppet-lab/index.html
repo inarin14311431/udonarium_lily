@@ -61,9 +61,9 @@
     <div class="view" id="stagebox"><span class="cap">エンジンの絵(ユドナリウムと同じ描画)</span><canvas id="stage"></canvas><canvas id="overlay"></canvas></div>
   </div>
   <div id="compares">
-    <div class="view"><span class="cap">E4標準(補正なし)</span><canvas id="compare0"></canvas></div>
-    <div class="view"><span class="cap">E4＋補正(K1)</span><canvas id="compare1"></canvas></div>
-    <div class="view"><span class="cap">E4＋補正(K1)＋視点別素材</span><canvas id="compare2"></canvas></div>
+    <div class="view"><span class="cap" id="comparename0"></span><canvas id="compare0"></canvas></div>
+    <div class="view"><span class="cap" id="comparename1"></span><canvas id="compare1"></canvas></div>
+    <div class="view"><span class="cap" id="comparename2"></span><canvas id="compare2"></canvas></div>
   </div>
 </main>
 <aside>
@@ -100,8 +100,18 @@
   <div id="scanresult" class="hint"></div>
   <div class="box">
     <label><input id="useviews" type="checkbox" disabled> 視点別素材を使う(横向き用に描いた顔・鼻)</label><br>
-    <label><input id="compare" type="checkbox"> 3つの状態を、同じ角度で並べて比べる</label>
     <div id="viewinfo" class="hint">素材なし</div>
+  </div>
+  <div class="box">
+    <label><input id="uselimit" type="checkbox" checked> 可動範囲を制限する(端に近づくほど、ゆっくり止まる)</label>
+    <label class="row"><span>左右の範囲(度)</span><input id="yawlimit" type="range" min="5" max="28" step="1" value="20"><output id="yawlimitvalue">20</output></label>
+    <label class="row"><span>上下の範囲(度)</span><input id="pitchlimit" type="range" min="3" max="14" step="1" value="10"><output id="pitchlimitvalue">10</output></label>
+    <label class="row"><span>顎の下に足す影</span><input id="chinshadow" type="range" min="0" max="1" step="0.05" value="1"><output id="chinshadowvalue">1</output></label>
+    <div class="hint">影は、首の絵の上にエンジンが足す分です。首の絵に影が描いてあれば 0 にできます。点の編集中は、範囲の制限を外します</div>
+  </div>
+  <div class="box">
+    <label><input id="compare" type="checkbox"> 3つの状態を、同じ動きで並べて比べる</label>
+    <select id="comparemode"><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
   </div>
   <div class="box">
     <label><input id="usekeys" type="checkbox" checked> 補正を使う(外すと標準の変形だけ)</label><br>

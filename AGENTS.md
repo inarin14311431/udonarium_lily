@@ -63,7 +63,7 @@ AI(Claude Code など)が編集するときの前提・構成・約束ごとを�
 | `psd-to-puppet.ts` | PSD → `.p2d`。**ブラウザの中だけで変換**し、元の PSD は送らない。レイヤーマスクとクリッピングは、**絵に焼き込まず**別に持つ(`PuppetLayer.mask` / `clip`)。瞳を動かしたときに、マスクの外の描き足しが要るため。フォルダのマスクには未対応 |
 | `puppet-window.ts` | マスクとクリッピングを、レイヤーごとの「見せる範囲」の絵にまとめる。描画では瞳だけが動き、範囲(目の開口部)は動かない |
 | `puppet-gl.ts` | WebGL2 の共有コンテキスト、メッシュ(格子)の変形、テクスチャ、ステンシルのマスク |
-| `puppet-renderer.ts` | 2Dの顔の描画。顔の向き(最大 yaw 28°・pitch 14°)は `puppet-head.ts` の立体に絵をのせて回す。役割ごとの奥行きは `DEPTH`。首は上端が頭・下端が体に付き、髪は毛束(レイヤー)ごとの振り子で揺れる。呼び出しは `renderer.draw(canvas, motion, {zoom, time, delta})` |
+| `puppet-renderer.ts` | 2Dの顔の描画。顔の向きは `puppet-head.ts` の立体に絵をのせて回す。立体・補正・素材の**基準の角度**は yaw 28°・pitch 14°(`config.yaw/pitch`)、**実際に動かす範囲**は既定で 20°・10°(`config.yawLimit/pitchLimit`、`softLimit` で端ほどゆるやかに止める)。範囲を狭めるときに基準の角度を変えないこと(補正と素材がずれる)。顎の下の自動の影は `config.chinShadow`(0〜1)。役割ごとの奥行きは `DEPTH`。首は上端が頭・下端が体に付き、髪は毛束(レイヤー)ごとの振り子で揺れる。呼び出しは `renderer.draw(canvas, motion, {zoom, time, delta})` |
 | `puppet-head.ts` | 顔の特徴を持たない汎用の頭の立体(純粋な計算)。顔の絵の輪郭を行ごとに測り、中心線と輪郭の線の奥行き(`CENTER` / `EDGE`)から面を作る。**キャラクター専用の数値を入れない**。面が裏返らないことを `*.spec.ts` で確かめている。面の傾きを、最大角(左右と上下を同時に回した場合)でも裏返らない上限(`slopeLimit`)に抑える |
 | `puppet-mesh-check.ts` | 網目の三角形の、裏返りと潰れの検査(純粋な計算)。テストと試験ページで使う |
 | `puppet-keyform.ts` | キャラクター固有の角度別の補正(キーフォーム)。標準の変形の後に足す。データが無ければ標準のまま。書き方は `tools/puppet-lab/KEYFORMS.md` |

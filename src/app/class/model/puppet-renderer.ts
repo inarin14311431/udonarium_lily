@@ -10,7 +10,7 @@ import { FaceMotion } from './face-motion';
 import { emptyShape, expressionShape, ExpressionShape } from './puppet-expression';
 import { defaultGroup, Puppet, PuppetConfig, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
-import { faceDepth, HeadShape, makeHead, skullDepth, turn } from './puppet-head';
+import { faceDepth, HeadShape, makeHead, skullDepth, softLimit, turn } from './puppet-head';
 import { KeyformData, Keyforms, KeyPoint, parseKeyforms } from './puppet-keyform';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
 import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
@@ -45,6 +45,8 @@ const SWAY: { [role: string]: number } = { hairBack: 1, hairSide: 0.85, hairFron
 
 const YAW = 28;   // 首を横に向ける最大の角度(度)。PuppetConfig.yaw で差し替えられる
 const PITCH = 14; // 上下(度)。PuppetConfig.pitch
+// 実際に動かす範囲(度)。1枚の絵が自然に見える範囲に抑える。PuppetConfig.yawLimit / pitchLimit
+const YAW_LIMIT = 20, PITCH_LIMIT = 10;
 // 顔の面にのるもの(それ以外は頭蓋の面)
 const FACE_KEYS = ['face', 'head'];
 const DEGREE = 180 / Math.PI;
@@ -86,7 +88,7 @@ export class PuppetRenderer {
   private alphas = new Map<PuppetLayer, ImageData>();
   private painted = new Set<Mesh>(); // 直前に描いた網目
   // 研究用(試験ページ)の切り替え。solo は1枚だけ描くレイヤーの名前
-  readonly study = { keyforms: true, solo: null as string, views: false };
+  readonly study = { keyforms: true, solo: null as string, views: false, limit: true, yawLimit: YAW_LIMIT, pitchLimit: PITCH_LIMIT, chinShadow: 1 };
   private sides: Side[] = []; // 視点別素材。study.views が true のときだけ使う
   private unit: number;     // 顔の幅を基準にした大きさ(顔の幅 265px のときに 1)
   private head: Box;        // 顔まわり(ズームの基準)
@@ -127,6 +129,9 @@ export class PuppetRenderer {
     this.pictures = { layers: this.layers, images: puppet.images, masks: puppet.header.masks || [], maskImages: puppet.masks || [] };
     this.config = puppet.header.config || {};
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
+    for (let key of ['yawLimit', 'pitchLimit', 'chinShadow'] as const) {
+      if (Number.isFinite(this.config[key])) this.study[key] = Math.max(0, this.config[key]);
+    }
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
     this.pitchMax = (Number.isFinite(this.config.pitch) ? this.config.pitch : PITCH) * Math.PI / 180;
     for (let layer of this.layers) {
@@ -212,6 +217,10 @@ export class PuppetRenderer {
       else this.shape[key] += (goal[key] - this.shape[key]) * rate;
     }
     let m = this.now = toParameters(motion, this.shape);
+    let limited = (angle: number, full: number, max: number, limit: number) =>
+      softLimit((angle || 0) / full * max, this.study.limit ? limit : max, max) / max || 0;
+    m.yaw = limited(motion?.headYaw, 30, this.yawMax * DEGREE, this.study.yawLimit);
+    m.pitch = limited(motion?.headPitch, 20, this.pitchMax * DEGREE, this.study.pitchLimit);
     this.keyforms?.pose(m.yaw * this.yawMax * DEGREE, m.pitch * this.pitchMax * DEGREE);
     this.swing(m, view);
     // 構図: zoom 0 で全体、1 で顔のアップ
@@ -250,7 +259,7 @@ export class PuppetRenderer {
       }
       if (role === 'face' && this.shadow && !done.shadow) {
         done.shadow = true;
-        this.paint(gl, this.shadow, (x, y, out) => this.warp(x, y, 'neck', m, view, out, null), 'multiply');
+        this.paint(gl, this.shadow, (x, y, out) => this.warp(x, y, 'neck', m, view, out, null), 'multiply', undefined, Math.min(1, this.study.chinShadow));
       }
       if (EYE.has(role) && this.eyes[side]) {
         if (!done[side]) this.drawEye(gl, side, m, view);
@@ -266,10 +275,10 @@ export class PuppetRenderer {
     context.drawImage(gl.canvas, 0, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
   }
 
-  private paint(gl: PuppetGL, part: Part, warp: Warp, blend = part.layer?.blend, window = part.window) {
+  private paint(gl: PuppetGL, part: Part, warp: Warp, blend = part.layer?.blend, window = part.window, strength = 1) {
     part.mesh.deform(warp);
     this.painted.add(part.mesh);
-    let opacity = part.layer?.opacity ?? 1;
+    let opacity = (part.layer?.opacity ?? 1) * strength;
     // 照れ・笑顔では頬の赤みを濃くする。表情がなければ元の濃さのまま
     if (part.layer?.role === 'blush' && 0 < this.shape.blush) {
       opacity = Math.min(1, opacity + (1 - opacity) * this.shape.blush * 0.85);
@@ -289,7 +298,7 @@ export class PuppetRenderer {
     let yaw = m.yaw * this.yawMax * DEGREE;
     let side = this.sides.find(item => item.material.target === part.layer.name && 0 < item.material.yaw * yaw);
     if (!side) return false;
-    let { shape, front, side: amount } = viewWeights(Math.min(1, yaw / side.material.yaw), ON_FACE.has(part.layer.role) && !PATCH[part.layer.role]);
+    let { shape, front, side: amount } = viewWeights(Math.min(1, yaw / side.material.yaw), !PATCH[part.layer.role]);
     let state = this.sideState(side, part.layer), warp = this.warpFor(part.layer, m, view);
     if (!side.texture) side.texture = gl.texture(side.image);
     let sin = Math.sin(m.roll) * shape, cos = Math.cos(m.roll) * shape, out = [0, 0];
@@ -316,7 +325,7 @@ export class PuppetRenderer {
     this.keyforms?.pose(material.yaw, 0);
 
     let from: Contour = null;
-    if (layer.role === 'face') {
+    if (layer.role === 'face' || layer.role === 'neck') {
       if (!side.edges) side.edges = this.contourOf(side.image, material);
       let edges = this.outline(this.layers.indexOf(layer));
       from = edges && makeContour(edges.left.map((x, row) => project(x, layer.y + row)), edges.right.map((x, row) => project(x, layer.y + row)));

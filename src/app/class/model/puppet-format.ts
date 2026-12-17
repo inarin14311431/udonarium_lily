@@ -66,6 +66,9 @@ export interface PuppetConfig {
   relief?: number; // 顔の立体の強さ(1 が標準、0 で平ら)
   yaw?: number;    // 首を横に向ける最大の角度(度)
   pitch?: number;  // 上下の最大の角度(度)
+  yawLimit?: number;   // 実際に動かす左右の範囲(度)。yaw は立体・補正・素材の基準なので、範囲だけを狭めるときはこちらを使う
+  pitchLimit?: number; // 実際に動かす上下の範囲(度)
+  chinShadow?: number; // 顎の下に自動で足す影の強さ(1 が標準、0 で無し)
   depth?: { [role: string]: { z: number, bulge: number } };
   mouth?: { closed?: number, slight?: number, wide?: number, vowel?: number }; // 口差分を切り替える開きのしきい値
   eye?: { closed?: number, half?: number, smile?: number }; // 目の差分(閉じ・半目・笑い目)を切り替えるしきい値

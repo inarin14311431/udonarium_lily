@@ -12,8 +12,20 @@ const TARGETS = ['face', 'eyeL', 'eyeR', 'browL', 'browR', 'nose', 'mouth', 'hai
 const COLORS: { [kind: string]: string } = { face: '#ff5c5c', eye: '#3aa0ff', brow: '#b06bff', nose: '#ff9d2e', mouth: '#ff4fb0', hair: '#23b26d' };
 const colorOf = (target: string) => COLORS[Object.keys(COLORS).find(kind => target.startsWith(kind))] || '#888';
 
-// 同じ角度で並べる3つの状態
-const COMPARE = [{ id: 'compare0', keyforms: false, views: false }, { id: 'compare1', keyforms: true, views: false }, { id: 'compare2', keyforms: true, views: true }];
+// 同じ動きで並べる3つの状態。書いていない項目は、研究欄のいまの設定に合わせる
+type Switches = Partial<PuppetRenderer['study']>;
+const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
+  material: [
+    { label: '標準(補正なし)', study: { keyforms: false, views: false } },
+    { label: '標準＋補正(K1)', study: { keyforms: true, views: false } },
+    { label: '標準＋補正(K1)＋視点別素材', study: { keyforms: true, views: true } },
+  ],
+  range: [
+    { label: 'いままで(範囲の制限なし・影 1)', study: { limit: false, chinShadow: 1 } },
+    { label: '範囲だけ制限(影 1)', study: { limit: true, chinShadow: 1 } },
+    { label: '範囲の制限＋いまの影の強さ', study: { limit: true } },
+  ],
+};
 
 interface Host {
   setAngle(yaw: number, pitch: number): void; // エンジンの角度(度)になるよう、つまみを動かす
@@ -31,6 +43,7 @@ export class Study {
   private adding = false;
   private references: { yaw: number, pitch: number, image: ImageBitmap }[] = [];
   private checkedAt = 0;
+  private defaults: PuppetConfig = {}; // 開いたときの、可動範囲と影の強さ
   private compared: PuppetRenderer[] = []; // 比べて表示するときだけ作る。絵は本体の描画器と共有する
 
   constructor(private host: Host) {
@@ -43,12 +56,13 @@ export class Study {
     $('reliefreset').onclick = () => { ($('relief') as HTMLInputElement).value = String(this.defaultRelief); this.showRelief(true); };
     $('usekeys').onchange = () => this.applySwitches();
     $('solo').onchange = () => this.applySwitches();
-    $('useviews').onchange = () => this.applySwitches();
+    $('useviews').onchange = $('uselimit').onchange = $('comparemode').onchange = () => this.applySwitches();
+    for (let id of ['yawlimit', 'pitchlimit', 'chinshadow']) $(id).oninput = () => this.applySwitches();
     $('compare').onchange = () => {
       document.body.classList.toggle('comparing', checked('compare'));
       if (!checked('compare')) this.closeCompare();
     };
-    $('editkeys').onchange = () => { overlay.style.pointerEvents = checked('editkeys') ? 'auto' : 'none'; this.showPoint(); };
+    $('editkeys').onchange = () => { overlay.style.pointerEvents = checked('editkeys') ? 'auto' : 'none'; this.applySwitches(); this.showPoint(); };
     document.querySelectorAll<HTMLButtonElement>('[data-yaw]').forEach(button => button.onclick = () => {
       let pose = this.renderer?.pose;
       if (pose) this.host.setAngle(Number(button.dataset.yaw) * pose.yawMax, Number(button.dataset.pitch) * pose.pitchMax);
@@ -95,11 +109,13 @@ export class Study {
 
   // 書き出す .p2d に入れる設定
   get headerPatch(): { keyforms: KeyformData, config: PuppetConfig } {
-    let relief = this.renderer?.pose.relief ?? 1;
-    return {
-      keyforms: this.data || undefined,
-      config: relief === this.defaultRelief ? this.puppet.header.config : { ...(this.puppet.header.config || {}), relief: relief },
-    };
+    let { relief } = this.renderer.pose, { yawLimit, pitchLimit, chinShadow } = this.renderer.study, before = this.puppet.header.config || {};
+    let initial: PuppetConfig = { relief: this.defaultRelief, ...this.defaults }, config: PuppetConfig = { ...before };
+    // 開いたときから変えた項目だけを書く
+    for (let [key, value] of Object.entries({ relief, yawLimit, pitchLimit, chinShadow }) as ['relief' | 'yawLimit' | 'pitchLimit' | 'chinShadow', number][]) {
+      if (value !== initial[key]) config[key] = value;
+    }
+    return { keyforms: this.data || undefined, config: Object.keys(config).length ? config : undefined };
   }
 
   private get defaultRelief(): number {
@@ -122,6 +138,11 @@ export class Study {
     this.data = null;
     let source = keyforms || puppet.header.keyforms;
     if (source) this.load(source); else this.changed();
+    for (let [id, value] of [['yawlimit', renderer.study.yawLimit], ['pitchlimit', renderer.study.pitchLimit], ['chinshadow', renderer.study.chinShadow]] as [string, number][]) {
+      ($(id) as HTMLInputElement).value = String(value);
+    }
+    this.applySwitches();
+    this.defaults = { yawLimit: renderer.study.yawLimit, pitchLimit: renderer.study.pitchLimit, chinShadow: renderer.study.chinShadow };
     let views = renderer.hasSides;
     ($('useviews') as HTMLInputElement).disabled = !views;
     $('viewinfo').textContent = views ? `素材あり: ${puppet.header.views.map(view => `${view.target}(左右 ${view.yaw}${view.match?.length ? `・対応点 ${view.match.length}` : ''})`).join('、')}`
@@ -151,10 +172,19 @@ export class Study {
 
   private applySwitches() {
     if (!this.renderer) return;
-    this.renderer.study.keyforms = checked('usekeys');
-    this.renderer.study.solo = ($('solo') as HTMLSelectElement).value || null;
-    this.renderer.study.views = checked('useviews');
-    for (let item of this.compared) item.study.solo = this.renderer.study.solo;
+    let value = (id: string) => Number(($(id) as HTMLInputElement).value);
+    for (let id of ['yawlimit', 'pitchlimit', 'chinshadow']) $(id + 'value').textContent = String(value(id));
+    let now = {
+      keyforms: checked('usekeys'), solo: ($('solo') as HTMLSelectElement).value || null, views: checked('useviews'),
+      // 点の編集中は、補正を登録する角度(最大角)まで動かせるように、制限を外す
+      limit: checked('uselimit') && !this.editing, yawLimit: value('yawlimit'), pitchLimit: value('pitchlimit'), chinShadow: value('chinshadow'),
+    };
+    Object.assign(this.renderer.study, now);
+    let modes = COMPARE[($('comparemode') as HTMLSelectElement).value];
+    modes.forEach((mode, index) => {
+      $('comparename' + index).textContent = mode.label;
+      if (this.compared[index]) Object.assign(this.compared[index].study, now, mode.study);
+    });
   }
 
   private showRelief(apply: boolean) {
@@ -293,24 +323,24 @@ export class Study {
 
   // ---- 比較 ----
 
-  // E4標準 / +K1(補正) / +視点別素材 を、同じ動き・同じ時刻で描く
+  // 3つの状態を、同じ動き・同じ時刻で描く
   drawCompare(motion: FaceMotion, view: PuppetView, manual: { [name: string]: number }) {
     if (!checked('compare') || !this.renderer) return;
     if (!this.compared.length) {
-      this.compared = COMPARE.map(item => {
+      this.compared = [0, 1, 2].map(() => {
         let renderer = new PuppetRenderer(this.puppet);
         renderer.setRelief(this.renderer.pose.relief);
         renderer.setKeyforms(this.data);
-        Object.assign(renderer.study, { keyforms: item.keyforms, views: item.views, solo: this.renderer.study.solo });
         return renderer;
       });
+      this.applySwitches();
     }
     let ratio = Math.min(2, window.devicePixelRatio || 1);
-    COMPARE.forEach((item, index) => {
-      let canvas = $(item.id) as HTMLCanvasElement, box = canvas.getBoundingClientRect();
+    this.compared.forEach((renderer, index) => {
+      let canvas = $('compare' + index) as HTMLCanvasElement, box = canvas.getBoundingClientRect();
       let width = Math.max(1, Math.round(box.width * ratio)), height = Math.max(1, Math.round(box.height * ratio));
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-      this.compared[index].draw(canvas, motion, view, manual);
+      renderer.draw(canvas, motion, view, manual);
     });
   }
 
@@ -373,7 +403,7 @@ export class Study {
     let form = this.currentForm();
     let state = this.atFront() ? '正面(補正は常に 0)' : !this.data?.forms.length ? '標準の変形だけ' : !checked('usekeys') ? '補正を切っています'
       : form ? '登録した角度' : '登録した角度の間を補間';
-    $('angleinfo').textContent = `左右 ${pose.yaw.toFixed(1)}°(最大 ${pose.yawMax.toFixed(0)}) / 上下 ${pose.pitch.toFixed(1)}°(最大 ${pose.pitchMax.toFixed(0)}) / 傾き ${pose.roll.toFixed(1)}° — ${state}`;
+    $('angleinfo').textContent = `左右 ${pose.yaw.toFixed(1)}°(基準 ${pose.yawMax.toFixed(0)}) / 上下 ${pose.pitch.toFixed(1)}°(基準 ${pose.pitchMax.toFixed(0)}) / 傾き ${pose.roll.toFixed(1)}° — ${state}`;
     let key = `${angle.yaw}/${angle.pitch}`;
     if (key !== this.shownAngle && document.activeElement?.id !== 'dx' && document.activeElement?.id !== 'dy') { this.shownAngle = key; this.showPoint(); }
   }
@@ -437,7 +467,7 @@ export class Study {
       }
     }
     let list = [...layers].sort((a, b) => a[1].smallest - b[1].smallest), total = list.reduce((sum, item) => sum + item[1].folds, 0);
-    $('scanresult').textContent = `45 通りの角度で、裏返り ${total} 個(${list.filter(item => item[1].folds).length} 枚のレイヤー)。潰れの大きい順: `
+    $('scanresult').textContent = `45 通りの角度(${this.renderer.study.limit ? 'いまの可動範囲' : '制限なし'})で、裏返り ${total} 個(${list.filter(item => item[1].folds).length} 枚のレイヤー)。潰れの大きい順: `
       + list.slice(0, 5).map(([name, item]) => `${name} ${item.smallest.toFixed(2)}${item.folds ? `・裏返り${item.folds}` : ''}(${item.at})`).join('、');
     return { total: total, layers: list };
   }

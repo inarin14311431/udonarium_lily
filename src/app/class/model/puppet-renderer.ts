@@ -28,8 +28,12 @@ const MOUTH = new Set<PuppetRole>(['mouthInside', 'teethUpper', 'teethLower', 't
 // 髪の揺れの大きさ(前髪は目にかからないよう小さめ)
 const SWAY: { [role: string]: number } = { hairBack: 1, hairSide: 0.85, hairFront: 0.4, hairHighlight: 0.4, hairShadow: 0.4 };
 
-const YAW = 17 * Math.PI / 180;  // 首を横に向ける最大の角度
+const YAW = 27 * Math.PI / 180;  // 首を横に向ける最大の角度
 const PITCH = 11 * Math.PI / 180;
+// 顔の面の上に描かれたパーツ。輪郭より丸みの高い所に乗るので、向きを変えると輪郭より大きくずれる(顔が頭の中で回って見える)
+const FEATURE = new Set<PuppetRole>(['eyeWhite', 'iris', 'pupil', 'eyeHighlight', 'lashUpper', 'lashLower', 'crease', 'brow',
+  'lipUpper', 'lipLower', 'teethUpper', 'teethLower', 'tongue', 'mouthInside', 'nose', 'blush']);
+const SURFACE = 0.55, FEATURE_SURFACE = 0.85;
 const MASK_EYE = 1, MASK_LID = 2, MASK_MOUTH = 4;
 const STRIP = 32; // 切り抜き用の形の分割数
 
@@ -66,6 +70,8 @@ export class PuppetRenderer {
   // 髪の振り子(根元側と毛先側の角度と速さ)
   private root = { angle: 0, speed: 0 };
   private tip = { angle: 0, speed: 0 };
+  private lastYaw: number = null;  // 首を振る速さ(髪が遅れてなびく向きと大きさに使う)
+  private yawSpeed = 0;
   private shape: ExpressionShape = emptyShape(); // 表情は急に切り替えず、少し遅れて追いつく
 
   constructor(puppet: Puppet) {
@@ -238,7 +244,7 @@ export class PuppetRenderer {
 
     let depth = DEPTH[role] || DEPTH.body;
     let nx = (x - this.center.x) / this.radius.x, ny = (y - this.center.y) / this.radius.y;
-    let z = (depth.z + depth.bulge * 0.55 * Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny * 0.6))) * this.radius.x;
+    let z = (depth.z + depth.bulge * (FEATURE.has(role) ? FEATURE_SURFACE : SURFACE) * Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny * 0.6))) * this.radius.x;
     let yaw = m.yaw * YAW * follow, pitch = m.pitch * PITCH * follow;
     let px = this.center.x + (x - this.center.x) * Math.cos(yaw) + z * Math.sin(yaw) + m.yaw * 5 * u * follow;
     let py = this.center.y + (y - this.center.y) * Math.cos(pitch) + z * Math.sin(pitch) + m.pitch * 14 * u * follow; // うなずきが分かるように下げる
@@ -252,7 +258,12 @@ export class PuppetRenderer {
   // 髪の振り子を進める。頭が動くと、髪は少し残ってから追いつく
   private swing(m: Parameters, view: PuppetView) {
     let dt = Number.isFinite(view.delta) ? Math.min(0.05, Math.max(0.001, view.delta)) : 0.033;
-    let rest = -m.yaw * 0.05 - m.roll * 0.3; // 髪が落ち着く向き(首を傾けた分は、重力で下へ垂れる)
+    // 首を振る速さ(1秒あたりの yaw の変化)をならして求める。頭を右へ振ると、髪は遅れて左へなびく
+    let speed = this.lastYaw === null || !Number.isFinite(m.yaw) ? 0 : (m.yaw - this.lastYaw) / dt;
+    this.lastYaw = Number.isFinite(m.yaw) ? m.yaw : null;
+    this.yawSpeed += (speed - this.yawSpeed) * Math.min(1, dt / 0.06);
+    let drag = Math.max(-0.09, Math.min(0.09, -this.yawSpeed * 0.007));
+    let rest = -m.yaw * 0.05 - m.roll * 0.3 + drag; // 髪が落ち着く向き(首を傾けた分は、重力で下へ垂れる)
     let step = (item: { angle: number, speed: number }, goal: number, stiffness: number, damping: number) => {
       item.speed += ((goal - item.angle) * stiffness - item.speed * damping) * dt;
       item.angle += item.speed * dt;

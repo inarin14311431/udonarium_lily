@@ -18,7 +18,9 @@ export function inspectMesh(mesh: MeshData, visible: (x: number, y: number) => b
   for (let t = 0; t * 3 < index.length; t++) {
     let a = index[t * 3] * 2, b = index[t * 3 + 1] * 2, c = index[t * 3 + 2] * 2;
     if (visible && !visible((base[a] + base[b] + base[c]) / 3, (base[a + 1] + base[b + 1] + base[c + 1]) / 3)) continue;
-    let ratio = area(moved, a, b, c) / area(base, a, b, c);
+    let before = area(base, a, b, c);
+    if (Math.abs(before) < 0.02) continue; // 閉じた口の中のように、もとから面積の無い三角形
+    let ratio = area(moved, a, b, c) / before;
     report.triangles++;
     report.smallest = Math.min(report.smallest, ratio);
     report.largest = Math.max(report.largest, ratio);

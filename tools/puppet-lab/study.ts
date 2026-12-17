@@ -1,8 +1,10 @@
 // 試験ページの「研究」欄。角度別の補正(キーフォーム)の編集、立体の強さ、網目の表示と検査、レイヤーの単独表示、参考絵の重ね、視点別素材の比較、動きの調整値。
+// 口の差分のつなぎ方(E7)の操作と表示もここにある。
 // 研究用なので、ユドナリウム本体には入れない。
 import { Puppet, PuppetConfig } from '../../src/app/class/model/puppet-format';
 import { KeyForm, KeyformData, KeyPoint, parseKeyforms } from '../../src/app/class/model/puppet-keyform';
 import { inspectMesh } from '../../src/app/class/model/puppet-mesh-check';
+import { COLUMNS } from '../../src/app/class/model/puppet-mouth';
 import { cleanTuning, LEGACY_TUNING, PuppetTuning, TUNING, TUNING_RANGE, tuningOf } from '../../src/app/class/model/puppet-tuning';
 import { PuppetRenderer, PuppetView } from '../../src/app/class/model/puppet-renderer';
 import { FaceMotion } from '../../src/app/class/model/face-motion';
@@ -17,6 +19,16 @@ const colorOf = (target: string) => COLORS[Object.keys(COLORS).find(kind => targ
 type Switches = Partial<PuppetRenderer['study']>;
 const { hairCommon, hairLocal, hairRoot, bodyBreath } = LEGACY_TUNING;
 const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
+  mouth: [
+    { label: 'E6: 差分を1枚ずつ切り替え', study: { mouthMode: 0 } },
+    { label: '曲線と部品(差分を使わない)', study: { mouthMode: 2 } },
+    { label: 'E7: 描いた差分を連続でつなぐ', study: { mouthMode: 1 } },
+  ],
+  mouthways: [
+    { label: 'A 重ねて薄めるだけ', study: { mouthMode: 3 } },
+    { label: 'B 形だけつなぐ', study: { mouthMode: 4 } },
+    { label: 'C 形をつなぎ、絵も混ぜる(採用)', study: { mouthMode: 1 } },
+  ],
   e6: [
     { label: 'E5 までの動き', study: { ...LEGACY_TUNING } },
     { label: '瞳だけ、いまの設定', study: { hairCommon, hairLocal, hairRoot, bodyBreath } },
@@ -52,6 +64,8 @@ const CONTROLS: [string, [keyof PuppetTuning, string, number][]][] = [
     ['pupilSize', '瞳孔の大きさ', 0.05], ['pupilExpression', '表情と瞳孔・輝きの連動', 0.1], ['pupilFollow', '瞳孔の追従率', 0.05], ['highlightFollow', 'ハイライトの追従率', 0.05],
     ['highlightX', 'ハイライトの位置 左右', 0.05], ['highlightY', 'ハイライトの位置 上下', 0.05], ['highlightOpacity', 'ハイライトの濃さ', 0.05],
     ['lidFollow', 'まぶたと視線の連動', 0.1], ['halfGaze', '半目でも視線を動かす', 1]]],
+  ['口', [['mouthWidth', '口の幅', 0.05], ['mouthCorner', '表情による口角の強さ', 0.1], ['jawFollow', '顎の追従の強さ', 0.1], ['mouthSmile', '笑顔で黙ったら原画の口', 1],
+    ['mouthAttack', '開くときの遅れ(秒)', 0.005], ['mouthRelease', '閉じるときの遅れ(秒)', 0.005], ['mouthNoise', '震えを抑える幅', 0.01]]],
   ['髪', [['hairSway', '毛束の揺れの強さ', 0.1], ['hairCommon', '前髪全体の動き', 0.1], ['hairLocal', '毛束ごとの動き', 0.1], ['hairRoot', '毛束が分かれ始める所', 0.05]]],
 ];
 
@@ -89,6 +103,8 @@ export class Study {
     $('useviews').onchange = $('uselimit').onchange = $('comparemode').onchange = () => this.applySwitches();
     $('hairbase').onchange = () => this.applySwitches();
     this.buildTuning();
+    $('mouthmode').onchange = () => this.setTuning({ ...this.tuning, mouthMode: Number(($('mouthmode') as HTMLSelectElement).value) });
+    for (let id of ['mouthopen', 'mouthform', 'mouthpace']) $(id).oninput = () => $(id + 'value').textContent = ($(id) as HTMLInputElement).value;
     $('tunereset').onclick = () => this.setTuning(this.initial);
     $('tunelegacy').onclick = () => this.setTuning({ ...this.tuning, ...LEGACY_TUNING });
     $('tunesave').onclick = () => this.host.download(new Blob([JSON.stringify({ format: 'p2d-tuning', version: 1, values: this.tuning }, null, 2)], { type: 'application/json' }), this.host.fileName() + '-tuning.json');
@@ -175,6 +191,7 @@ export class Study {
 
   private setTuning(values: PuppetTuning) {
     this.tuning = { ...values };
+    ($('mouthmode') as HTMLSelectElement).value = String(Math.round(values.mouthMode));
     for (let key of Object.keys(values) as (keyof PuppetTuning)[]) {
       let input = $('tune-' + key) as HTMLInputElement;
       if (!input) continue;
@@ -218,6 +235,9 @@ export class Study {
     let gaze = renderer.gazeInfo, round1 = (value: number) => value.toFixed(0);
     $('gazeinfo').textContent = gaze.map(item => `目${item.side}: 左${round1(item.range.left)} 右${round1(item.range.right)} 上${round1(item.range.up)} 下${round1(item.range.down)} px`
       + (item.shape.seam ? '(白目に虹彩の縁の線が残っているので、小さく抑えています)' : item.shape.hole ? '(虹彩の下の白目が塗られていないので、小さく抑えています)' : item.shape.cutTop || item.shape.cutBottom ? '(虹彩の上か下が切れているので、上下を抑えています)' : '')).join(' / ') || '白目と虹彩が分かれていないので、以前の移動量で動かします';
+    let keys = renderer.mouthKeys, found = (list: Float32Array) => 2 < Math.max(...list);
+    $('mouthkeys').textContent = keys.length ? '見本: ' + keys.map(key => `${key.name}${key.open === null ? '' : `(${Math.round(key.open * 100)}%)`} 高さ${key.gap.toFixed(0)}`
+      + (key.hollow ? ` 歯${found(key.teeth) ? '○' : '×'}舌${found(key.tongue) ? '○' : '×'}下の歯${found(key.lower) ? '○' : '×'}` : '')).join(' / ') : '連続でつなげる口の差分がありません(mouth__closed と、mouth__a などの開いた口が要ります)';
     let bases = puppet.header.layers.filter(layer => layer.sway === 'common');
     $('baseinfo').textContent = bases.length ? `下地: ${bases.map(layer => layer.name).join('、')}` : '下地なし(hair_front_base などの名前か、manifest の "sway": "common" で指定)';
     let views = renderer.hasSides;
@@ -424,6 +444,63 @@ export class Study {
     this.compared = [];
   }
 
+  // ---- 口 ----
+
+  // 口の研究欄のつまみを、動きと表情に足す
+  driveMouth(motion: FaceMotion, manual: { [name: string]: number }, time: number): { [name: string]: number } {
+    let number = (id: string) => Number(($(id) as HTMLInputElement).value), choice = (id: string) => ($(id) as HTMLSelectElement).value;
+    let t = time * number('mouthpace'), auto = choice('mouthauto'), add: { [name: string]: number } = {};
+    let peak = number('mouthopen') / 100 || (auto ? 1 : 0);
+    if (auto === 'loop') add[choice('mouthvowel')] = peak * (0.5 - 0.5 * Math.cos(t * Math.PI * 2 / 3));
+    else if (auto === 'fast') add[choice('mouthvowel')] = peak * (0.5 - 0.5 * Math.cos(t * Math.PI * 2 * 5));
+    else if (auto === 'vowels') {
+      let names = ['aa', 'ih', 'ou', 'ee', 'oh'], step = t / 0.6, index = Math.floor(step), part = Math.min(1, (step - index) * 2);
+      add[names[index % 5]] = peak * part;
+      add[names[(index + 4) % 5]] = peak * (1 - part);
+    } else if (auto === 'talk') {
+      // 音節ごとに母音と大きさを変え、ときどき黙る
+      let step = t * 6, index = Math.floor(step), random = (seed: number) => { let value = Math.sin(seed * 12.9898) * 43758.5453; return value - Math.floor(value); };
+      if (index % 24 < 17) add[['aa', 'ih', 'ou', 'ee', 'oh'][Math.floor(random(index) * 5)]] = peak * (0.4 + 0.6 * random(index + 99)) * Math.sin((step - index) * Math.PI);
+    } else if (peak) add[choice('mouthvowel')] = peak;
+    for (let name of Object.keys(add)) motion.expressions[name] = Math.max(motion.expressions[name] || 0, add[name]);
+    let form = number('mouthform');
+    return form ? { ...manual, [0 < form ? 'happy_mouth' : 'sad_mouth']: Math.abs(form) } : manual;
+  }
+
+  private drawMouth(context: CanvasRenderingContext2D, pose: PuppetRenderer['pose']) {
+    let meshes = this.renderer.mouthMeshes, info = this.renderer.mouthInfo;
+    $('mouthinfo').textContent = info ? `実際の開き ${Math.round(info.open * 100)}% — ` + [...info.weights].filter(item => 0.005 < item[1]).sort((a, b) => b[1] - a[1]).map(([key, weight]) => `${key.name} ${Math.round(weight * 100)}%`).join('、') : '連続でつなぐ描き方を使っていません';
+    if (!meshes) return;
+    let { base, teeth } = meshes, width = base.columns + 1, ratio = window.devicePixelRatio || 1;
+    let at = (row: number, column: number): [number, number] => { let i = (row * width + column) * 2; return [pose.x + base.moved[i] * pose.scale, pose.y + base.moved[i + 1] * pose.scale]; };
+    let trace = (row: number, back = false) => { for (let c = 1; c < width - 1; c++) context.lineTo(...at(row, back ? width - 1 - c : c)); };
+    if (checked('mouthmask')) {
+      context.fillStyle = 'rgba(0, 190, 255, .45)';
+      context.beginPath(); trace(2); trace(7, true); context.fill();
+    }
+    if (checked('mouthmesh')) {
+      for (let [mesh, color] of [[base, 'rgba(0, 110, 255, .6)'], [teeth, 'rgba(255, 120, 0, .8)']] as [typeof base, string][]) {
+        if (!mesh) continue;
+        context.strokeStyle = color; context.lineWidth = 0.7; context.beginPath();
+        for (let t = 0; t * 3 < mesh.index.length; t++) for (let k = 0; k < 4; k++) {
+          let i = mesh.index[t * 3 + k % 3] * 2, x = pose.x + mesh.moved[i] * pose.scale, y = pose.y + mesh.moved[i + 1] * pose.scale;
+          if (k) context.lineTo(x, y); else context.moveTo(x, y);
+        }
+        context.stroke();
+      }
+    }
+    if (checked('mouthlines')) {
+      context.lineWidth = 1.5 * ratio;
+      for (let [row, color] of [[1, '#0050ff'], [8, '#0050ff'], [3, '#ff8800'], [4, '#ff00aa'], [6, '#00a050']] as [number, string][]) {
+        context.strokeStyle = color; context.beginPath(); trace(row); context.stroke();
+      }
+      for (let [row, column] of [[1, 1], [1, 17], [1, 1 + COLUMNS / 2], [1, COLUMNS - 15], [1, COLUMNS + 1], [8, 17], [8, 1 + COLUMNS / 2], [8, COLUMNS - 15]]) {
+        context.fillStyle = '#0050ff'; context.strokeStyle = '#fff';
+        context.beginPath(); context.arc(...at(row, column), 4 * ratio, 0, Math.PI * 2); context.fill(); context.stroke();
+      }
+    }
+  }
+
   // ---- 重ね描き ----
 
   private shownAngle = '';
@@ -445,6 +522,7 @@ export class Study {
       context.globalAlpha = 1;
     }
 
+    this.drawMouth(context, pose);
     let showMesh = checked('showmesh'), showFold = checked('showfold');
     if (showMesh || showFold) this.drawMeshes(context, pose, showMesh, showFold, now);
     else $('foldinfo').textContent = '';

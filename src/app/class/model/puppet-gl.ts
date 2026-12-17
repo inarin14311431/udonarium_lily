@@ -107,6 +107,40 @@ void main() {
   color = read(imageA, coordA) * amounts.x + read(imageB, coordB) * amounts.y;
 }`;
 
+// 口の差分を、同じ網目の上で最大4枚まで混ぜる。絵の中の位置は、絵ごとに違う
+const BLEND_VERTEX = `#version 300 es
+in vec2 position;
+in vec4 uvAB;
+in vec4 uvCD;
+in vec4 amount;
+uniform vec4 view;
+out vec4 coordAB;
+out vec4 coordCD;
+out vec4 amounts;
+void main() {
+  amounts = amount;
+  coordAB = uvAB;
+  coordCD = uvCD;
+  gl_Position = vec4(position * view.xy + view.zw, 0.0, 1.0);
+}`;
+
+const BLEND_FRAGMENT = `#version 300 es
+precision highp float;
+in vec4 coordAB;
+in vec4 coordCD;
+in vec4 amounts;
+uniform sampler2D images[4];
+out vec4 color;
+vec4 read(sampler2D image, vec2 coord) {
+  vec4 texel = texture(image, coord);
+  vec2 inside = step(vec2(0.0), coord) * step(coord, vec2(1.0));
+  return texel * inside.x * inside.y;
+}
+void main() {
+  color = read(images[0], coordAB.xy) * amounts.x + read(images[1], coordAB.zw) * amounts.y
+    + read(images[2], coordCD.xy) * amounts.z + read(images[3], coordCD.zw) * amounts.w;
+}`;
+
 // 見せる範囲。dx, dy は、絵だけが範囲に対して動いた量(瞳の移動など)。at は、網目の点ごとに、範囲のどこを見るかを決めるとき(瞳の変形)
 export interface PuppetWindow { texture: WebGLTexture; x: number; y: number; w: number; h: number; dx?: number; dy?: number; at?: Float32Array; }
 
@@ -122,10 +156,11 @@ export class PuppetGL {
   generation = 0; // 文脈が作り直されたら増える(絵の入れ直しが必要)
 
   private program: WebGLProgram;
-  private buffers: { position: WebGLBuffer, uv: WebGLBuffer, rest: WebGLBuffer, index: WebGLBuffer };
+  private buffers: { position: WebGLBuffer, uv: WebGLBuffer, rest: WebGLBuffer, amount: WebGLBuffer, index: WebGLBuffer };
   private attributes: { position: number, uv: number, rest: number };
   private white: WebGLTexture;
   private mixer: { program: WebGLProgram, position: number, uvA: number, uvB: number, view: WebGLUniformLocation, imageA: WebGLUniformLocation, imageB: WebGLUniformLocation, amounts: WebGLUniformLocation };
+  private blender: { program: WebGLProgram, position: number, uvAB: number, uvCD: number, amount: number, view: WebGLUniformLocation, images: WebGLUniformLocation };
   private view = [1, 1, 0, 0];
   private uniforms: { view: WebGLUniformLocation, opacity: WebGLUniformLocation, cut: WebGLUniformLocation, windowed: WebGLUniformLocation, windowBox: WebGLUniformLocation, windowImage: WebGLUniformLocation };
 
@@ -158,8 +193,13 @@ export class PuppetGL {
       view: gl.getUniformLocation(mix, 'view'), imageA: gl.getUniformLocation(mix, 'imageA'), imageB: gl.getUniformLocation(mix, 'imageB'),
       amounts: gl.getUniformLocation(mix, 'amounts'),
     };
+    let blend = link(BLEND_VERTEX, BLEND_FRAGMENT);
+    this.blender = {
+      program: blend, position: gl.getAttribLocation(blend, 'position'), uvAB: gl.getAttribLocation(blend, 'uvAB'), uvCD: gl.getAttribLocation(blend, 'uvCD'), amount: gl.getAttribLocation(blend, 'amount'),
+      view: gl.getUniformLocation(blend, 'view'), images: gl.getUniformLocation(blend, 'images'),
+    };
     this.program = program;
-    this.buffers = { position: gl.createBuffer(), uv: gl.createBuffer(), rest: gl.createBuffer(), index: gl.createBuffer() };
+    this.buffers = { position: gl.createBuffer(), uv: gl.createBuffer(), rest: gl.createBuffer(), amount: gl.createBuffer(), index: gl.createBuffer() };
     this.attributes = { position: gl.getAttribLocation(program, 'position'), uv: gl.getAttribLocation(program, 'uv'), rest: gl.getAttribLocation(program, 'rest') };
     this.uniforms = {
       view: gl.getUniformLocation(program, 'view'),
@@ -262,6 +302,34 @@ export class PuppetGL {
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
       gl.enableVertexAttribArray(attribute);
       gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.index);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.index, gl.STREAM_DRAW);
+    gl.drawElements(gl.TRIANGLES, mesh.index.length, gl.UNSIGNED_SHORT, 0);
+    gl.useProgram(this.program);
+  }
+
+  // 絵を最大4枚、混ぜて描く。items の uv は、網目の点ごとの絵の中の位置、amount は点ごとの濃さ
+  drawBlend(mesh: Mesh, items: { texture: WebGLTexture, uv: Float32Array, amount: Float32Array }[]) {
+    let gl = this.gl, blender = this.blender, count = mesh.moved.length / 2;
+    let pairs = [new Float32Array(count * 4), new Float32Array(count * 4)], amounts = new Float32Array(count * 4);
+    items.slice(0, 4).forEach((item, index) => {
+      let target = pairs[index >> 1], shift = (index & 1) * 2;
+      for (let i = 0; i < count; i++) { target[i * 4 + shift] = item.uv[i * 2]; target[i * 4 + shift + 1] = item.uv[i * 2 + 1]; amounts[i * 4 + index] = item.amount[i]; }
+    });
+    gl.useProgram(blender.program);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform4fv(blender.view, this.view);
+    gl.uniform1iv(blender.images, [0, 1, 2, 3]);
+    for (let index = 3; 0 <= index; index--) {
+      gl.activeTexture(gl.TEXTURE0 + index);
+      gl.bindTexture(gl.TEXTURE_2D, items[index]?.texture || this.white);
+    }
+    for (let [buffer, data, attribute, size] of [[this.buffers.position, mesh.moved, blender.position, 2], [this.buffers.uv, pairs[0], blender.uvAB, 4], [this.buffers.rest, pairs[1], blender.uvCD, 4], [this.buffers.amount, amounts, blender.amount, 4]] as [WebGLBuffer, Float32Array, number, number][]) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
+      gl.enableVertexAttribArray(attribute);
+      gl.vertexAttribPointer(attribute, size, gl.FLOAT, false, 0, 0);
     }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.index);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.index, gl.STREAM_DRAW);

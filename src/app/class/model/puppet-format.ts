@@ -5,6 +5,7 @@
 // レイヤーは PSD と同じく、奥から手前の順に並べる。
 
 import { KeyformData } from './puppet-keyform';
+import { MouthHint } from './puppet-mouth';
 import { PuppetTuning } from './puppet-tuning';
 import { PuppetViewMaterial } from './puppet-view';
 
@@ -58,6 +59,7 @@ export interface PuppetLayer {
   mask?: number;          // PSD のレイヤーマスク(header.masks の番号)。絵とは別に持ち、描くときに掛ける
   clip?: number;          // PSD のクリッピング先(header.layers の番号)。その絵の内側だけに描く
   follow?: number;        // 頭の動きへの追随率の上書き(0〜1)
+  mouth?: MouthHint;      // 口の差分の形の指定(puppet-mouth.ts)。省略した項目は、絵から読み取る
   sway?: PuppetSway;      // 髪の揺れ方。strand: 毛束として揺れる / common: 前髪全体の動きだけに付く(下地) / none: 揺れない。省略時は strand
 }
 

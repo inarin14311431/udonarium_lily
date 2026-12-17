@@ -27,6 +27,8 @@
   #overlay { pointer-events: none; touch-action: none; }
   .number { width: 70px; background: #1e2227; color: inherit; border: 1px solid #55606d; border-radius: 4px; padding: 2px 4px; }
   #solo, #target { max-width: 200px; }
+  .row { min-width: 0; }
+  .row select { width: 100%; min-width: 0; }
   .box { border: 1px solid #3a414a; border-radius: 4px; padding: 6px; margin-top: 6px; }
   .view .cap { position: absolute; left: 6px; top: 4px; z-index: 1; font-size: 11px; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 3px; color: #fff; }
   #status { color: #ffd479; min-height: 1.4em; }
@@ -81,6 +83,24 @@
   <div id="sliders"></div>
   <div class="bar" style="margin-top:6px"><div id="gestures"></div><button id="reset">全部もとに戻す</button></div>
 
+  <h2>口の研究</h2>
+  <div class="box">
+    <label class="row"><span>つなぎ方</span><select id="mouthmode">
+      <option value="1">描いた差分を連続でつなぐ(形＋絵)</option><option value="0">差分を1枚ずつ切り替える(E6)</option><option value="2">曲線と部品(差分を使わない)</option>
+      <option value="3">比較用: 重ねて薄めるだけ</option><option value="4">比較用: 形だけつなぐ(絵は混ぜない)</option></select><span></span></label>
+    <label class="row"><span>開口率(%)</span><input id="mouthopen" type="range" min="0" max="100" step="1" value="0"><output id="mouthopenvalue">0</output></label>
+    <label class="row"><span>形(不満〜通常〜笑顔)</span><input id="mouthform" type="range" min="-1" max="1" step="0.05" value="0"><output id="mouthformvalue">0</output></label>
+    <label class="row"><span>母音</span><select id="mouthvowel"><option value="aa">あ(開きの順の差分)</option><option value="ih">い</option><option value="ou">う</option><option value="ee">え</option><option value="oh">お</option></select><span></span></label>
+    <label class="row"><span>自動で動かす</span><select id="mouthauto"><option value="">しない</option><option value="loop">開閉をゆっくり繰り返す</option><option value="fast">速く開閉する(発話くらい)</option><option value="vowels">あいうえおを続ける</option><option value="talk">話しているように動かす</option></select><span></span></label>
+    <label class="row"><span>動きの速さ</span><input id="mouthpace" type="range" min="0.2" max="2" step="0.05" value="1"><output id="mouthpacevalue">1</output></label>
+    <label><input id="mouthmask" type="checkbox"> 口の中の見える範囲に色を付ける</label><br>
+    <label><input id="mouthlines" type="checkbox"> 輪郭・歯・舌の線と、口角・牙の点</label><br>
+    <label><input id="mouthmesh" type="checkbox"> 口の網目</label>
+    <div id="mouthinfo" class="hint"></div>
+    <div id="mouthkeys" class="hint"></div>
+    <div class="hint">口の幅・顎・追いつく速さは、下の「動きの調整値」の「口」にあります。JSON の書き出し・読み込みにも、ここのつなぎ方と一緒に入ります。笑顔で黙っているときは原画の口になるので、閉じた口の笑顔を見るときは「笑顔で黙ったら原画の口」を 0 にしてください</div>
+  </div>
+
   <h2>表情</h2>
   <label class="row"><span>強さ</span><input id="strength" type="range" min="0" max="100" value="100"><span></span></label>
   <div id="expressions"></div>
@@ -116,7 +136,7 @@
   </div>
   <div class="box">
     <label><input id="compare" type="checkbox"> 3つの状態を、同じ動きで並べて比べる</label>
-    <select id="comparemode"><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
+    <select id="comparemode"><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
   </div>
   <div class="box">
     <label><input id="usekeys" type="checkbox" checked> 補正を使う(外すと標準の変形だけ)</label><br>

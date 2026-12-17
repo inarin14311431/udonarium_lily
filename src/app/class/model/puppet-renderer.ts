@@ -13,6 +13,7 @@ import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel } from './puppet-eye';
 import { faceDepth, HeadShape, makeHead, skullDepth, softLimit, turn } from './puppet-head';
 import { KeyformData, Keyforms, KeyPoint, parseKeyforms } from './puppet-keyform';
+import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, follow, inspectMouth, MouthHint, MouthKey, MouthShape, mouthWeights, ORIGINAL_KEY, placeKeys, smileKey, teethMesh, TEETH_GRID, textureWeights } from './puppet-mouth';
 import { PuppetTuning, tuningOf } from './puppet-tuning';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
 import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
@@ -78,6 +79,13 @@ interface Eye { left: number; right: number; top: Line; closed: Line; bottom: nu
 // 瞳の形。range は端まで見たときの移動量、x・y は虹彩の中心、radius は眼球の半径
 interface Look { shape: EyeShape; range: Travel; x: number; y: number; radius: number; pupil: { [name: string]: Box }; }
 interface Mouth { left: number; width: number; upper: Line; lower: Line; color: string; }
+// 口の差分をつなぐための、見本の絵と網目、ならした入力の値
+interface MouthMix {
+  keys: MouthKey[]; textures: Map<MouthKey, WebGLTexture>; original: HTMLCanvasElement; base: Mesh; teeth: Mesh; replaced: Set<string>; layer: PuppetLayer;
+  inputs: { [name: string]: number }; talk: number; smile: number; quiet: number; largest: number; rest: number;
+}
+// いま描いている口
+export interface MouthNow { weights: Map<MouthKey, number>; shape: MouthShape; open: number; }
 type Warp = (x: number, y: number, out: number[]) => void;
 
 export class PuppetRenderer {
@@ -130,6 +138,8 @@ export class PuppetRenderer {
   private mouthState = { current: null as string, since: -1 }; // 選んでいる差分(細かく行き来しない)
   private eyeVariants: { [side: string]: string[] } = { L: [], R: [] };
   private eyeState: { [side: string]: { current: string, since: number } } = { L: { current: null, since: -1 }, R: { current: null, since: -1 } };
+  private mix: MouthMix = undefined;      // 差分を連続でつなげないキャラクターでは null
+  private mouthNow: MouthNow = null;
   private flatMouth = false; // 原画の口を、曲線で動かさずそのまま描いているか
 
   constructor(puppet: Puppet) {
@@ -238,9 +248,14 @@ export class PuppetRenderer {
     gl.begin(canvas.width, canvas.height, target.scale, target.x, target.y);
 
     // 口の差分を選ぶ。選ばれたら、その差分が置き換えるレイヤー(唇・歯・舌・口内)は描かない
-    let variant = this.chooseMouth(m, motion, view);
+    let mode = Math.round(this.study.mouthMode);
+    let mixing = this.mouthNow = mode === 0 || mode === 2 || view.reference || this.study.solo !== null ? null : this.mixMouth(m, motion, view);
+    let variant = mixing || mode === 2 && !view.reference ? null : this.chooseMouth(m, motion, view);
+    m.jaw = m.mouth * (mode === 0 ? 1 : this.study.jawFollow);
+    if (mixing) m.jaw = mixing.open * this.study.jawFollow;
     this.flatMouth = variant === ORIGINAL_MOUTH;
     let replaced = variant && !this.flatMouth ? this.replacedBy('mouthShape', '', variant) : null;
+    if (mixing) replaced = this.mix.replaced;
     // 目の差分(閉じ目・半目・笑い目)。選ばれた側は、置き換えるレイヤーを描かない
     let eyeChoice: { [side: string]: string } = { L: null, R: null };
     for (let side of ['L', 'R']) {
@@ -268,6 +283,11 @@ export class PuppetRenderer {
       }
       if (part.layer.sway === 'common' && !this.study.hairBase) continue;
       if (part.layer.hidden) {
+        if (mixing && role === 'mouthShape') {
+          if (!done.mix) this.drawMouthMix(gl, mode, m, view);
+          done.mix = true;
+          continue;
+        }
         // 非表示のレイヤー(差分)は、選ばれた口・目の差分だけを描く
         let picked = role === 'mouthShape' ? variant && part.layer.variant === variant
           : role === 'eyeShape' && eyeChoice[side] && part.layer.variant === eyeChoice[side];
@@ -277,7 +297,9 @@ export class PuppetRenderer {
       }
       if (role === 'face' && this.shadow && !done.shadow) {
         done.shadow = true;
-        this.paint(gl, this.shadow, (x, y, out) => this.warp(x, y, 'neck', m, view, out, null), 'multiply', undefined, Math.min(1, this.study.chinShadow));
+        // 顎が下がった分だけ、影も下げる(首の下端では動かさない)
+        let sink = mixing ? m.jaw * 5 * this.unit : 0, { y: top, h: long } = this.neck;
+        this.paint(gl, this.shadow, (x, y, out) => this.warp(x, y + sink * (1 - smooth((y - top) / long)), 'neck', m, view, out, null), 'multiply', undefined, Math.min(1, this.study.chinShadow));
       }
       if (EYE.has(role) && this.eyes[side]) {
         if (!done[side]) this.drawEye(gl, side, m, view);
@@ -449,7 +471,16 @@ export class PuppetRenderer {
     } else if (role === 'face' && this.mouth) {
       // 口を開くと、顎が少し下がる
       let from = at(this.mouth.upper, this.face.x), length = Math.max(1, this.jaw - from);
-      local = (x, y, out) => { out[0] = x; out[1] = y + smooth((y - from) / length) * m.mouth * 6 * u; };
+      local = (x, y, out) => { out[0] = x; out[1] = y + smooth((y - from) / length) * m.jaw * 6 * u; };
+      if (this.mouthNow) {
+        // 口が縦に伸びると、口の横から下の頬が、わずかに内へ寄る。顎の先と、口より上は動かさない
+        let half = this.face.half, sink = local;
+        local = (x, y, out) => {
+          let t = Math.min(1, Math.max(0, (y - from + 12 * u) / (length + 12 * u))), side = (x - this.face.x) / half;
+          sink(x, y, out);
+          out[0] = x - Math.sin(t * Math.PI) * side * Math.min(1, Math.abs(side) * 1.5) * m.jaw * 1.6 * u;
+        };
+      }
     }
     return (x, y, out) => {
       if (local) {
@@ -613,7 +644,8 @@ export class PuppetRenderer {
         let px = Math.floor(x - part.layer.x), py = Math.floor(y - part.layer.y);
         return 0 <= px && px < data.width && 0 <= py && py < data.height && 128 <= data.data[(py * data.width + px) * 4 + 3];
       },
-    })).filter(item => this.painted.has(item.mesh));
+    })).filter(item => this.painted.has(item.mesh)).concat(!this.mix ? [] : [this.mix.base, this.mix.teeth].filter(mesh => this.painted.has(mesh))
+      .map(mesh => ({ layer: this.mix.layer, mesh: mesh, visible: () => true })));
   }
 
   // このキャラクターの顔に合わせた、制御点のひな型(位置だけ。補正の値は入っていない)
@@ -654,6 +686,123 @@ export class PuppetRenderer {
     let kind = PATCH[role];
     let patch = kind && this.patches[kind === 'eye' || kind === 'brow' ? kind + side : kind];
     return patch ? patch.z + (z - patch.z) * patch.keep : z;
+  }
+
+  // ---- 口の差分を連続でつなぐ(計算は puppet-mouth.ts) ----
+
+  // 研究用: いまの口の重みと形、見本の一覧
+  get mouthInfo(): MouthNow { return this.mouthNow; }
+  get mouthKeys(): MouthKey[] {
+    if (this.mix === undefined) this.mix = this.mouthVariants.length ? this.makeMix() : null;
+    return this.mix?.keys || [];
+  }
+  // 直前に描いた口の網目(描いていなければ null)。行の並びは puppet-mouth.ts の baseMesh
+  get mouthMeshes(): { base: Mesh, teeth: Mesh } {
+    return this.mix && this.painted.has(this.mix.base) ? { base: this.mix.base, teeth: this.painted.has(this.mix.teeth) ? this.mix.teeth : null } : null;
+  }
+
+  // 差分の絵から、見本の形を読み取る。閉じた口と、開いた口が1枚以上要る
+  private makeMix(): MouthMix {
+    let shapes = this.layers.filter(layer => layer.role === 'mouthShape' && layer.variant && layer.blend === 'normal');
+    if (!shapes.some(layer => layer.variant === 'closed') || shapes.length < 2) return null;
+    let keys: MouthKey[] = [], hints: { [name: string]: MouthHint } = {}, replaced = new Set<string>();
+    for (let layer of shapes) {
+      let picture = pixels(this.images[this.layers.indexOf(layer)]);
+      let key = picture && inspectMouth(layer.variant, picture, layer, this.unit, layer.mouth);
+      if (!key) continue;
+      hints[layer.variant] = layer.mouth || {};
+      keys.push(key);
+      for (let name of this.replacedBy('mouthShape', '', layer.variant)) replaced.add(name);
+    }
+    placeKeys(keys, hints);
+    if (!keys.some(key => key.name === 'closed') || !keys.some(key => key.hollow && key.open !== null)) return null;
+    // 原画の口も、重ねて1枚の絵にして見本に加える
+    let original: HTMLCanvasElement = null, parts = this.layers.filter(layer => !layer.hidden && replaced.has(layer.name) && layer.blend === 'normal'), box = union(parts);
+    if (box) {
+      original = document.createElement('canvas');
+      original.width = Math.ceil(box.w);
+      original.height = Math.ceil(box.h);
+      let context = original.getContext('2d');
+      for (let layer of parts) {
+        context.globalAlpha = layer.opacity;
+        context.drawImage(visiblePicture(this.pictures, this.layers.indexOf(layer)), layer.x - box.x, layer.y - box.y);
+      }
+      let key = inspectMouth(ORIGINAL_KEY, pixels(original), box, this.unit);
+      if (key) keys.push(key); else original = null;
+    }
+    let path = keys.filter(key => key.open !== null), rest = path.find(key => key.name === 'closed').gap;
+    return {
+      keys: keys, textures: new Map(), original: original, replaced: replaced, layer: shapes[0], inputs: {}, talk: 0, smile: 0, quiet: 1,
+      base: new Mesh(0, 0, 1, 1, BASE_GRID.columns, BASE_GRID.rows), teeth: new Mesh(0, 0, 1, 1, TEETH_GRID.columns, TEETH_GRID.rows),
+      rest: rest, largest: Math.max(rest + 1, ...path.map(key => key.gap)),
+    };
+  }
+
+  // 入力をならして、見本の重みと中間の形を決める
+  private mixMouth(m: Parameters, motion: FaceMotion, view: PuppetView): MouthNow {
+    if (!this.mouthKeys.length) return null;
+    let mix = this.mix, tune = this.study, now = mix.inputs;
+    let dt = Number.isFinite(view.delta) ? Math.min(0.1, Math.max(0.001, view.delta)) : 0.033;
+    let spoken = 0;
+    for (let name of ['aa', 'ih', 'ou', 'ee', 'oh']) {
+      let goal = Math.min(1, Math.max(0, motion?.expressions?.[name] || 0));
+      now[name] = follow(now[name], goal, dt, tune.mouthAttack, tune.mouthRelease, tune.mouthNoise);
+      spoken = Math.max(spoken, goal);
+    }
+    let open = m.mouthOpen, corner = m.corner;
+    // 話している間は、笑顔でも口を開け閉めする。黙って少したつと、原画の笑顔の口へ戻る
+    mix.quiet = 0.08 < Math.max(spoken, open) ? 0 : mix.quiet + dt;
+    let talking = mix.quiet < 0.5 ? 1 : 0;
+    mix.talk = follow(mix.talk, talking, dt, 0.05, 0.2, 0);
+    mix.smile = follow(mix.smile, smooth((corner - 0.35) / 0.25), dt, 0.07, 0.07, 0); // 表情を替えたときに、口だけが先に跳ばないようにする
+    let smile = tune.mouthSmile * mix.smile * (1 - mix.talk);
+    let weights = mouthWeights(mix.keys, { aa: now.aa, ih: now.ih, ou: now.ou, ee: now.ee, oh: now.oh, open: open, smile: smile, form: corner * tune.mouthCorner });
+    // 表情用に描いた絵(への字など)を使っている分は、口角の変形を減らす
+    let drawn = 0, resting = smileKey(mix.keys);
+    for (let [key, weight] of weights) if (key.form || key === resting) drawn += weight;
+    let bend = corner * tune.mouthCorner * (1 - Math.min(1, drawn));
+    let shape = bendShape(blendShape(weights), bend, Math.max(0.4, (1 + m.mouthWide) * tune.mouthWidth), this.unit);
+    return { weights: weights, shape: shape, open: Math.min(1.2, Math.max(0, (shape.gap - mix.rest) / (mix.largest - mix.rest))) };
+  }
+
+  private mouthTexture(gl: PuppetGL, key: MouthKey): WebGLTexture {
+    let found = this.mix.textures.get(key);
+    if (found) return found;
+    let part = key.name === ORIGINAL_KEY ? null : this.parts.find(item => item.layer.role === 'mouthShape' && item.layer.variant === key.name);
+    let texture = part ? part.texture : gl.texture(this.mix.original);
+    this.mix.textures.set(key, texture);
+    return texture;
+  }
+
+  private drawMouthMix(gl: PuppetGL, mode: number, m: Parameters, view: PuppetView) {
+    let mix = this.mix, { weights, shape } = this.mouthNow, out = [0, 0];
+    if (mode === 3) {
+      // 比較用: 形をそろえずに、重ねて薄めるだけ
+      let total = 0;
+      for (let [key, weight] of [...weights].sort((a, b) => b[1] - a[1]).slice(0, 4)) {
+        let mesh = new Mesh(key.x, key.y, key.w, key.h, 8, 8);
+        mesh.deform((x, y, to) => this.warp(x, y, 'mouthShape', m, view, to, mix.layer));
+        total += weight;
+        gl.draw(mesh, this.mouthTexture(gl, key), 'normal', weight / total);
+      }
+      return;
+    }
+    let list = textureWeights(weights);
+    if (mode === 4) { list = list.slice(0, 1); list[0] = { key: list[0].key, base: 1, teeth: 1 }; } // 比較用: 形だけをつなぐ
+    let keys = list.map(item => item.key), textures = keys.map(key => this.mouthTexture(gl, key));
+    let paint = (mesh: Mesh, { at, from, amount }: BlendMesh) => {
+      mesh.base.set(at);
+      for (let i = 0; i < at.length; i += 2) {
+        this.warp(at[i], at[i + 1], 'mouthShape', m, view, out, mix.layer);
+        mesh.moved[i] = out[0];
+        mesh.moved[i + 1] = out[1];
+      }
+      this.painted.add(mesh);
+      gl.drawBlend(mesh, from.map((uv, index) => ({ texture: textures[index], uv: uv, amount: amount[index] })));
+    };
+    paint(mix.base, baseMesh(shape, keys, list.map(item => item.base), this.unit));
+    let front = teethMesh(shape, keys, list.map(item => item.teeth));
+    if (front.any && list.some(item => item.key.hollow)) paint(mix.teeth, front);
   }
 
   // ---- 口の差分 ----
@@ -1055,6 +1204,7 @@ export class PuppetRenderer {
 
   // 絵を WebGL に入れ、網目を作る
   private upload(gl: PuppetGL) {
+    this.mix?.textures.clear();
     for (let side of this.sides) side.texture = null; // 文脈が作り直されたら、使うときに入れ直す
     this.parts = this.layers.map((layer, index) => {
       let cell = (ON_FACE.has(layer.role) ? 9 : 14) * this.unit; // 顔の面は、丸みが滑らかに出るよう細かく分ける
@@ -1090,6 +1240,8 @@ export class PuppetRenderer {
       if (part.window) gl.gl.deleteTexture(part.window.texture);
     }
     if (this.shadow) gl.gl.deleteTexture(this.shadow.texture);
+    for (let [key, texture] of this.mix?.textures || []) if (key.name === ORIGINAL_KEY) gl.gl.deleteTexture(texture);
+    this.mix?.textures.clear();
     for (let side of this.sides) if (side.texture) { gl.gl.deleteTexture(side.texture); side.texture = null; }
     gl.gl.deleteTexture(this.fill);
     this.parts = [];
@@ -1219,7 +1371,8 @@ export function headFollow(role: PuppetRole, y: number, pivotY: number, neckBott
 
 interface Parameters {
   openL: number; openR: number; // 向かって左 / 右の目の開き 0〜1
-  mouth: number; wide: number;
+  mouth: number; wide: number; jaw: number;
+  mouthOpen: number; mouthWide: number; // 表情が足す、口の開きと幅
   browUp: number; browAngle: number;
   corner: number; cheek: number;
   narrowL: number; narrowR: number; arcL: number; arcR: number;
@@ -1236,7 +1389,7 @@ function toParameters(motion: FaceMotion, shape: ExpressionShape = emptyShape())
   return {
     openL: (1 - clamp(motion?.blinkRight)) * (1 - shape.closeL),
     openR: (1 - clamp(motion?.blinkLeft)) * (1 - shape.closeR),
-    mouth: mouth,
+    mouth: mouth, jaw: mouth, mouthOpen: shape.mouthOpen, mouthWide: shape.mouthWide,
     wide: 1 + (e('ee') + e('ih')) * 0.15 - (e('ou') + e('oh')) * 0.25 + shape.mouthWide,
     browUp: clamp(e('brow_surprised') - e('brow_angry') * 0.8 + e('brow_sad') * 0.3 + shape.browUp, -1, 1),
     browAngle: shape.browAngle,

@@ -299,8 +299,9 @@ function frame(now: number) {
     else { let offset = item.offset(t); motion.headYaw += offset.yaw; motion.headPitch += offset.pitch; }
   }
   let view = { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: still ? 0 : time, delta: delta, reference: ($('reference') as HTMLInputElement).checked };
-  renderer.draw(stage, motion, view, manual);
-  study.drawCompare(motion, view, manual);
+  let faces = study.driveMouth(motion, manual, time);
+  renderer.draw(stage, motion, view, faces);
+  study.drawCompare(motion, view, faces);
   study.draw(now);
 }
 

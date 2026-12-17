@@ -69,6 +69,10 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
     }
     if (override?.depth) layer.depth = override.depth;
     if (override?.root) layer.root = { x: override.root.x * scale, y: override.root.y * scale };
+    if (override?.mouth) {
+      let resize = (value: any) => Array.isArray(value) ? value.map((point: number[]) => [point[0] * scale, point[1] * scale]) : value;
+      layer.mouth = Object.fromEntries(Object.entries(override.mouth).map(([key, value]) => [key, resize(value)]));
+    }
     if (override?.follow !== undefined) layer.follow = override.follow;
     let sway = override?.sway ?? (isHairBase(item.name) ? 'common' : undefined);
     if (sway) layer.sway = sway;
@@ -120,7 +124,7 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
   let shapes = layers.filter(layer => layer.role === 'mouthShape');
   if (shapes.length) {
     let found = shapes.map(layer => layer.variant).join('、');
-    warnings.push(`口の差分を ${shapes.length} 枚読みました(${found})。口の開きに応じて切り替えます`);
+    warnings.push(`口の差分を ${shapes.length} 枚読みました(${found})。口の開きに応じて、間をつなぎながら動かします`);
     if (!shapes.some(layer => layer.variant === 'closed')) warnings.push('口の差分に closed(閉口)がありません。口を閉じたときは曲線の口を使います');
   }
 

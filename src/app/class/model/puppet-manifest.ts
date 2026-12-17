@@ -5,10 +5,12 @@
 //   { "layers": { "mouth__a": { "replace_ids": [...] } } }
 // 1件の項目: id(または name / layer: レイヤー名)、role、group(head / neck / body)、side(L / R)、
 //   variant_of、variant、replace_ids(または replaces)、hidden、depth({z, bulge})、follow(0〜1)、
+//   mouth(口の差分の形。{ open, form, corners, upper, lower, teeth_upper, teeth_lower, tongue }。puppet-mouth.ts の MouthHint)、
 //   root_anchor([x, y]: 揺れの根元。PSD の座標)、sway(strand: 毛束として揺れる / common: 前髪全体の動きだけ / none: 揺れない)
 // いちばん外側に "keyforms" を置くと、角度別の補正も一緒に渡せる(書き方は puppet-keyform.ts)。
 // "view_materials" を置くと、視点別の描画素材も読む(研究用。書き方は puppet-view.ts)
 import { KeyformData, parseKeyforms } from './puppet-keyform';
+import { MouthHint } from './puppet-mouth';
 import { cleanTuning } from './puppet-tuning';
 import { parseViewMaterials, ViewMaterialData } from './puppet-view';
 import { PUPPET_ROLES, PuppetConfig, PuppetGroup, PuppetRole, PuppetSide, PuppetSway } from './puppet-format';
@@ -25,6 +27,7 @@ export interface LayerOverride {
   follow?: number;
   sway?: PuppetSway; // 髪の揺れ方
   root?: { x: number, y: number };
+  mouth?: MouthHint; // 口の差分の形(座標は PSD の座標)
 }
 
 export interface PuppetManifest {
@@ -70,6 +73,11 @@ export function parseManifest(source: any): PuppetManifest {
     let root = item.root_anchor ?? item.root;
     if (Array.isArray(root) && Number.isFinite(root[0]) && Number.isFinite(root[1])) override.root = { x: root[0], y: root[1] };
     if (item.sway === 'strand' || item.sway === 'common' || item.sway === 'none') override.sway = item.sway;
+    if (item.mouth && typeof item.mouth === 'object') {
+      let { hint, unknown } = readMouth(item.mouth);
+      override.mouth = hint;
+      if (unknown.length) manifest.warnings.push(`${key}: mouth の ${unknown.join('、')} は、知らない項目か書き方が違うので使いません`);
+    }
     if (Number.isFinite(item.follow)) override.follow = Math.min(1, Math.max(0, item.follow));
     manifest.layers[key] = override;
   }
@@ -89,6 +97,22 @@ export function parseManifest(source: any): PuppetManifest {
     manifest.warnings.push(...read.warnings);
   }
   return manifest;
+}
+
+// 口の差分の形の指定。点は2つ以上の [x, y] の並び。歯と舌は、false で「無い」とできる
+function readMouth(source: any): { hint: MouthHint, unknown: string[] } {
+  let hint: any = {}, unknown: string[] = [];
+  for (let key of Object.keys(source)) {
+    let value = source[key];
+    let points = Array.isArray(value) && 2 <= value.length && value.length <= 64 && value.every(point => Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1]));
+    if (key === 'open' && Number.isFinite(value)) hint.open = Math.min(1, Math.max(0, value));
+    else if (key === 'form' && Number.isFinite(value)) hint.form = Math.min(1, Math.max(-1, value));
+    else if (points && (key === 'corners' ? value.length === 2 : ['upper', 'lower', 'teeth_upper', 'teeth_lower', 'tongue'].includes(key))) {
+      hint[key] = value.map((point: number[]) => [point[0], point[1]]);
+    } else if (value === false && ['teeth_upper', 'teeth_lower', 'tongue'].includes(key)) hint[key] = false;
+    else unknown.push(key);
+  }
+  return { hint: hint, unknown: unknown };
 }
 
 // レイヤー名(フォルダ付き)に当たる項目を探す。完全に同じ名前、なければ最後の部分だけの名前

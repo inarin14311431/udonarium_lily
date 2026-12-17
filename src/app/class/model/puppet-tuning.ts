@@ -28,6 +28,15 @@ export interface PuppetTuning {
   lidFollow: number;       // 視線の上下と上まぶたの連動の強さ
   halfGaze: number;        // 1: 虹彩ごと描いた半目の絵は正面を見ているときだけ使い、視線を外すと曲線の半目にする。0: いつも描いた絵
 
+  mouthMode: number;       // 描き込み済みの口の差分の使い方。0: 1枚ずつ切り替える(以前の方式) 1: 形をそろえて連続でつなぐ 2: 差分を使わず、曲線と部品で動かす。3・4 は比較用(3: 重ねて薄めるだけ 4: 形だけをつなぎ、絵は混ぜない)
+  mouthAttack: number;     // 口を開くときに追いつく速さ(秒。小さいほど速い)
+  mouthRelease: number;    // 口を閉じるとき(秒)
+  mouthNoise: number;      // これより小さい揺れには、ゆっくり追いつく(口の震えを抑える)
+  mouthSmile: number;      // 1: 笑顔で黙っているときは、原画の口にする。0: 笑顔でも、閉じた口の口角を上げるだけにする
+  mouthCorner: number;     // 表情による口角の上げ下げの強さ
+  mouthWidth: number;      // 口の幅の倍率
+  jawFollow: number;       // 口の開きに合わせて顎を下げる強さ
+
   hairSway: number;        // 毛束の揺れの強さ
   hairCommon: number;      // 前髪全体が一緒に動く量
   hairLocal: number;       // 毛束ごとの動きの量
@@ -38,19 +47,21 @@ export const TUNING: PuppetTuning = {
   yawLimit: 20, pitchLimit: 10, limitKnee: 0.6, chinShadow: 1, bodyBreath: 0, headBreath: 1,
   gazeAuto: 1, gazeX: 1, gazeY: 1, eyeSphere: 1, pupilSize: 0, pupilExpression: 1, pupilFollow: 1,
   highlightFollow: 0.8, highlightX: 0, highlightY: 0, highlightOpacity: 1, lidFollow: 1, halfGaze: 1,
+  mouthMode: 1, mouthAttack: 0.02, mouthRelease: 0.035, mouthNoise: 0.04, mouthSmile: 1, mouthCorner: 1, mouthWidth: 1, jawFollow: 1,
   hairSway: 1, hairCommon: 0.6, hairLocal: 0.7, hairRoot: 0.25,
 };
 
 // 調整値を入れる前と同じ動き(首の範囲と影は、もとからの設定に従う)
 export const LEGACY_TUNING: Partial<PuppetTuning> = {
   bodyBreath: 1, gazeAuto: 0, eyeSphere: 0, pupilExpression: 0, pupilFollow: 1.05, highlightFollow: 1.1,
-  lidFollow: 0, halfGaze: 0, hairCommon: 0, hairLocal: 1, hairRoot: 0,
+  lidFollow: 0, halfGaze: 0, mouthMode: 0, hairCommon: 0, hairLocal: 1, hairRoot: 0,
 };
 
 export const TUNING_RANGE: { [key in keyof PuppetTuning]: [number, number] } = {
   yawLimit: [0, 45], pitchLimit: [0, 45], limitKnee: [0, 0.95], chinShadow: [0, 1], bodyBreath: [0, 2], headBreath: [0, 2],
   gazeAuto: [0, 1], gazeX: [0, 4], gazeY: [0, 4], eyeSphere: [0, 2], pupilSize: [-1, 1], pupilExpression: [0, 2], pupilFollow: [0, 1.5],
   highlightFollow: [0, 1.5], highlightX: [-1, 1], highlightY: [-1, 1], highlightOpacity: [0, 1], lidFollow: [0, 2], halfGaze: [0, 1],
+  mouthMode: [0, 4], mouthAttack: [0, 0.3], mouthRelease: [0, 0.3], mouthNoise: [0, 0.2], mouthSmile: [0, 1], mouthCorner: [0, 2], mouthWidth: [0.6, 1.4], jawFollow: [0, 2],
   hairSway: [0, 3], hairCommon: [0, 2], hairLocal: [0, 2], hairRoot: [0, 0.9],
 };
 

@@ -65,4 +65,11 @@ describe('puppet-expression', () => {
     expect(emptyShape().peak).toBe(0);
     expect(emptyShape().wave).toBe(0);
   });
+
+  it('ニヒルな笑みは、本人の左なら向かって右の口角だけ上げる', () => {
+    expect(expressionShape({ smirk_mouth_L: 1 }).side).toBe(1);
+    expect(expressionShape({ smirk_mouth_R: 1 }).side).toBe(-1);
+    expect(expressionShape({ smirk_mouth_L: 1 }).mouthOpen).toBe(0);
+    expect(emptyShape().side).toBe(0);
+  });
 });

@@ -60,6 +60,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
   { label: 'むすっ', names: ['relaxed_eye', 'brow_angry', 'sad_mouth'] },
   { label: 'への字', names: ['brow_angry', 'frown_mouth'] },
   { label: '困り顔(口を閉じる)', names: ['brow_sad', 'troubled_mouth'] },
+  { label: 'ニヒルな笑み', names: ['relaxed_eye', 'smirk_mouth_L'] },
   { label: '目を閉じる', names: ['blink'] },
 ];
 
@@ -85,7 +86,7 @@ const LABELS: { [name: string]: string } = {
   ...FEELINGS,
   blink: '閉じる', blinkLeft: '左だけ閉じる', blinkRight: '右だけ閉じる',
   blink_smile: 'にっこり', blink_smile_L: '左ウインク', blink_smile_R: '右ウインク',
-  frown_mouth: 'への字', troubled_mouth: '困り口',
+  frown_mouth: 'への字', troubled_mouth: '困り口', smirk_mouth_L: '左の口角だけ上げる', smirk_mouth_R: '右の口角だけ上げる',
   aa: 'あ', ih: 'い', ou: 'う', ee: 'え', oh: 'お',
   badge: 'バッジ', saber: 'セイバー',
 };

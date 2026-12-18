@@ -314,12 +314,30 @@ export function bendShape(shape: MouthShape, corner: number, wide: number, unit:
 }
 
 // への字(peak: 真ん中がとがって上がる)と、困り口(wave: 片側が上がり片側が下がる波)。閉じた口ほど大きく、開いた口では控えめにする。端の位置は変えない
-export function curveShape(shape: MouthShape, peak: number, wave: number, unit: number): MouthShape {
-  if (!peak && !wave) return shape;
+// side は片側の口角だけ上げる(正で向かって右)。上げる側の端は、少し外へも引く
+export function curveShape(shape: MouthShape, peak: number, wave: number, unit: number, side = 0): MouthShape {
+  if (!peak && !wave && !side) return shape;
   let { xs } = shape, center = (xs[0] + xs[COLUMNS]) / 2, half = Math.max(1, (xs[COLUMNS] - xs[0]) / 2);
   let closed = 1 - 0.6 * Math.min(1, shape.gap / (40 * unit));
-  let move = (c: number) => (peak * ridge((xs[c] - center) / half) * 5 + wave * waveOf((xs[c] - center) / half) * 14) * closed * unit;
-  return { ...shape, top: shape.top.map((y, c) => y + move(c)), bottom: shape.bottom.map((y, c) => y + move(c)) };
+  let lift = (c: number) => sideOf((xs[c] - center) / half * Math.sign(side)) * Math.abs(side);
+  let move = (c: number) => (peak * ridge((xs[c] - center) / half) * 5 + wave * waveOf((xs[c] - center) / half) * 14 - sideMove((xs[c] - center) / half, side)) * closed * unit;
+  return {
+    ...shape, xs: side ? xs.map((x, c) => x + Math.sign(side) * lift(c) * SIDE_PULL * closed * unit) : xs,
+    top: shape.top.map((y, c) => y + move(c)), bottom: shape.bottom.map((y, c) => y + move(c)),
+  };
+}
+
+// 片側の口角の上がり方(t は上げる側の端が 1、反対の端が -1)。上げる側の端へ向かって急に上がる
+export const SIDE_LIFT = 12, SIDE_PULL = 3, SIDE_DROP = 3;
+export function sideOf(t: number): number {
+  let s = Math.min(1, Math.max(0, (t + 1) / 2));
+  return s * s * s;
+}
+
+// 片側の口角の上げ量(上が正、口の大きさの単位)。t は口の真ん中 0 から向かって右の端 1。反対の端は少しだけ下げて、元の絵が笑った弧でも差が見えるようにする
+export function sideMove(t: number, side: number): number {
+  let k = Math.sign(side) * t;
+  return (sideOf(k) * SIDE_LIFT - sideOf(-k) * SIDE_DROP) * Math.abs(side);
 }
 
 // への字の山(t は口の真ん中 0 から端 ±1)。真ん中から端まで、ほぼ直線で下がる。真ん中は少しだけ丸める

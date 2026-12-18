@@ -14,7 +14,7 @@ import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel 
 import { faceDepth, HeadShape, makeHead, skullDepth, softLimit, turn } from './puppet-head';
 import { KeyformData, Keyforms, KeyPoint, parseKeyforms } from './puppet-keyform';
 import { earMap, EarMap, earMove, parseShapeKeys, ShapeCheck, ShapeGroup, ShapeKeys } from './puppet-shape';
-import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, curveShape, follow, inspectMouth, MouthHint, MouthKey, MouthShape, mouthWeights, ORIGINAL_KEY, placeKeys, ridge, waveOf, smileKey, teethMesh, TEETH_GRID, textureWeights } from './puppet-mouth';
+import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, curveShape, follow, sideMove, inspectMouth, MouthHint, MouthKey, MouthShape, mouthWeights, ORIGINAL_KEY, placeKeys, ridge, waveOf, smileKey, teethMesh, TEETH_GRID, textureWeights } from './puppet-mouth';
 import { PuppetTuning, tuningOf } from './puppet-tuning';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
 import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
@@ -612,7 +612,7 @@ export class PuppetRenderer {
       local = (x, y, out) => {
         let t = (x - mouth.left) / Math.max(1, mouth.width) * 2 - 1;
         out[0] = x;
-        out[1] = y - m.corner * t * t * 8 * u + (m.peak * ridge(t) * 5 + m.wave * waveOf(t) * 14) * u + (role === 'lipLower' ? this.drop(x, m) : 0);
+        out[1] = y - m.corner * t * t * 8 * u + (m.peak * ridge(t) * 5 + m.wave * waveOf(t) * 14 - sideMove(t, m.side)) * u + (role === 'lipLower' ? this.drop(x, m) : 0);
       };
     } else if (role === 'blush') {
       local = (x, y, out) => { out[0] = x; out[1] = y - m.cheek * 3 * u; };
@@ -1374,7 +1374,7 @@ export class PuppetRenderer {
     let drawn = 0, resting = smileKey(mix.keys);
     for (let [key, weight] of weights) if (key.form || key === resting) drawn += weight;
     let bend = corner * tune.mouthCorner * (1 - Math.min(1, drawn));
-    let shape = curveShape(bendShape(blendShape(weights), bend, Math.max(0.4, (1 + m.mouthWide) * tune.mouthWidth), this.unit), m.peak, m.wave, this.unit);
+    let shape = curveShape(bendShape(blendShape(weights), bend, Math.max(0.4, (1 + m.mouthWide) * tune.mouthWidth), this.unit), m.peak, m.wave, this.unit, m.side);
     return { weights: weights, shape: shape, open: Math.min(1.2, Math.max(0, (shape.gap - mix.rest) / (mix.largest - mix.rest))) };
   }
 
@@ -1988,7 +1988,7 @@ interface Parameters {
   mouthOpen: number; mouthWide: number; // 表情が足す、口の開きと幅
   browUp: number; browAngle: number;
   corner: number; cheek: number;
-  peak: number; wave: number; // への字・困り口
+  peak: number; wave: number; side: number; // への字・困り口・片側の口角
   narrowL: number; narrowR: number; arcL: number; arcR: number;
   gazeX: number; gazeY: number;
   pupil: number; light: number;
@@ -2007,7 +2007,7 @@ function toParameters(motion: FaceMotion, shape: ExpressionShape = emptyShape())
     wide: 1 + (e('ee') + e('ih')) * 0.15 - (e('ou') + e('oh')) * 0.25 + shape.mouthWide,
     browUp: clamp(e('brow_surprised') - e('brow_angry') * 0.8 + e('brow_sad') * 0.3 + shape.browUp, -1, 1),
     browAngle: shape.browAngle,
-    corner: shape.corner, peak: shape.peak, wave: shape.wave, cheek: shape.cheek, pupil: shape.pupil, light: shape.light,
+    corner: shape.corner, peak: shape.peak, wave: shape.wave, side: shape.side, cheek: shape.cheek, pupil: shape.pupil, light: shape.light,
     narrowL: shape.narrowL, narrowR: shape.narrowR, arcL: shape.arcL, arcR: shape.arcR,
     gazeX: clamp((motion?.eyeYaw || 0) / 25, -1, 1), gazeY: clamp((motion?.eyePitch || 0) / 20, -1, 1),
     yaw: clamp((motion?.headYaw || 0) / 30, -1, 1), pitch: clamp((motion?.headPitch || 0) / 20, -1, 1),

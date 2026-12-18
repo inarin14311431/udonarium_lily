@@ -116,6 +116,18 @@ describe('口の差分の連続補間', () => {
     expect(wave.xs).toEqual(closed.xs);
   });
 
+  it('片側の口角だけ上げる。反対の端は少しだけ下げる', () => {
+    let closed = blendShape(new Map([[named('closed'), 1]]));
+    let right = curveShape(closed, 0, 0, 1.5, 1), left = curveShape(closed, 0, 0, 1.5, -1);
+    expect(right.top[COLUMNS] - closed.top[COLUMNS]).toBeLessThan(-5); // 向かって右の端が上がる
+    expect(right.top[0] - closed.top[0]).toBeGreaterThan(0);
+    expect(right.top[0] - closed.top[0]).toBeLessThan(closed.top[COLUMNS] - right.top[COLUMNS]);
+    expect(right.xs[COLUMNS]).toBeGreaterThan(closed.xs[COLUMNS]);
+    expect(right.xs[0]).toBeCloseTo(closed.xs[0], 3);
+    expect(left.top[0] - closed.top[0]).toBeLessThan(-5);
+    expect(left.top[COLUMNS] - closed.top[COLUMNS]).toBeGreaterThan(0);
+  });
+
   it('閉じていく途中で、上の歯は縮めずに隠す', () => {
     let slight = named('slight_open'), closed = named('closed');
     let shape = blendShape(new Map([[slight, 0.4], [closed, 0.6]]));

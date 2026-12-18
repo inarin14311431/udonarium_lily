@@ -8,7 +8,7 @@ export const PUPPET_EXPRESSION_NAMES = [
   'happy', 'angry', 'sad', 'surprised', 'relaxed', 'shy', 'sleepy',
   'blink', 'blinkLeft', 'blinkRight', 'blink_smile', 'blink_smile_L', 'blink_smile_R', 'relaxed_eye',
   'brow_happy', 'brow_angry', 'brow_sad', 'brow_surprised',
-  'happy_mouth', 'sad_mouth', 'surprised_mouth', 'frown_mouth', 'troubled_mouth',
+  'happy_mouth', 'sad_mouth', 'surprised_mouth', 'frown_mouth', 'troubled_mouth', 'smirk_mouth_L', 'smirk_mouth_R',
   'pupil_big', 'pupil_small',
   'aa', 'ih', 'ou', 'ee', 'oh',
 ];
@@ -22,6 +22,7 @@ export interface ExpressionShape {
   corner: number;     // 口角。正で上がる(笑顔)、負で下がる。-1〜1
   peak: number;       // 閉じた口の山。正で真ん中がとがって上がる(への字)。0〜1
   wave: number;       // 閉じた口の波。正で向かって左が下がり右が上がる、うねった口(困り口)。-1〜1
+  side: number;       // 片側の口角だけ上げる(ニヒルな笑み)。正で向かって右、負で向かって左の口角が上がる。-1〜1
   mouthOpen: number;  // 口の開きへの追加 0〜1
   mouthWide: number;  // 口の幅への追加。正で横に広い
   browUp: number;     // 眉の上下への追加。正で上がる。-1〜1
@@ -40,7 +41,7 @@ export interface ExpressionShape {
 
 export function emptyShape(): ExpressionShape {
   return {
-    corner: 0, peak: 0, wave: 0, mouthOpen: 0, mouthWide: 0, browUp: 0, browAngle: 0,
+    corner: 0, peak: 0, wave: 0, side: 0, mouthOpen: 0, mouthWide: 0, browUp: 0, browAngle: 0,
     narrowL: 0, narrowR: 0, arcL: 0, arcR: 0, closeL: 0, closeR: 0, blush: 0, cheek: 0, pupil: 0, light: 0,
   };
 }
@@ -77,6 +78,9 @@ const SHAPES: { [name: string]: Partial<ExpressionShape> } = {
   // への字・困り口は閉じた口のまま形だけ変える(2Dの顔向けの追加)
   frown_mouth: { corner: -1, peak: 1, mouthWide: -0.08 },
   troubled_mouth: { corner: -0.35, wave: 1, mouthWide: -0.1 },
+  // 片側の口角だけ上げる。笑った弧の口でも差が見えるよう、両側の口角は少し下げておく。名前の左右は本人から見た側
+  smirk_mouth_L: { corner: -0.45, side: 1 },
+  smirk_mouth_R: { corner: -0.45, side: -1 },
   surprised_mouth: { mouthOpen: 0.5, mouthWide: -0.2 },
   aa: { mouthOpen: 1 },
   ih: { mouthOpen: 0.25, mouthWide: 0.15 },
@@ -91,7 +95,7 @@ export function hasPuppetShape(name: string): boolean {
 }
 
 const LIMITS: { [key in keyof ExpressionShape]: [number, number] } = {
-  corner: [-1, 1], peak: [0, 1], wave: [-1, 1], mouthOpen: [0, 1], mouthWide: [-0.4, 0.4], browUp: [-1, 1], browAngle: [-1, 1],
+  corner: [-1, 1], peak: [0, 1], wave: [-1, 1], side: [-1, 1], mouthOpen: [0, 1], mouthWide: [-0.4, 0.4], browUp: [-1, 1], browAngle: [-1, 1],
   narrowL: [-0.6, 1], narrowR: [-0.6, 1], arcL: [0, 1], arcR: [0, 1],
   closeL: [0, 1], closeR: [0, 1], blush: [0, 1], cheek: [0, 1], pupil: [-1, 1], light: [-1, 1],
 };

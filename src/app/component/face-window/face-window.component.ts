@@ -8,10 +8,10 @@ import { ActionLink } from '@udonarium/model/action-link';
 import { FaceCamera } from '@udonarium/model/face-camera';
 import {
   closesEyes, ExpressionGroup, ExpressionInfo, expressionLabel, ExpressionPreset, isPresetSelected,
-  listExpressions, listPresets, parseSelection, toggleExpression, togglePreset
+  listExpressions, listPresets, parseSelection, selectedPose, toggleExpression, togglePreset
 } from '@udonarium/model/face-expression';
 import { mixTracked } from '@udonarium/model/face-mix';
-import { FaceMotionSource, IdleMotion } from '@udonarium/model/face-motion';
+import { FaceMotionSource, IdleMotion, PoseBlend } from '@udonarium/model/face-motion';
 import { canControlFace, isMyCharacter, ownerNameOf } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
@@ -70,6 +70,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   private puppetId = '';
   private puppet: PuppetRecord = null; // 2Dの顔。髪の揺れなどを窓ごとに持つ
   private idle = new IdleMotion();
+  private pose = new PoseBlend();
   private expressionCache: { record: ModelRecord, list: ExpressionInfo[] } = { record: null, list: [] };
 
   // キャラクターごとに1枚ずつ、何枚でも開ける(他の人のキャラクターも)。
@@ -391,7 +392,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
       let manual: { [name: string]: number } = {};
       for (let name of selected) manual[name] = weight;
       let received = FaceMotionSource.get(character.identifier);
-      let motion = HeadGestures.apply(character.identifier, received || this.idle.next(time, !closesEyes(selected)));
+      let pose = received ? null : selectedPose(selected, this.expressions);
+      let motion = this.pose.apply(HeadGestures.apply(character.identifier, received || this.idle.next(time, !closesEyes(selected), !!pose?.calm)), pose, delta, weight);
       // カメラで動かす間は、VRM と同じ規則で手動の表情を弱める
       if (received) {
         // happy_eye などの部品はボタンに出さないが、形としては使える。
@@ -420,7 +422,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     // 小物はオン・オフなので、強さの指定を受けない
     for (let name of selected) expressions[name] = this.expressions.some(info => info.name === name && info.group === 'prop') ? 1 : weight;
     let received = FaceMotionSource.get(character.identifier);
-    let motion = HeadGestures.apply(character.identifier, received || this.idle.next(time, !closesEyes(selected)));
+    let pose = received ? null : selectedPose(selected, this.expressions);
+    let motion = this.pose.apply(HeadGestures.apply(character.identifier, received || this.idle.next(time, !closesEyes(selected), !!pose?.calm)), pose, delta, weight);
 
     FaceWindowComponent.engine.renderFace(record.model, {
       character: character.identifier, time: time, delta: delta, expressions: expressions, motion: motion,

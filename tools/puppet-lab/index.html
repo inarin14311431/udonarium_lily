@@ -35,7 +35,9 @@
   .row input { width: 100%; }
   .row select { width: 100%; min-width: 0; }
   .row output { text-align: right; font-variant-numeric: tabular-nums; color: #aab; }
-  #expressions, #gestures { display: flex; flex-wrap: wrap; gap: 4px; }
+  #gestures, .exprow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .exprow { margin-bottom: 5px; }
+  .exprow > span { width: 6em; font-size: 12px; color: #9aa4ae; }
   #expressions button { padding: 2px 7px; font-size: 12px; }
   table { border-collapse: collapse; width: 100%; font-size: 12px; }
   th, td { border-bottom: 1px solid #3a414a; padding: 2px 4px; text-align: left; vertical-align: top; word-break: break-all; }
@@ -137,7 +139,7 @@
     <div id="sliders"></div>
     <div class="bar" style="margin-top:6px"><div id="gestures"></div><button id="reset">全部もとに戻す</button></div>
     <h2>表情</h2>
-    <div class="help">ボタンで表情を足します。もう一度押すと外れます</div>
+    <div class="help">ボタンで表情を選びます。目・眉・口は一つずつ選べ、同じ場所のものは入れ替わります。もう一度押すと外れます。「組み合わせ」はユドナリウムの顔ウィンドウと同じです</div>
     <label class="row"><span>強さ</span><input id="strength" type="range" min="0" max="100" value="100"><span></span></label>
     <div id="expressions"></div>
   </section>

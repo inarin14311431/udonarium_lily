@@ -59,10 +59,12 @@ function approach(from: FaceMotion, to: FaceMotion, rate: number): FaceMotion {
 export class IdleMotion {
   private blinkAt = 0;
 
-  next(time: number, canBlink: boolean): FaceMotion {
-    const duration = 0.16;
-    if (this.blinkAt + duration < time) this.blinkAt = time + 2 + Math.random() * 3.5;
+  // calm: 落ち着いた様子(まばたきを減らしてゆっくりにし、首の揺れを小さくする)
+  next(time: number, canBlink: boolean, calm = false): FaceMotion {
+    const duration = calm ? 0.22 : 0.16;
+    if (this.blinkAt + duration < time) this.blinkAt = time + (calm ? 4 + Math.random() * 4 : 2 + Math.random() * 3.5);
     let phase = (time - this.blinkAt) / duration;
+    let sway = calm ? 0.5 : 1;
     let blink = canBlink && 0 <= phase && phase <= 1 ? Math.min(1, Math.sin(phase * Math.PI) * 1.4) : 0;
     return {
       blinkLeft: blink,
@@ -70,9 +72,24 @@ export class IdleMotion {
       expressions: {},
       eyeYaw: 0,
       eyePitch: 0,
-      headYaw: Math.sin(time * 0.43) * 1.2,
-      headPitch: Math.sin(time * 0.61) * 0.7,
-      headRoll: Math.sin(time * 0.29) * 0.6,
+      headYaw: Math.sin(time * 0.43) * 1.2 * sway,
+      headPitch: Math.sin(time * 0.61) * 0.7 * sway,
+      headRoll: Math.sin(time * 0.29) * 0.6 * sway,
     };
+  }
+}
+
+// 表情のプリセットに付いた頭の向き・視線を、なめらかに足す(切り替えても急に動かない)
+export class PoseBlend {
+  private now = { headPitch: 0, headRoll: 0, eyePitch: 0, eyeYaw: 0 };
+
+  apply(motion: FaceMotion, pose: { headPitch?: number, headRoll?: number, eyePitch?: number, eyeYaw?: number } | null, delta: number, weight = 1): FaceMotion {
+    let rate = 1 - Math.exp(-Math.max(0, delta) / 0.35);
+    let result = { ...motion };
+    for (let key of Object.keys(this.now) as (keyof PoseBlend['now'])[]) {
+      this.now[key] += ((pose?.[key] || 0) * weight - this.now[key]) * rate;
+      result[key] += this.now[key];
+    }
+    return result;
   }
 }

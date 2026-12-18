@@ -1,7 +1,8 @@
 // 2Dの顔の試験ページ。ユドナリウム本体と同じ描画エンジン(puppet-renderer)で、PSD や .p2d を手軽に試す。
 // PSD はこのブラウザの中で変換するだけで、どこにも送らない。
-import { IdleMotion, FaceMotion } from '../../src/app/class/model/face-motion';
-import { PUPPET_EXPRESSION_NAMES } from '../../src/app/class/model/puppet-expression';
+import { IdleMotion, FaceMotion, PoseBlend } from '../../src/app/class/model/face-motion';
+import { puppetExpressions } from '../../src/app/class/model/puppet-expression';
+import { expressionLabel, isPresetSelected, listPresets, selectedPose, toggleExpression, togglePreset } from '../../src/app/class/model/face-expression';
 import { HEAD_GESTURES } from '../../src/app/class/model/head-gesture-data';
 import { decodePuppet, defaultGroup, Puppet, PuppetLayer, replaceHeader } from '../../src/app/class/model/puppet-format';
 import { parseManifest, PuppetManifest } from '../../src/app/class/model/puppet-manifest';
@@ -62,6 +63,8 @@ let viewNotes: string[] = [];
 let lastSource: { name: string, data: ArrayBuffer, kind: 'psd' | 'p2d' } = null;
 const idle = new IdleMotion();
 const manual: { [name: string]: number } = {};
+const available = puppetExpressions();
+const poseBlend = new PoseBlend();
 let gesture: { id: string, startedAt: number } = null;
 let pointer = { x: 0, y: 0, inside: false };
 
@@ -99,15 +102,36 @@ function buildControls() {
     row.append(text, input, shown);
     box.append(row);
   }
-  let buttons = $('expressions');
-  for (let name of PUPPET_EXPRESSION_NAMES) {
+  // 表情はユドナリウムの顔ウィンドウと同じ選び方(同じ場所のものは入れ替わる)。ボタンは日本語、元の名前はマウスを乗せると出る
+  let strength = () => Number(($('strength') as HTMLInputElement).value) / 100;
+  let choose = (names: string[]) => {
+    for (let name of Object.keys(manual)) delete manual[name];
+    for (let name of names) manual[name] = strength();
+    $('expressions').querySelectorAll('button').forEach((button: HTMLButtonElement) => button.classList.toggle('on',
+      button.dataset.preset ? isPresetSelected(names, available, listPresets(available)[Number(button.dataset.preset)]) : names.includes(button.dataset.name)));
+  };
+  let row = (title: string) => {
+    let box = document.createElement('div'); box.className = 'exprow';
+    let head = document.createElement('span'); head.textContent = title; box.append(head);
+    $('expressions').append(box);
+    return box;
+  };
+  let presetRow = row('組み合わせ');
+  listPresets(available).forEach((preset, i) => {
     let button = document.createElement('button');
-    button.textContent = name;
-    button.onclick = () => {
-      if (manual[name]) delete manual[name]; else manual[name] = Number(($('strength') as HTMLInputElement).value) / 100;
-      button.classList.toggle('on', !!manual[name]);
-    };
-    buttons.append(button);
+    button.textContent = preset.label; button.dataset.preset = String(i);
+    button.title = preset.names.map(expressionLabel).join(' + ') + (preset.pose ? '(頭の向き・視線つき)' : '');
+    button.onclick = () => choose(togglePreset(Object.keys(manual), available, preset));
+    presetRow.append(button);
+  });
+  for (let [group, title] of [['face', '顔全体'], ['eye', '目'], ['brow', '眉'], ['mouth', '口']] as [string, string][]) {
+    let box = row(title);
+    for (let info of available.filter(info => info.group === group)) {
+      let button = document.createElement('button');
+      button.textContent = expressionLabel(info.name); button.title = info.name; button.dataset.name = info.name;
+      button.onclick = () => choose(toggleExpression(Object.keys(manual), available, info.name));
+      box.append(button);
+    }
   }
   $('strength').oninput = () => {
     for (let name of Object.keys(manual)) manual[name] = Number(($('strength') as HTMLInputElement).value) / 100;
@@ -125,8 +149,7 @@ function buildControls() {
       input.value = String(start);
       input.nextElementSibling.textContent = String(start);
     }
-    for (let name of Object.keys(manual)) delete manual[name];
-    document.querySelectorAll('#expressions button').forEach(button => button.classList.remove('on'));
+    choose([]);
   };
 }
 
@@ -320,7 +343,7 @@ function frame(now: number) {
   let still = study.editing; // 点を編集している間は、待機の揺れ・マウスの追従・首の傾き・呼吸を止める
   if (still) motion.headRoll = 0;
   if (!still && ($('idle') as HTMLInputElement).checked) {
-    let wiggle = idle.next(time, true);
+    let wiggle = idle.next(time, true, !!selectedPose(Object.keys(manual), available)?.calm);
     motion.blinkLeft = Math.max(motion.blinkLeft, wiggle.blinkLeft);
     motion.blinkRight = Math.max(motion.blinkRight, wiggle.blinkRight);
     motion.headYaw += wiggle.headYaw; motion.headPitch += wiggle.headPitch; motion.headRoll += wiggle.headRoll;
@@ -339,6 +362,7 @@ function frame(now: number) {
     if (item.seconds <= t) gesture = null;
     else { let offset = item.offset(t); motion.headYaw += offset.yaw; motion.headPitch += offset.pitch; }
   }
+  motion = poseBlend.apply(motion, still ? null : selectedPose(Object.keys(manual), available), delta, Number(($('strength') as HTMLInputElement).value) / 100);
   let view = { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: still ? 0 : time, delta: delta, reference: ($('reference') as HTMLInputElement).checked };
   shapes.drive(motion, now);
   let faces = study.driveMouth(motion, manual, time);

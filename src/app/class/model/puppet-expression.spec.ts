@@ -1,4 +1,5 @@
-import { listPresets } from './face-expression';
+import { expressionLabel, listPresets, selectedPose, toggleExpression } from './face-expression';
+import { IdleMotion, PoseBlend } from './face-motion';
 import { emptyShape, expressionShape, puppetExpressions } from './puppet-expression';
 
 describe('puppet-expression', () => {
@@ -71,5 +72,33 @@ describe('puppet-expression', () => {
     expect(expressionShape({ smirk_mouth_R: 1 }).side).toBe(-1);
     expect(expressionShape({ smirk_mouth_L: 1 }).mouthOpen).toBe(0);
     expect(emptyShape().side).toBe(0);
+  });
+});
+
+describe('表情のプリセットの頭の向き', () => {
+  const available = puppetExpressions();
+  it('片側の口角は「口」、瞳の大きさは「目」に入り、日本語の名前がある', () => {
+    let group = (name: string) => available.find(info => info.name === name).group;
+    expect(group('smirk_mouth_L')).toBe('mouth');
+    expect(group('pupil_big')).toBe('eye');
+    expect(toggleExpression(['happy_mouth'], available, 'smirk_mouth_L')).toEqual(['smirk_mouth_L']);
+    for (let info of available) expect(expressionLabel(info.name)).not.toMatch(/^[a-z_]+$/i);
+  });
+  it('不敵な笑みを選ぶと、顎を引いて上目・首をかしげる向きが付く', () => {
+    let pose = selectedPose(['relaxed_eye', 'happy_mouth', 'smirk_mouth_L'], available);
+    expect(pose.headPitch).toBeGreaterThan(0);
+    expect(pose.eyePitch).toBeLessThan(0);
+    expect(pose.calm).toBeTrue();
+    expect(selectedPose(['relaxed_eye', 'smirk_mouth_L'], available)).toBeNull();
+  });
+  it('向きはなめらかに近づき、外すと 0 に戻る', () => {
+    let blend = new PoseBlend(), still = new IdleMotion().next(0, false);
+    let first = blend.apply(still, { headPitch: 4 }, 0.05);
+    expect(first.headPitch - still.headPitch).toBeGreaterThan(0);
+    expect(first.headPitch - still.headPitch).toBeLessThan(4);
+    for (let i = 0; i < 100; i++) blend.apply(still, { headPitch: 4 }, 0.05);
+    expect(blend.apply(still, { headPitch: 4 }, 0.05).headPitch - still.headPitch).toBeCloseTo(4, 2);
+    for (let i = 0; i < 100; i++) blend.apply(still, null, 0.05);
+    expect(blend.apply(still, null, 0.05).headPitch).toBeCloseTo(still.headPitch, 2);
   });
 });

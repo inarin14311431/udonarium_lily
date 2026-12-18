@@ -14,9 +14,9 @@ const VOWELS = ['aa', 'ih', 'ou', 'ee', 'oh'];
 
 function groupOf(name: string, isBinary: boolean): ExpressionGroup {
   if (isBinary) return 'prop';
-  if (/^blink|_eye$/i.test(name)) return 'eye';
+  if (/^blink|_eye$|^pupil_/i.test(name)) return 'eye';
   if (/^brow_/i.test(name)) return 'brow';
-  if (VOWELS.includes(name) || /_mouth$/i.test(name)) return 'mouth';
+  if (VOWELS.includes(name) || /_mouth(_[LR])?$/i.test(name)) return 'mouth';
   return 'face';
 }
 
@@ -44,6 +44,16 @@ export function toggleExpression(selected: string[], available: ExpressionInfo[]
 export interface ExpressionPreset {
   label: string;
   names: string[];
+  pose?: PresetPose; // 表情と一緒に付ける頭の向き・視線(カメラで動かしている間は使わない)
+}
+
+// 度。向きは FaceMotion と同じ(下向き・時計回りが正)。calm: まばたきを減らし、待機の首の揺れを小さくする
+export interface PresetPose {
+  headPitch?: number;
+  headRoll?: number;
+  eyePitch?: number;
+  eyeYaw?: number;
+  calm?: boolean;
 }
 
 export const EXPRESSION_PRESETS: ExpressionPreset[] = [
@@ -61,6 +71,8 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
   { label: 'への字', names: ['brow_angry', 'frown_mouth'] },
   { label: '困り顔(口を閉じる)', names: ['brow_sad', 'troubled_mouth'] },
   { label: 'ニヒルな笑み', names: ['relaxed_eye', 'smirk_mouth_L'] },
+  // 顎を引いて上目でこちらを見据え、首を少しかしげる。目は細めるだけで笑わせない
+  { label: '不敵な笑み', names: ['relaxed_eye', 'happy_mouth', 'smirk_mouth_L'], pose: { headPitch: 4, headRoll: -6, eyePitch: -6, calm: true } },
   { label: '目を閉じる', names: ['blink'] },
 ];
 
@@ -72,6 +84,11 @@ export function listPresets(available: ExpressionInfo[]): ExpressionPreset[] {
 export function isPresetSelected(selected: string[], available: ExpressionInfo[], preset: ExpressionPreset): boolean {
   let face = selected.filter(name => available.find(info => info.name === name)?.group !== 'prop');
   return face.length === preset.names.length && preset.names.every(name => face.includes(name));
+}
+
+// いま選んでいるプリセットの頭の向き・視線(無ければ null)
+export function selectedPose(selected: string[], available: ExpressionInfo[]): PresetPose {
+  return EXPRESSION_PRESETS.find(preset => preset.pose && isPresetSelected(selected, available, preset))?.pose || null;
 }
 
 // 小物はそのままで顔を入れ替える。もう一度選ぶと解除
@@ -87,6 +104,7 @@ const LABELS: { [name: string]: string } = {
   blink: '閉じる', blinkLeft: '左だけ閉じる', blinkRight: '右だけ閉じる',
   blink_smile: 'にっこり', blink_smile_L: '左ウインク', blink_smile_R: '右ウインク',
   frown_mouth: 'への字', troubled_mouth: '困り口', smirk_mouth_L: '左の口角だけ上げる', smirk_mouth_R: '右の口角だけ上げる',
+  relaxed_eye: '力を抜いて細める', pupil_big: '瞳を大きく', pupil_small: '瞳を小さく',
   aa: 'あ', ih: 'い', ou: 'う', ee: 'え', oh: 'お',
   badge: 'バッジ', saber: 'セイバー',
 };

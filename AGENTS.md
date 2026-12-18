@@ -52,7 +52,7 @@ AI(Claude Code など)が編集するときの前提・構成・約束ごとを�
 | `face-engine.ts` | 顔ウィンドウの VRM 描画。頭の角度は `FaceMotion` から設定する |
 | `pose.ts` / `pose-engine.ts` | 手のポーズ(`POSES` を直すと増減)。ジェスチャーとの対応は `GESTURE_POSES` |
 | `action-engine.ts` | VRMA を骨と表情に当てる。AnimationMixer は使わず、再生位置を指定して毎回当て直す |
-| `face-expression.ts` / `face-mix.ts` | 表情の分類・選び方と、カメラと手動表情の重ね方 |
+| `face-expression.ts` / `face-mix.ts` | 表情の分類・選び方と、カメラと手動表情の重ね方。プリセットは `pose` で頭の向き・視線・落ち着いたまばたきを持てる(カメラで動かす間は使わない。`face-motion.ts` の `PoseBlend` でなめらかに足す) |
 
 ### 2Dの顔(.p2d)
 

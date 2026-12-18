@@ -1,4 +1,4 @@
-import { HAIR_WEIGHTS, headFollow, labSettingsOf } from './puppet-renderer';
+import { HAIR_WEIGHTS, headFollow, labSettingsOf, marksOf } from './puppet-renderer';
 
 describe('puppet-renderer headFollow', () => {
   const pivotY = 800;      // 顎の高さ
@@ -44,5 +44,17 @@ describe('puppet-renderer labSettingsOf', () => {
     expect('seams' in out).toBeFalse();
     expect('solo' in out).toBeFalse();
     expect(out['hairWeights']).toEqual({ ...HAIR_WEIGHTS, side: 0.5, front: 1 });
+  });
+});
+
+describe('puppet-renderer marksOf', () => {
+  const size = { w: 2048, h: 2048 };
+  it('目印が無い・壊れていると、何も上書きしない', () => {
+    expect(marksOf(null, size)).toEqual({});
+    expect(marksOf({ jaw: 'x', pivot: [1], ears: { L: [[1, 2]] } }, size)).toEqual({});
+  });
+  it('数で、キャンバスの近くにある点だけを使う', () => {
+    let marks = marksOf({ jaw: 946, neck: 99999, pivot: [1046, 1022], ears: { R: [[1291, 704], [1283, 800]], L: [[1, 2], [NaN, 3]] }, other: 1 }, size);
+    expect(marks).toEqual({ jaw: 946, pivot: [1046, 1022], ears: { R: [[1291, 704], [1283, 800]] } });
   });
 });

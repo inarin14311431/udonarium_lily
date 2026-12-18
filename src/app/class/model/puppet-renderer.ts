@@ -8,7 +8,7 @@
 // 手動で選んだ表情は、口角・眉の角度・目の細めと三日月・頬の赤みとして重ねる(puppet-expression.ts)。
 import { FaceMotion } from './face-motion';
 import { emptyShape, expressionShape, ExpressionShape } from './puppet-expression';
-import { defaultGroup, Puppet, PuppetConfig, PuppetLabSettings, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
+import { defaultGroup, Puppet, PuppetConfig, PuppetLabSettings, PuppetLayer, PuppetMarks, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel } from './puppet-eye';
 import { faceDepth, HeadShape, makeHead, skullDepth, softLimit, turn } from './puppet-head';
@@ -54,6 +54,25 @@ const HAIR = new Set<PuppetRole>(['hairFront', 'hairSide', 'hairBack', 'hairHigh
 // 髪の、形状キーの頭への追随率(研究用。E8.1 の試験値)。root: 頭頂・毛束の根元、front・side・back: 前髪・横髪・後ろ髪の毛先、shoulder: 肩に接する髪
 export interface HairWeights { root: number; front: number; side: number; back: number; shoulder: number; }
 export const HAIR_WEIGHTS: HairWeights = { root: 1, front: 0.95, side: 0.8, back: 0.45, shoulder: 0.1 };
+
+// 目印の点(config.marks)を、数で、キャンバスの近くにあるものだけにする
+export function marksOf(source: any, size: { w: number, h: number }): PuppetMarks {
+  let out: PuppetMarks = {};
+  if (!source || typeof source !== 'object') return out;
+  let inside = (value: any, max: number) => typeof value === 'number' && Number.isFinite(value) && -max * 0.5 <= value && value <= max * 1.5;
+  let point = (value: any) => Array.isArray(value) && value.length === 2 && inside(value[0], size.w) && inside(value[1], size.h) ? [value[0], value[1]] as [number, number] : null;
+  if (inside(source.jaw, size.h)) out.jaw = source.jaw;
+  if (inside(source.neck, size.h)) out.neck = source.neck;
+  let pivot = point(source.pivot);
+  if (pivot) out.pivot = pivot;
+  for (let side of ['L', 'R'] as PuppetSide[]) {
+    let list = source.ears?.[side];
+    if (!Array.isArray(list) || list.length !== 2) continue;
+    let both = list.map(point);
+    if (both.every(Boolean)) out.ears = { ...(out.ears || {}), [side]: both };
+  }
+  return out;
+}
 
 // .p2d の config.lab(試験ページで決めた変形の設定)を、描画器の study の値にする。知らない項目と、範囲の外・型の違う値は使わない
 const LAB_NUMBERS: { [key: string]: [number, number] } = {
@@ -134,7 +153,8 @@ export class PuppetRenderer {
   private weightSamples = new Map<PuppetLayer, number[][]>();
   private shapeKeyset: ShapeKeys = null; // 多視点の形状キー(研究用)。study.shapes が true のときだけ使う
   private shapeError = '';
-  private ears = new Map<string, { roots: number[][], outer: number[], size: number, guessed: boolean }>();
+  private ears = new Map<string, { roots: number[][], outer: number[], size: number, guessed: boolean, auto: number[][] }>();
+  private auto: { jaw: number, neck: Box, pivot: { x: number, y: number }, head: Box } = null; // 目印の点の、自動で決めた位置(config.marks で上書きする前)
   private chest = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, full: 0, lagX: 0, lagY: 0, carryX: 0, carryY: 0, tilt: 0, swayX: 0, swayY: 0, ready: false }; // 体の呼吸(E9)の、いまの状態
   private seamList: Map<PuppetLayer, Seam[]> = null; // 髪の水平な境目(study.seams のとき、はじめに作る)
   private stitching = false;
@@ -206,6 +226,7 @@ export class PuppetRenderer {
     this.size = { w: puppet.header.width, h: puppet.header.height };
     this.pictures = { layers: this.layers, images: puppet.images, masks: puppet.header.masks || [], maskImages: puppet.masks || [] };
     this.config = puppet.header.config || {};
+    if (this.config.marks) this.config = { ...this.config, marks: marksOf(this.config.marks, { w: puppet.header.width, h: puppet.header.height }) };
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
     this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, shapeHair: 0, shapeMethod: 0, only: '',
       earMode: 0, earKeep: 0.7, earLeast: 0.6, hairFollow: false, hairWeights: { ...HAIR_WEIGHTS },
@@ -229,6 +250,8 @@ export class PuppetRenderer {
     // 首を傾ける中心は、顎ではなく首の途中に置く。傾けると顎も少し横へ動く
     let below = Math.min(headBox.h * 0.3, Math.max(0, this.neck.y + this.neck.h - this.jaw));
     this.pivot = { x: headBox.x + headBox.w / 2, y: this.jaw + below * 0.4 };
+    this.auto = { jaw: this.jaw, neck: { ...this.neck }, pivot: { ...this.pivot }, head: headBox };
+    this.applyMarks();
     let faceIndex = this.layers.findIndex(layer => layer.role === 'face');
     this.headBounds = headBox;
     this.edges = 0 <= faceIndex && face.h === this.layers[faceIndex].h ? this.outline(faceIndex) : null;
@@ -284,7 +307,39 @@ export class PuppetRenderer {
     return { warnings: warnings, error: null };
   }
 
-  // 耳ごとの付け根・中心・いちばん外の点。付け根はデータ(role が attachment)、無ければ PSD の耳と顔の重なりの上端・下端
+  // ---- 目印の点(config.marks) ----
+
+  // 書いてある目印で、自動の位置を置き換える。首を傾ける中心は、書いていなければ顎と首の付け根から決め直す
+  private applyMarks() {
+    let marks = this.config.marks || {}, { head } = this.auto;
+    this.jaw = marks.jaw ?? this.auto.jaw;
+    this.neck = { ...this.auto.neck };
+    if (marks.neck !== undefined) this.neck.h = Math.max(1, marks.neck - this.neck.y);
+    let below = Math.min(head.h * 0.3, Math.max(0, this.neck.y + this.neck.h - this.jaw));
+    this.pivot = marks.pivot ? { x: marks.pivot[0], y: marks.pivot[1] } : { x: head.x + head.w / 2, y: this.jaw + below * 0.4 };
+  }
+
+  // 目印の点を入れ替える(試験ページで動かしたとき)。null で全部自動に戻す
+  setMarks(source: PuppetMarks) {
+    let marks = marksOf(source, this.size);
+    this.config = { ...this.config, marks: Object.keys(marks).length ? marks : undefined };
+    this.applyMarks();
+    this.featureCache = null;
+    if (this.shapeKeyset) this.makeEars();
+  }
+
+  // 目印の点の、自動の位置といまの位置(PSD の座標)。耳の付け根は、形状キーがあるときだけ
+  get landmarks(): { auto: { jaw: number, neck: number, pivot: number[] }, now: { jaw: number, neck: number, pivot: number[] }, ears: { side: string, auto: number[][], roots: number[][] }[], head: Box } {
+    let a = this.auto;
+    return {
+      auto: { jaw: a.jaw, neck: a.neck.y + a.neck.h, pivot: [a.pivot.x, a.pivot.y] },
+      now: { jaw: this.jaw, neck: this.neck.y + this.neck.h, pivot: [this.pivot.x, this.pivot.y] },
+      ears: [...this.ears].map(([side, ear]) => ({ side: side, auto: ear.auto, roots: ear.roots })),
+      head: a.head,
+    };
+  }
+
+  // 耳ごとの付け根・中心・いちばん外の点。付け根は目印(config.marks.ears)、データ(role が attachment)、PSD の耳と顔の重なりの上端・下端の順
   private makeEars() {
     this.ears.clear();
     let face = this.layers.find(layer => layer.role === 'face' && !layer.hidden);
@@ -315,7 +370,9 @@ export class PuppetRenderer {
           roots = [[inner, layer.y + layer.h * 0.3], [inner, layer.y + layer.h * 0.8]];
         }
       }
-      this.ears.set(side, { roots: roots, outer: outer, size: Math.max(layer.w, layer.h), guessed: guessed });
+      let auto = roots, marked = this.config.marks?.ears?.[side as PuppetSide];
+      if (marked?.length === 2) { roots = marked.map(point => point.slice()); guessed = false; }
+      this.ears.set(side, { roots: roots, outer: outer, size: Math.max(layer.w, layer.h), guessed: guessed, auto: auto });
     }
   }
 

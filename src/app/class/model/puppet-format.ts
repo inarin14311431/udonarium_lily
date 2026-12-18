@@ -81,9 +81,18 @@ export interface PuppetConfig {
   mouth?: { closed?: number, slight?: number, wide?: number, vowel?: number }; // 口差分を切り替える開きのしきい値
   eye?: { closed?: number, half?: number, smile?: number, halfOpen?: number }; // 目の差分(閉じ・半目・笑い目)を切り替えるしきい値。halfOpen は、まぶただけを描いた半目の絵の、目の開き(0〜1)
   lab?: PuppetLabSettings; // 試験ページで決めた、形状キー・髪・耳の変形の設定。無ければ従来の変形
+  marks?: PuppetMarks;     // 試験ページで動かした目印の点(PSD の座標)。書いた点だけ、エンジンの自動の位置の代わりに使う
 }
 
 // 試験ページで決めた変形の設定(意味は puppet-renderer.ts の study)。読むときに範囲へ収める(labSettingsOf)
+// 目印の点。どれも PSD のキャンバスの座標(px)
+export interface PuppetMarks {
+  jaw?: number;               // 顎の高さ。ここより下は、首を振っても頭と一緒に動きにくくなる
+  neck?: number;              // 首の付け根(肩の線)の高さ。首と体の境目
+  pivot?: [number, number];   // 首を傾ける中心
+  ears?: { L?: [number, number][], R?: [number, number][] }; // 耳の付け根(上・下の 2 点)。形状キーで頭を動かすときに使う
+}
+
 export interface PuppetLabSettings {
   shapes?: boolean; shapeHair?: number;
   earMode?: number; earKeep?: number; earLeast?: number; earLock?: number; earDepth?: number; earFar?: number; earNear?: number;

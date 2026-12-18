@@ -132,7 +132,7 @@ export class Study {
       document.body.classList.toggle('comparing', checked('compare'));
       if (!checked('compare')) this.closeCompare();
     };
-    $('editkeys').onchange = () => { overlay.style.pointerEvents = checked('editkeys') ? 'auto' : 'none'; this.applySwitches(); this.showPoint(); };
+    $('editkeys').onchange = () => { overlay.style.pointerEvents = checked('editkeys') || checked('markson') ? 'auto' : 'none'; this.applySwitches(); this.showPoint(); };
     document.querySelectorAll<HTMLButtonElement>('[data-yaw]').forEach(button => button.onclick = () => {
       let pose = this.renderer?.pose;
       if (pose) this.host.setAngle(Number(button.dataset.yaw) * pose.yawMax, Number(button.dataset.pitch) * pose.pitchMax);
@@ -175,6 +175,8 @@ export class Study {
   }
 
   get keyforms(): KeyformData { return this.data; }
+  get tuningNow(): PuppetTuning { return { ...this.tuning }; }
+  get tuningFirst(): PuppetTuning { return { ...this.initial }; }
   get editing(): boolean { return checked('editkeys'); }
 
   // 書き出す .p2d に入れる設定
@@ -208,6 +210,9 @@ export class Study {
     }
     this.setTuning(this.tuning);
   }
+
+  // ほかの欄(目印)から、調整値の一部を変える
+  patchTuning(values: Partial<PuppetTuning>) { this.setTuning({ ...this.tuning, ...values }); }
 
   private setTuning(values: PuppetTuning) {
     this.tuning = { ...values };

@@ -14,6 +14,7 @@ import { visiblePicture } from '../../src/app/class/model/puppet-window';
 import { isShapeKeys, isShapeTuning, sha256, ShapeStudy } from './shapes';
 import { Study } from './study';
 import { isLayerTuning, LayerEditor, makeGrid } from './editor';
+import { isMarks, MarkEditor } from './marks';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -52,6 +53,7 @@ let exportBlob: Blob = null; // 開いているものの .p2d
 let study: Study = null;
 let shapes: ShapeStudy = null;
 let editor: LayerEditor = null;
+let marks: MarkEditor = null;
 let psdHash = '', manifestHash = ''; // 開いた PSD と、添えた manifest.json のファイルの SHA-256(形状キーの照合に使う)
 let manifest: PuppetManifest = null; // 添えた manifest.json
 let viewSpec: ViewMaterialData = null; // 添えた視点別素材の JSON(manifest の中のものより優先する)
@@ -156,6 +158,7 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
     study.open(renderer, next, keyforms);
     shapes.opened(renderer, next, psdHash, manifestHash);
     editor.open(renderer, next);
+    marks.open(renderer, next);
     ($('flatopen') as HTMLButtonElement).disabled = false;
     closeGrid();
     remember(name, data);
@@ -169,7 +172,7 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
 async function openFiles(files: FileList | File[]) {
   let list = Array.from(files);
   let main = list.find(file => /\.(psd|p2d)$/i.test(file.name));
-  let keyforms: any = null, added = false, viewsAdded = false, tuning: any = null, shapeSource: any = null, layerTuning: any = null;
+  let keyforms: any = null, added = false, viewsAdded = false, tuning: any = null, shapeSource: any = null, layerTuning: any = null, markSource: any = null;
   for (let json of list.filter(file => /\.json$/i.test(file.name))) {
     try {
       let source = JSON.parse(await json.text());
@@ -177,6 +180,7 @@ async function openFiles(files: FileList | File[]) {
       if (isShapeKeys(source)) { shapeSource = source; continue; }
       if (isShapeTuning(source)) { shapes.loadTuning(source); continue; }
       if (isLayerTuning(source)) { layerTuning = source; continue; }
+      if (isMarks(source)) { markSource = source; continue; }
       if (isViewMaterials(source)) {
         let read = parseViewMaterials(source);
         viewSpec = read.data;
@@ -206,6 +210,7 @@ async function openFiles(files: FileList | File[]) {
   else if (keyforms) $('status').textContent = 'キーフォームは、先に PSD か .p2d を開いてから読み込んでください';
   if (tuning) study.loadTuning(tuning);
   if (layerTuning) editor.load(layerTuning);
+  if (markSource) marks.load(markSource);
   if (shapeSource && !main && !added && !viewsAdded && renderer) shapes.apply(shapeSource, psdHash, manifestHash);
 }
 
@@ -379,7 +384,28 @@ function start() {
     solo: name => { ($('solo') as HTMLSelectElement).value = name; $('solo').onchange(null); },
     soloNow: () => ($('solo') as HTMLSelectElement).value,
   });
-  study.overlay = context => { shapes.draw(context); editor.draw(context); };
+  marks = new MarkEditor({
+    message: text => $('status').textContent = text,
+    download: download,
+    fileName: () => fileName.replace(/\.[^.]+$/, '') || 'puppet',
+    patchTuning: values => study.patchTuning(values),
+    tuningNow: () => study.tuningNow,
+    tuningFirst: () => study.tuningFirst,
+    front: () => {
+      // 首と目線を正面にし、動き続けるものを止める。表情はそのまま
+      for (let [id, , , , start] of SLIDERS.filter(([id]) => /^(head|eye)/.test(id))) {
+        values[id] = start;
+        let input = $('s-' + id) as HTMLInputElement;
+        input.value = String(start);
+        input.nextElementSibling.textContent = String(start);
+      }
+      for (let id of ['idle', 'follow', 'wander']) ($(id) as HTMLInputElement).checked = false;
+      gesture = null;
+      $('status').textContent = '正面で止めました。「動かす」タブの「待機の動き」で、また動かせます';
+    },
+    editingKeys: () => study.editing,
+  });
+  study.overlay = context => { shapes.draw(context); editor.draw(context); marks.draw(context); };
   study.extra = shapes.switches;
   let stage = $('stage');
   stage.onpointermove = event => {

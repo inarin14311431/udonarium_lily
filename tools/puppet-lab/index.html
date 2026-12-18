@@ -56,6 +56,11 @@
   #panes { flex: 1; overflow-y: auto; padding: 10px; }
   .pane { display: none; }
   .pane.on { display: block; }
+  #marklist .mark { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid #333a42; }
+  #marklist .mark i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  #marklist .mark .hint { grid-column: 2 / 4; }
+  #marklist .mark.off { opacity: .45; }
+  #marklist .mark.picked b { text-decoration: underline; }
   /* 角度の格子 */
   #gridbox { display: none; position: absolute; inset: 8px; z-index: 5; background: #1e2227; border: 1px solid #5a9bff; border-radius: 6px; flex-direction: column; padding: 8px; gap: 6px; }
   #gridbox.on { display: flex; }
@@ -97,6 +102,7 @@
     <button data-tab="move">動かす</button>
     <button data-tab="head">頭の向き</button>
     <button data-tab="layer">レイヤー</button>
+    <button data-tab="marks">目印</button>
     <button data-tab="check">確認</button>
     <button data-tab="mouth">口</button>
     <button data-tab="expert">上級</button>
@@ -218,6 +224,23 @@
   </section>
 
   <!-- 確認 -->
+  <section class="pane" data-pane="marks">
+    <div class="help">エンジンが絵から自動で決めている点です。首の動きや呼吸がおかしいときに、絵の上の点や線をつかんで、正しい場所へ動かします</div>
+    <div class="bar">
+      <label><input id="markson" type="checkbox"> 目印を表示して、ドラッグで動かす</label>
+      <button id="marksfront">正面で止める</button>
+    </div>
+    <div class="hint">首が動いていると点と絵がずれるので、「正面で止める」を押してから動かすと分かりやすくなります</div>
+    <div id="marklist"></div>
+    <div id="markinfo" class="hint"></div>
+    <div class="bar" style="margin-top:6px">
+      <button id="marksreset">すべて自動に戻す</button>
+      <button id="markssave">目印を JSON で保存</button>
+      <button id="marksload">JSON を読む</button><input id="marksloadfile" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div class="hint">動かした点は「.p2d を書き出す」で入り、ユドナリウムでも同じ位置を使います</div>
+  </section>
+
   <section class="pane" data-pane="check">
     <h2>角度の格子</h2>
     <div class="help">9 つの角度(左右 ±20°・上下 ±10°)の絵を並べ、網目が折れて裏返った所の数も出します。いまの設定と表情で作ります</div>

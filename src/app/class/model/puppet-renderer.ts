@@ -8,7 +8,7 @@
 // 手動で選んだ表情は、口角・眉の角度・目の細めと三日月・頬の赤みとして重ねる(puppet-expression.ts)。
 import { FaceMotion } from './face-motion';
 import { emptyShape, expressionShape, ExpressionShape } from './puppet-expression';
-import { defaultGroup, Puppet, PuppetConfig, PuppetLabSettings, PuppetLayer, PuppetMarks, PuppetRole, PuppetSide } from './puppet-format';
+import { defaultGroup, Puppet, PuppetConfig, PuppetBone, PuppetLabSettings, PuppetLayer, PuppetMarks, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel } from './puppet-eye';
 import { faceDepth, HeadShape, makeHead, skullDepth, softLimit, turn } from './puppet-head';
@@ -54,6 +54,25 @@ const HAIR = new Set<PuppetRole>(['hairFront', 'hairSide', 'hairBack', 'hairHigh
 // 髪の、形状キーの頭への追随率(研究用。E8.1 の試験値)。root: 頭頂・毛束の根元、front・side・back: 前髪・横髪・後ろ髪の毛先、shoulder: 肩に接する髪
 export interface HairWeights { root: number; front: number; side: number; back: number; shoulder: number; }
 export const HAIR_WEIGHTS: HairWeights = { root: 1, front: 0.95, side: 0.8, back: 0.45, shoulder: 0.1 };
+
+// 節のある骨: 区間の数と、毛先が骨の長さに対して離れてよい割合
+export const BONE_JOINTS = 4, BONE_REACH = 0.18;
+
+// 骨の節の指定を、数で、上から下へ並んだものだけにする(2 点未満なら null = 自動)
+export function bonePoints(bone: PuppetBone, size: { w: number, h: number }): number[][] {
+  let list = Array.isArray(bone?.points) ? bone.points : null;
+  if (!list) return null;
+  let ok = list.filter(p => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === 'number' && Number.isFinite(v))
+    && -size.w * 0.5 <= p[0] && p[0] <= size.w * 1.5 && -size.h * 0.5 <= p[1] && p[1] <= size.h * 1.5).map(p => [p[0], p[1]]).sort((a, b) => a[1] - b[1]);
+  let out: number[][] = [];
+  for (let p of ok) if (!out.length || 2 <= p[1] - out[out.length - 1][1]) out.push(p);
+  return 2 <= out.length ? out : null;
+}
+
+export function boneStiff(bone: PuppetBone): number {
+  let stiff = bone?.stiff;
+  return typeof stiff === 'number' && Number.isFinite(stiff) ? Math.min(1, Math.max(0, stiff)) : 0.5;
+}
 
 // 目印の点(config.marks)を、数で、キャンバスの近くにあるものだけにする
 export function marksOf(source: any, size: { w: number, h: number }): PuppetMarks {
@@ -120,7 +139,9 @@ export interface PuppetView {
 // 毛束。(x, y) が根元、(dx, dy) が根元から毛先への向き、length が長さ。光沢や影のレイヤーは、重なっている髪と同じ束として動かす
 const SEAM_PAD = 3;
 interface Seam { upper: PuppetLayer; y: number; x0: number; x1: number; } // 水平な境目: upper の絵の下端 = このレイヤーの絵の上端(y)、x0〜x1 で重なる
-interface Strand { x: number; y: number; dx: number; dy: number; length: number; phase: number; root: Swing; tip: Swing; }
+interface Strand { x: number; y: number; dx: number; dy: number; length: number; phase: number; root: Swing; tip: Swing; chain?: Chain; }
+// 節のある骨(layer.bone)。xs・ys は節の位置(上から下へ)、auto は絵の中心線から決めた位置。th・px・py は、いまの節ごとの曲がり(累積の角度)と位置
+interface Chain { layer: PuppetLayer; xs: number[]; ys: number[]; auto: number[][]; swings: Swing[]; stiff: number; th: number[]; px: number[]; py: number[]; }
 interface Swing { angle: number; speed: number; }
 interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; window?: PuppetWindow; }
 // 視点別素材の1枚。states は、補正の有無ごとに用意した網目(upload の後、使うときに作る)
@@ -192,6 +213,8 @@ export class PuppetRenderer {
   private patches: { [name: string]: Patch } = {};
   private neck: Box;
   private strands = new Map<PuppetLayer, Strand>();
+  private chainOut = [0, 0];
+  private autoBones = new Map<PuppetLayer, { key: string, points: number[][] }>(); // 絵の中心線から決めた節(絵ごとに一度だけ求める)
   private eyes: { [side: string]: Eye } = {};
   private looks: { [side: string]: Look } = {};
   private bangs: { top: number, length: number, root: Swing, tip: Swing } = null; // 前髪全体に共通の動き
@@ -895,7 +918,10 @@ export class PuppetRenderer {
     let parallax = this.shaping && role === 'hairBack' ? this.study.backDepth : 1;
     let strand = SWAY[role] && layer?.sway !== 'common' && layer?.sway !== 'none' && this.strands.get(layer);
     let restX = x, restY = y;
-    if (strand) {
+    if (strand?.chain) {
+      this.chainAt(strand.chain, x, y, this.chainOut);
+      x = this.chainOut[0]; y = this.chainOut[1];
+    } else if (strand) {
       // 根元から毛先への向きに沿った割合 t。曲がる向きは、毛束に直角
       let t = Math.min(1.2, Math.max(0, ((x - strand.x) * strand.dx + (y - strand.y) * strand.dy) / strand.length));
       let wind = Math.sin(view.time * 1.3 + strand.phase) * 0.012;
@@ -1547,6 +1573,17 @@ export class PuppetRenderer {
     for (let strand of new Set(this.strands.values())) {
       let pace = Math.min(1.8, Math.max(0.7, 1.6 * this.face.half / strand.length)); // 短い束ほど速い
       let rest = sideways * strand.dy - lift * strand.dx; // 毛束に直角な分だけが、毛束を曲げる
+      let chain = strand.chain;
+      if (chain) {
+        // 節のある骨: 根元の節が頭の動きを追い、下の節は一つ上の節を遅れて追う(しなる)。毛先ほど柔らかい
+        let n = chain.swings.length, firm = 0.6 + 0.8 * chain.stiff;
+        chain.swings.forEach((item, i) => {
+          let goal = i === 0 ? rest : chain.swings[i - 1].angle;
+          step(item, goal, 40 * pace * (1 - 0.7 * i / n) * firm, 5 * Math.sqrt(pace) * (0.8 + 0.4 * chain.stiff));
+        });
+        this.poseChain(chain, strand.phase, view.time || 0);
+        continue;
+      }
       step(strand.root, rest, 55 * pace, 6.5 * Math.sqrt(pace));
       step(strand.tip, strand.root.angle * 1.4 - rest * 0.4, 35 * pace, 4.5 * Math.sqrt(pace));
     }
@@ -1573,6 +1610,13 @@ export class PuppetRenderer {
       }
     }
     let swing = () => ({ angle: 0, speed: 0 });
+    if (layer.bone) {
+      let chain = this.makeChain(layer);
+      if (chain) {
+        let n = chain.ys.length - 1;
+        return { x: chain.xs[0], y: chain.ys[0], dx: 0, dy: 1, length: Math.max(1, chain.ys[n] - chain.ys[0]), phase: phaseOf(layer.name), root: swing(), tip: swing(), chain: chain };
+      }
+    }
     let lean = layer.root && this.leanOf(layer);
     if (lean) return { x: layer.root.x, y: layer.root.y, ...lean, phase: phaseOf(layer.name), root: swing(), tip: swing() };
     // 根元の指定がなければレイヤーの上端から真下。ただし頭のてっぺんの髪は頭に張り付いているので、生え際より上は揺らさない
@@ -1583,6 +1627,95 @@ export class PuppetRenderer {
       x: layer.root ? layer.root.x : layer.x + layer.w / 2, y: top, dx: 0, dy: 1, length: Math.max(1, bottom - top),
       phase: phaseOf(layer.name), root: swing(), tip: swing(),
     };
+  }
+
+  // ---- 節のある骨(長い髪) ----
+
+  // 節の位置。指定(layer.bone.points)が無ければ、根元から下端までを JOINTS 区間に分け、それぞれの高さの絵の中心
+  private makeChain(layer: PuppetLayer): Chain {
+    let bottom = layer.y + layer.h;
+    let top = layer.root ? layer.root.y : Math.max(layer.y, this.face.top + this.face.height * 0.1);
+    top = Math.min(top, bottom - layer.h * 0.2);
+    let key = `${top},${bottom}`, cached = this.autoBones.get(layer);
+    let auto = cached?.key === key ? cached.points : this.centerline(layer, top, bottom, BONE_JOINTS);
+    this.autoBones.set(layer, { key: key, points: auto });
+    let given = bonePoints(layer.bone, this.size);
+    let points = given || auto;
+    if (points.length < 2) return null;
+    return {
+      layer: layer, xs: points.map(p => p[0]), ys: points.map(p => p[1]), auto: auto, stiff: boneStiff(layer.bone),
+      swings: points.slice(1).map(() => ({ angle: 0, speed: 0 })), th: points.map(() => 0), px: points.map(p => p[0]), py: points.map(p => p[1]),
+    };
+  }
+
+  // 高さごとの、見えている画素の横の真ん中(巻いた髪でも、絵の通りに骨が通る)
+  private centerline(layer: PuppetLayer, top: number, bottom: number, count: number): number[][] {
+    let data = pixels(this.images[this.layers.indexOf(layer)]), band = (bottom - top) / (2 * count), out: number[][] = [];
+    for (let k = 0; k <= count; k++) {
+      let y = top + (bottom - top) * k / count, from = Math.max(top, y - band), to = Math.min(bottom, y + band), sum = 0, total = 0;
+      for (let py = Math.max(0, Math.floor(from - layer.y)); data && py < Math.min(data.height, Math.ceil(to - layer.y)); py += 2) {
+        for (let px = 0; px < data.width; px += 2) {
+          let alpha = data.data[(py * data.width + px) * 4 + 3];
+          if (alpha < 128) continue;
+          sum += px; total++;
+        }
+      }
+      out.push([Math.round(total ? layer.x + sum / total : layer.x + layer.w / 2), Math.round(y)]);
+    }
+    return out;
+  }
+
+  // いまの節の曲がりと位置を求める。根元の節から順に、角度を足しながらつないでいく。毛先が離れすぎたら、全体を弱める
+  private poseChain(chain: Chain, phase: number, time: number) {
+    let layer = chain.layer, n = chain.ys.length - 1;
+    let amount = (SWAY[layer.role] || 1) * this.study.hairLocal * this.study.hairSway * Math.min(2, Math.max(0, layer.swing ?? 1));
+    let th = [0];
+    for (let i = 0; i < n; i++) th.push(th[i] + (chain.swings[i].angle + Math.sin(time * 1.3 + phase + i * 0.7) * 0.006) * amount);
+    let place = (scale: number) => {
+      chain.px[0] = chain.xs[0]; chain.py[0] = chain.ys[0];
+      for (let i = 0; i < n; i++) {
+        chain.th[i] = th[i] * scale;
+        let a = (th[i] + th[i + 1]) / 2 * scale, vx = chain.xs[i + 1] - chain.xs[i], vy = chain.ys[i + 1] - chain.ys[i];
+        chain.px[i + 1] = chain.px[i] + vx * Math.cos(a) + vy * Math.sin(a);
+        chain.py[i + 1] = chain.py[i] - vx * Math.sin(a) + vy * Math.cos(a);
+      }
+      chain.th[n] = th[n] * scale;
+    };
+    place(1);
+    let shift = Math.hypot(chain.px[n] - chain.xs[n], chain.py[n] - chain.ys[n]), cap = BONE_REACH * (chain.ys[n] - chain.ys[0]);
+    if (cap < shift) place(cap / shift);
+  }
+
+  // 節のある骨で、絵の点を動かす。点の高さで区間を決め、その高さの骨の中心からの横のずれを、骨の曲がりに合わせて回す
+  private chainAt(chain: Chain, x: number, y: number, out: number[]) {
+    let { xs, ys, th, px, py } = chain, n = ys.length - 1;
+    out[0] = x; out[1] = y;
+    if (y <= ys[0]) return;
+    let i = 0;
+    while (i < n - 1 && ys[i + 1] < y) i++;
+    let f = (y - ys[i]) / Math.max(1, ys[i + 1] - ys[i]), g = Math.min(1, f);
+    let vx = xs[i + 1] - xs[i], vy = ys[i + 1] - ys[i];
+    let a = th[i] + (th[i + 1] - th[i]) * g / 2, turn = th[i] + (th[i + 1] - th[i]) * g;
+    let cx = px[i] + (vx * Math.cos(a) + vy * Math.sin(a)) * f, cy = py[i] + (-vx * Math.sin(a) + vy * Math.cos(a)) * f;
+    let ox = x - (xs[i] + vx * f);
+    // 根元のごく近くは、頭に付けたままにする
+    let free = smooth((y - ys[0]) / Math.max(1, (ys[n] - ys[0]) * 0.15));
+    out[0] = x + (cx + ox * Math.cos(turn) - x) * free;
+    out[1] = y + (cy - ox * Math.sin(turn) - y) * free;
+  }
+
+  // 節のある骨(試験ページの表示用): いまの節の位置、自動で決めた位置。骨が無ければ null
+  boneOf(layer: PuppetLayer): { points: number[][], auto: number[][], now: number[][] } {
+    let chain = this.strands.get(layer)?.chain;
+    if (!chain || chain.layer !== layer) return null;
+    return { points: chain.xs.map((x, i) => [x, chain.ys[i]]), auto: chain.auto, now: chain.px.map((x, i) => [x, chain.py[i]]) };
+  }
+
+  // 毛束の設定(bone・root)を変えたあと、その毛束の骨を作り直す。同じ骨で動く光沢・影も付け替える
+  refreshStrand(layer: PuppetLayer) {
+    let before = this.strands.get(layer), after = this.makeStrand(layer);
+    for (let [other, strand] of this.strands) if (strand === before) this.strands.set(other, after);
+    this.strands.set(layer, after);
   }
 
   // 根元の指定があるとき、根元から絵の重心へ向かう向きを、毛束の向きとする(横へ跳ねた毛は横向きになる)。

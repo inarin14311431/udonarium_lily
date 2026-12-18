@@ -3,6 +3,7 @@
 import { Puppet, PuppetMarks, PuppetSide } from '../../src/app/class/model/puppet-format';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { PuppetTuning, TUNING_RANGE } from '../../src/app/class/model/puppet-tuning';
+import { updateOverlayPointer } from './pointer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -16,7 +17,6 @@ export interface MarkHost {
   tuningNow(): PuppetTuning;
   tuningFirst(): PuppetTuning; // 開いたときの調整値
   front(): void;                // 動きを止めて正面に向ける
-  editingKeys(): boolean;       // 補正の制御点を編集中か(重ね描きの canvas を、操作を受けるままにする)
 }
 
 type Kind = 'jaw' | 'neck' | 'pivot' | 'chest' | 'ears';
@@ -84,7 +84,7 @@ export class MarkEditor {
 
   private enable() {
     let on = ($('markson') as HTMLInputElement).checked;
-    ($('overlay') as HTMLCanvasElement).style.pointerEvents = on || this.host.editingKeys() ? 'auto' : 'none';
+    updateOverlayPointer();
     if (on) this.host.message('点や線をつかんで動かしてください。動かすと、すぐ動きに反映されます');
   }
 

@@ -1,4 +1,4 @@
-import { HAIR_WEIGHTS, headFollow, labSettingsOf, marksOf } from './puppet-renderer';
+import { bonePoints, boneStiff, HAIR_WEIGHTS, headFollow, labSettingsOf, marksOf } from './puppet-renderer';
 
 describe('puppet-renderer headFollow', () => {
   const pivotY = 800;      // 顎の高さ
@@ -56,5 +56,22 @@ describe('puppet-renderer marksOf', () => {
   it('数で、キャンバスの近くにある点だけを使う', () => {
     let marks = marksOf({ jaw: 946, neck: 99999, pivot: [1046, 1022], ears: { R: [[1291, 704], [1283, 800]], L: [[1, 2], [NaN, 3]] }, other: 1 }, size);
     expect(marks).toEqual({ jaw: 946, pivot: [1046, 1022], ears: { R: [[1291, 704], [1283, 800]] } });
+  });
+});
+
+describe('puppet-renderer bonePoints', () => {
+  const size = { w: 2048, h: 2048 };
+  it('節の指定が無い・2 点未満なら、自動(null)', () => {
+    expect(bonePoints(undefined, size)).toBeNull();
+    expect(bonePoints({ points: [[10, 20]] }, size)).toBeNull();
+    expect(bonePoints({ points: [[10, NaN], [3, 4]] as any }, size)).toBeNull();
+  });
+  it('上から下へ並べ直し、近すぎる節は一つにする', () => {
+    expect(bonePoints({ points: [[5, 900], [1, 100], [2, 101], [3, 500]] }, size)).toEqual([[1, 100], [3, 500], [5, 900]]);
+  });
+  it('硬さは 0〜1、省略時は 0.5', () => {
+    expect(boneStiff(undefined)).toBe(0.5);
+    expect(boneStiff({ stiff: 3 })).toBe(1);
+    expect(boneStiff({ stiff: -1 })).toBe(0);
   });
 });

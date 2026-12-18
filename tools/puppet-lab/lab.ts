@@ -15,6 +15,7 @@ import { isShapeKeys, isShapeTuning, sha256, ShapeStudy } from './shapes';
 import { Study } from './study';
 import { isLayerTuning, LayerEditor, makeGrid } from './editor';
 import { isMarks, MarkEditor } from './marks';
+import { updateOverlayPointer } from './pointer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -403,7 +404,6 @@ function start() {
       gesture = null;
       $('status').textContent = '正面で止めました。「動かす」タブの「待機の動き」で、また動かせます';
     },
-    editingKeys: () => study.editing,
   });
   study.overlay = context => { shapes.draw(context); editor.draw(context); marks.draw(context); };
   study.extra = shapes.switches;
@@ -441,6 +441,7 @@ function start() {
   let showTab = (name: string) => {
     for (let button of tabs) button.classList.toggle('on', button.dataset.tab === name);
     document.querySelectorAll<HTMLElement>('.pane').forEach(pane => pane.classList.toggle('on', pane.dataset.pane === name));
+    updateOverlayPointer();
     try { localStorage.setItem('puppet-lab-tab', name); } catch (e) { }
   };
   for (let button of tabs) button.onclick = () => showTab(button.dataset.tab);

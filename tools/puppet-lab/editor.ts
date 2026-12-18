@@ -6,6 +6,7 @@ import { inspectMesh } from '../../src/app/class/model/puppet-mesh-check';
 import { Puppet, PuppetLayer, PuppetSway } from '../../src/app/class/model/puppet-format';
 import { KeyformData } from '../../src/app/class/model/puppet-keyform';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
+import { updateOverlayPointer } from './pointer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = (id: string) => $(id) as HTMLInputElement;
@@ -14,8 +15,9 @@ const input = (id: string) => $(id) as HTMLInputElement;
 const SWAYING = new Set(['hairBack', 'hairSide', 'hairFront', 'hairHighlight', 'hairShadow']);
 
 // 書き換える項目
-type Movement = Pick<PuppetLayer, 'follow' | 'depth' | 'sway' | 'swing'>;
-const KEYS: (keyof Movement)[] = ['follow', 'depth', 'sway', 'swing'];
+type Movement = Pick<PuppetLayer, 'follow' | 'depth' | 'sway' | 'swing' | 'bone'>;
+const KEYS: (keyof Movement)[] = ['follow', 'depth', 'sway', 'swing', 'bone'];
+const BONE_COLOR = '#ff4fd8';
 
 export function isLayerTuning(source: any): boolean { return source?.format === 'p2d-layer-tuning'; }
 
@@ -33,6 +35,7 @@ export class LayerEditor {
   private puppet: Puppet = null;
   private original = new Map<string, Movement>(); // 開いたときの値
   private picked: PuppetLayer = null;
+  private joint = -1; // つかんでいる骨の節
 
   constructor(private host: EditorHost) {
     $('layersel').onchange = () => this.pick(($('layersel') as HTMLSelectElement).value);
@@ -53,6 +56,20 @@ export class LayerEditor {
       this.show();
     };
     $('lreset').onclick = () => { if (this.picked) { this.restore(this.picked); this.show(); } };
+    $('lbone').onchange = () => this.write(layer => {
+      if (($('lbone') as HTMLSelectElement).value) layer.bone = { stiff: Number(input('lstiff').value) };
+      else delete layer.bone;
+    });
+    input('lstiff').oninput = () => this.write(layer => { if (layer.bone) layer.bone = { ...layer.bone, stiff: Number(input('lstiff').value) }; });
+    $('lboneauto').onclick = () => this.write(layer => { if (layer.bone) { layer.bone = { ...layer.bone }; delete layer.bone.points; } });
+    input('lframe').addEventListener('change', () => this.show());
+    // 骨の節をつかむ(補正の制御点の編集より先に受け取る)
+    let overlay = $('overlay') as HTMLCanvasElement;
+    overlay.addEventListener('pointerdown', event => this.grab(event), { capture: true });
+    overlay.addEventListener('pointermove', event => { if (0 <= this.joint) { event.stopImmediatePropagation(); this.dragJoint(event); } }, { capture: true });
+    let up = (event: PointerEvent) => { if (0 <= this.joint) { event.stopImmediatePropagation(); this.joint = -1; this.show(); } };
+    overlay.addEventListener('pointerup', up, { capture: true });
+    overlay.addEventListener('pointercancel', up, { capture: true });
     $('lresetall').onclick = () => {
       for (let layer of this.puppet?.header.layers || []) this.restore(layer);
       this.show();
@@ -95,6 +112,8 @@ export class LayerEditor {
   private show() {
     let layer = this.picked;
     $('layerbox').style.display = layer ? '' : 'none';
+    document.body.classList.toggle('boneedit', !!layer?.bone && input('lframe').checked);
+    updateOverlayPointer();
     if (!layer) return;
     let depth = layer.depth || (this.renderer as any)?.depthTable?.[layer.role] || { z: 0, bulge: 1 };
     let changed = KEYS.some(key => JSON.stringify(layer[key]) !== JSON.stringify(this.original.get(layer.name)?.[key]));
@@ -108,13 +127,62 @@ export class LayerEditor {
     $('lswaybox').style.display = swaying ? '' : 'none';
     ($('lsway') as HTMLSelectElement).value = layer.sway || 'strand';
     set('lswing', layer.swing ?? 1);
+    let bone = swaying && (layer.sway || 'strand') === 'strand';
+    ($('lbone') as HTMLSelectElement).value = layer.bone ? 'chain' : '';
+    ($('lbone') as HTMLSelectElement).disabled = !bone;
+    $('lbonebox').style.display = layer.bone && bone ? '' : 'none';
+    set('lstiff', layer.bone?.stiff ?? 0.5);
+    let head = this.renderer?.landmarks.head;
+    $('lbonehint').textContent = !bone ? '骨は「毛束として揺れる」ときだけ使います'
+      : layer.bone ? (layer.bone.points ? '節の位置: 動かした' : '節の位置: 自動(髪の真ん中)')
+      : head && head.h * 1.6 < layer.h ? '長い髪です。「節のある骨」にすると、毛先が遅れてしなるように動きます' : '';
     $('lsolo').textContent = this.host.soloNow() === layer.name ? '全部のレイヤーを表示に戻す' : 'このレイヤーだけ表示';
   }
 
   private write(change: (layer: PuppetLayer) => void) {
     if (!this.picked) return;
     change(this.picked);
+    if (SWAYING.has(this.picked.role)) this.renderer?.refreshStrand(this.picked);
     this.show();
+  }
+
+  // 骨の節をつかんで動かせるとき(枠の表示が入っていて、選んだ毛束に骨がある)
+  get editingBone(): boolean {
+    return !!this.picked?.bone && !!this.renderer && input('lframe').checked && !!this.renderer.boneOf(this.picked)
+      && !!document.querySelector('.pane.on[data-pane="layer"]');
+  }
+
+  private pixel(event: PointerEvent): [number, number] {
+    let overlay = $('overlay') as HTMLCanvasElement, box = overlay.getBoundingClientRect();
+    return [(event.clientX - box.left) * overlay.width / box.width, (event.clientY - box.top) * overlay.height / box.height];
+  }
+
+  private grab(event: PointerEvent) {
+    if (!this.editingBone) return;
+    let bone = this.renderer.boneOf(this.picked), pose = this.renderer.pose, [px, py] = this.pixel(event);
+    let reach = 12 * (window.devicePixelRatio || 1), best = -1;
+    bone.points.forEach(([x, y], i) => {
+      let distance = Math.hypot(pose.x + x * pose.scale - px, pose.y + y * pose.scale - py);
+      if (distance < reach) { reach = distance; best = i; }
+    });
+    if (best < 0) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    (event.target as HTMLElement).setPointerCapture(event.pointerId);
+    this.joint = best;
+  }
+
+  // 節は上から下への順を保つ(上下の節を越えない)
+  private dragJoint(event: PointerEvent) {
+    let layer = this.picked, bone = layer && this.renderer.boneOf(layer);
+    if (!bone) return;
+    let pose = this.renderer.pose, [px, py] = this.pixel(event), i = this.joint;
+    let points = bone.points.map(([x, y]) => [x, y] as [number, number]);
+    let x = (px - pose.x) / pose.scale, y = (py - pose.y) / pose.scale;
+    let above = i ? points[i - 1][1] + 4 : -Infinity, below = i < points.length - 1 ? points[i + 1][1] - 4 : Infinity;
+    points[i] = [Math.round(x), Math.round(Math.min(below, Math.max(above, y)))];
+    layer.bone = { ...layer.bone, points: points };
+    this.renderer.refreshStrand(layer);
   }
 
   private restore(layer: PuppetLayer) {
@@ -124,6 +192,7 @@ export class LayerEditor {
       if (before[key] === undefined) delete layer[key];
       else (layer as any)[key] = JSON.parse(JSON.stringify(before[key]));
     }
+    if (SWAYING.has(layer.role)) this.renderer?.refreshStrand(layer);
   }
 
   // 開いたときから変えたレイヤーだけを保存する
@@ -154,6 +223,12 @@ export class LayerEditor {
       if (item.depth && Number.isFinite(item.depth.z) && Number.isFinite(item.depth.bulge)) layer.depth = { z: clamp(item.depth.z, -1, 1), bulge: clamp(item.depth.bulge, 0, 1.5) };
       if (['strand', 'common', 'none'].includes(item.sway)) layer.sway = item.sway;
       if (typeof item.swing === 'number' && Number.isFinite(item.swing)) layer.swing = clamp(item.swing, 0, 2);
+      if (item.bone && typeof item.bone === 'object') {
+        let bone: PuppetLayer['bone'] = { stiff: clamp(Number.isFinite(item.bone.stiff) ? item.bone.stiff : 0.5, 0, 1) };
+        if (Array.isArray(item.bone.points)) bone.points = item.bone.points.filter((p: any) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+        layer.bone = bone;
+      } else if (item.bone === null) delete layer.bone;
+      if (SWAYING.has(layer.role)) this.renderer?.refreshStrand(layer);
       used++;
     }
     this.show();
@@ -180,6 +255,22 @@ export class LayerEditor {
     ring.forEach((point, i) => i ? context.lineTo(...point) : context.moveTo(...point));
     context.closePath(); context.stroke();
     context.setLineDash([]);
+    // 骨(節のある骨のとき): 自動の位置は点線、いまの節は ●
+    let bone = this.picked.bone && this.renderer.boneOf(this.picked);
+    if (!bone) return;
+    let to = ([x, y]: number[]): [number, number] => [pose.x + x * pose.scale, pose.y + y * pose.scale];
+    let path = (points: number[][], dashed: boolean) => {
+      context.strokeStyle = BONE_COLOR; context.lineWidth = (dashed ? 1.5 : 3) * ratio;
+      context.setLineDash(dashed ? [5 * ratio, 4 * ratio] : []);
+      context.beginPath(); points.forEach((point, i) => i ? context.lineTo(...to(point)) : context.moveTo(...to(point))); context.stroke();
+      context.setLineDash([]);
+    };
+    if (this.picked.bone.points) path(bone.auto, true);
+    path(bone.points, false);
+    bone.points.forEach((point, i) => {
+      context.fillStyle = i ? BONE_COLOR : '#ffffff'; context.strokeStyle = '#000'; context.lineWidth = 1.5 * ratio;
+      context.beginPath(); context.arc(...to(point), (i === this.joint ? 8 : 6) * ratio, 0, Math.PI * 2); context.fill(); context.stroke();
+    });
   }
 }
 

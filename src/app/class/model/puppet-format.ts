@@ -61,6 +61,7 @@ export interface PuppetLayer {
   clip?: number;          // PSD のクリッピング先(header.layers の番号)。その絵の内側だけに描く
   follow?: number;        // 頭の動きへの追随率の上書き(0〜1)
   mouth?: MouthHint;      // 口の差分の形の指定(puppet-mouth.ts)。省略した項目は、絵から読み取る
+  bone?: PuppetBone;      // 節のある骨(長い髪向け)。あれば、毛束を 1 本の直線ではなく、節ごとに遅れて曲がる骨で揺らす
   sway?: PuppetSway;      // 髪の揺れ方。strand: 毛束として揺れる / common: 前髪全体の動きだけに付く(下地) / none: 揺れない。省略時は strand
   swing?: number;         // 毛束の揺れの強さの倍率(0〜2)。省略時は 1
 }
@@ -85,6 +86,13 @@ export interface PuppetConfig {
 }
 
 // 試験ページで決めた変形の設定(意味は puppet-renderer.ts の study)。読むときに範囲へ収める(labSettingsOf)
+// 節のある骨。points は根元から毛先への節の位置(PSD の座標、上から下へ)。省略時は絵の中心線から自動で決める。
+// stiff は硬さ(0 柔らかく遅れる 〜 1 硬い)。省略時は 0.5
+export interface PuppetBone {
+  points?: [number, number][];
+  stiff?: number;
+}
+
 // 目印の点。どれも PSD のキャンバスの座標(px)
 export interface PuppetMarks {
   jaw?: number;               // 顎の高さ。ここより下は、首を振っても頭と一緒に動きにくくなる

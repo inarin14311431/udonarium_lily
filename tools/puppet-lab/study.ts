@@ -8,6 +8,7 @@ import { COLUMNS } from '../../src/app/class/model/puppet-mouth';
 import { cleanTuning, LEGACY_TUNING, PuppetTuning, TUNING, TUNING_RANGE, tuningOf } from '../../src/app/class/model/puppet-tuning';
 import { PuppetRenderer, PuppetView } from '../../src/app/class/model/puppet-renderer';
 import { FaceMotion } from '../../src/app/class/model/face-motion';
+import { updateOverlayPointer } from './pointer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const checked = (id: string) => ($(id) as HTMLInputElement).checked;
@@ -132,7 +133,7 @@ export class Study {
       document.body.classList.toggle('comparing', checked('compare'));
       if (!checked('compare')) this.closeCompare();
     };
-    $('editkeys').onchange = () => { overlay.style.pointerEvents = checked('editkeys') || checked('markson') ? 'auto' : 'none'; this.applySwitches(); this.showPoint(); };
+    $('editkeys').onchange = () => { updateOverlayPointer(); this.applySwitches(); this.showPoint(); };
     document.querySelectorAll<HTMLButtonElement>('[data-yaw]').forEach(button => button.onclick = () => {
       let pose = this.renderer?.pose;
       if (pose) this.host.setAngle(Number(button.dataset.yaw) * pose.yawMax, Number(button.dataset.pitch) * pose.pitchMax);

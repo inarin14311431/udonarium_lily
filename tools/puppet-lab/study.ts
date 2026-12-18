@@ -19,6 +19,11 @@ const colorOf = (target: string) => COLORS[Object.keys(COLORS).find(kind => targ
 type Switches = Partial<PuppetRenderer['study']>;
 const { hairCommon, hairLocal, hairRoot, bodyBreath } = LEGACY_TUNING;
 const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
+  kf1: [
+    { label: '現行 E7(汎用の立体)', study: { shapes: false } },
+    { label: 'KF1 形状キー(髪は現行)', study: { shapes: true, shapeHair: 0 } },
+    { label: 'KF1 形状キー＋髪の根元を合わせる', study: { shapes: true, shapeHair: 1 } },
+  ],
   mouth: [
     { label: 'E6: 差分を1枚ずつ切り替え', study: { mouthMode: 0 } },
     { label: '曲線と部品(差分を使わない)', study: { mouthMode: 2 } },
@@ -89,6 +94,8 @@ export class Study {
   private initial: PuppetTuning = { ...TUNING }; // 開いたときの調整値
   private pending: Partial<PuppetTuning> = null; // ファイルより先に読んだ調整値
   private compared: PuppetRenderer[] = []; // 比べて表示するときだけ作る。絵は本体の描画器と共有する
+  extra: Switches = {}; // ほかの研究欄(多視点形状)の切り替え
+  overlay: (context: CanvasRenderingContext2D) => void = null; // ほかの研究欄の重ね描き
 
   constructor(private host: Host) {
     let overlay = $('overlay') as HTMLCanvasElement;
@@ -267,12 +274,14 @@ export class Study {
     return warnings;
   }
 
+  refresh() { this.applySwitches(); }
+
   private applySwitches() {
     if (!this.renderer) return;
     let now = {
       keyforms: checked('usekeys'), solo: ($('solo') as HTMLSelectElement).value || null, views: checked('useviews'),
       // 点の編集中は、補正を登録する角度(最大角)まで動かせるように、制限を外す
-      limit: checked('uselimit') && !this.editing, hairBase: checked('hairbase'), ...this.tuning,
+      limit: checked('uselimit') && !this.editing, hairBase: checked('hairbase'), ...this.tuning, ...this.extra,
     };
     Object.assign(this.renderer.study, now);
     let modes = COMPARE[($('comparemode') as HTMLSelectElement).value];
@@ -523,6 +532,7 @@ export class Study {
     }
 
     this.drawMouth(context, pose);
+    this.overlay?.(context);
     let showMesh = checked('showmesh'), showFold = checked('showfold');
     if (showMesh || showFold) this.drawMeshes(context, pose, showMesh, showFold, now);
     else $('foldinfo').textContent = '';

@@ -83,6 +83,20 @@
   <div id="sliders"></div>
   <div class="bar" style="margin-top:6px"><div id="gestures"></div><button id="reset">全部もとに戻す</button></div>
 
+  <h2>多視点形状(KF1)</h2>
+  <div class="box">
+    <div id="kf1status" class="hint">形状キーなし。PSD・manifest.json・形状キーの JSON(schema が 〜-kf1/1)を一緒に選んでください</div>
+    <label class="row"><span>頭の向きの変形</span><select id="kf1mode"><option value="0">現行(E7。汎用の立体)</option><option value="1">KF1(形状キーで顔・耳・首)</option></select><span></span></label>
+    <label class="row"><span>髪の根元を顔に合わせる</span><input id="kf1hair" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1hairvalue">0</output></label>
+    <label class="row"><span>描く範囲</span><select id="kf1only"><option value="">すべて</option><option value="face">顔だけ(髪・帽子・首・体を消す)</option><option value="neck">首だけ</option><option value="nohair">髪を消す</option><option value="body">衣装・体だけ</option></select><span></span></label>
+    <div class="bar" id="kf1dirs" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;max-width:260px"></div>
+    <label class="row"><span>走査</span><select id="kf1scan"><option value="">しない</option><option value="grid">左右と上下を別の周期で</option><option value="roll">首の傾きも足す</option></select><span></span></label>
+    <label><input id="kf1points" type="checkbox"> 制御点(○ 元の位置、● いまの位置。赤 顔、紫 耳、橙 首)</label><br>
+    <label><input id="kf1tris" type="checkbox"> 検査用の三角形(裏返りは赤)</label>
+    <div id="kf1now" class="hint"></div>
+    <div class="hint">9方向のボタンと走査は、指定の角度ちょうどにするため「可動範囲を制限する」を外します。網目の裏返りは、下の「網目の検査」で見られます。制御点の表示は首の傾きを含みません</div>
+  </div>
+
   <h2>口の研究</h2>
   <div class="box">
     <label class="row"><span>つなぎ方</span><select id="mouthmode">
@@ -136,7 +150,7 @@
   </div>
   <div class="box">
     <label><input id="compare" type="checkbox"> 3つの状態を、同じ動きで並べて比べる</label>
-    <select id="comparemode"><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
+    <select id="comparemode"><option value="kf1">KF1: 現行・形状キー・髪合わせ</option><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
   </div>
   <div class="box">
     <label><input id="usekeys" type="checkbox" checked> 補正を使う(外すと標準の変形だけ)</label><br>

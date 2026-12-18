@@ -1,0 +1,162 @@
+// 試験ページの「多視点形状(KF1)」欄。形状キーの JSON の照合と適用、9方向・走査、制御点と検査用の三角形の重ね描き。
+// 計算は src/app/class/model/puppet-shape.ts。研究用なので、ユドナリウム本体には入れない。
+import { FaceMotion } from '../../src/app/class/model/face-motion';
+import { Puppet } from '../../src/app/class/model/puppet-format';
+import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
+import { parseShapeKeys } from '../../src/app/class/model/puppet-shape';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const checked = (id: string) => ($(id) as HTMLInputElement).checked;
+
+export interface ShapeHost {
+  setAngle(yaw: number, pitch: number): void; // エンジンの角度(度。pitch 正は下)になるよう、つまみを動かす
+  message(text: string): void;
+  refresh(): void; // 研究欄の切り替えを描画器へ渡し直す
+}
+
+// 形状キーの JSON か
+export function isShapeKeys(source: any): boolean {
+  return typeof source?.schema === 'string' && /kf1\//.test(source.schema) || source?.format === 'p2d-shapes';
+}
+
+// ファイルの SHA-256(16進)
+export async function sha256(data: ArrayBuffer): Promise<string> {
+  let digest = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('');
+}
+
+export class ShapeStudy {
+  private renderer: PuppetRenderer = null;
+  private puppet: Puppet = null;
+  private source: any = null; // 最後に選んだ形状キーの JSON(同じ PSD を開き直したときに使い直す)
+  private triangles: { group: string, ids: string[] }[] = [];
+  private notes = '';
+  private scanStart = 0;
+
+  constructor(private host: ShapeHost) {
+    $('kf1mode').onchange = $('kf1only').onchange = () => this.host.refresh();
+    $('kf1hair').oninput = () => { $('kf1hairvalue').textContent = ($('kf1hair') as HTMLInputElement).value; this.host.refresh(); };
+    $('kf1scan').onchange = () => { this.scanStart = performance.now(); if (($('kf1scan') as HTMLSelectElement).value) this.freeLimit(); };
+    for (let pitch of [10, 0, -10]) for (let yaw of [-20, 0, 20]) {
+      let button = document.createElement('button');
+      button.textContent = `${pitch ? (0 < pitch ? '上' : '下') : ''}${yaw ? (0 < yaw ? '右' : '左') : ''}` || '正面';
+      button.title = `左右 ${yaw}°・上下 ${pitch}°(形状キーの角度。上が正)`;
+      button.onclick = () => { this.freeLimit(); this.host.setAngle(yaw, -pitch); };
+      $('kf1dirs').append(button);
+    }
+  }
+
+  // 研究欄で選んでいる切り替え(描画器の study に足す)
+  get switches(): Partial<PuppetRenderer['study']> {
+    return {
+      shapes: ($('kf1mode') as HTMLSelectElement).value === '1',
+      shapeHair: Number(($('kf1hair') as HTMLInputElement).value),
+      only: ($('kf1only') as HTMLSelectElement).value as PuppetRenderer['study']['only'],
+    };
+  }
+
+  // 指定の角度ちょうどにするため、可動範囲の制限(端でゆっくり止まる)を外す
+  private freeLimit() {
+    let limit = $('uselimit') as HTMLInputElement;
+    if (!limit.checked) return;
+    limit.checked = false;
+    limit.onchange(null);
+  }
+
+  // 選んだ形状キーの JSON を覚える(続けて開くファイルで照合する)
+  select(source: any) { this.source = source; }
+
+  // 新しいファイルを開いた。psd: PSD のファイルの SHA-256(.p2d なら '')
+  opened(renderer: PuppetRenderer, puppet: Puppet, psd: string, manifest: string) {
+    this.renderer = renderer;
+    this.puppet = puppet;
+    if (puppet.header.shapes) this.notes = '.p2d に入っていた形状キーを使います(PSD との照合は、書き出したときに済んでいます)';
+    else if (this.source) this.apply(this.source, psd, manifest);
+    else this.notes = '';
+    if (renderer.shapeKeys && ($('kf1mode') as HTMLSelectElement).value !== '1' && !puppet.header.shapes) ($('kf1mode') as HTMLSelectElement).value = '1';
+    this.show();
+    this.host.refresh();
+  }
+
+  // 形状キーの JSON を、開いている絵と照合して使う。合わなければ使わず、理由を出す
+  apply(source: any, psd: string, manifest: string): boolean {
+    this.source = source;
+    this.triangles = (Array.isArray(source?.validationMeshes) ? source.validationMeshes : []).flatMap((mesh: any) =>
+      (Array.isArray(mesh?.triangles) ? mesh.triangles : []).filter((ids: any) => Array.isArray(ids) && ids.length === 3 && ids.every((id: any) => typeof id === 'string'))
+        .map((ids: string[]) => ({ group: String(mesh.group), ids: ids })));
+    if (!this.renderer) { this.notes = '形状キーは、PSD を開いたときに照合します'; this.show(); return false; }
+    let { width, height } = this.puppet.header;
+    let { data, warnings, error } = parseShapeKeys(source, { width: width, height: height, psd: psd || undefined, manifest: manifest || undefined });
+    delete this.puppet.header.shapes;
+    this.renderer.setShapeKeys(null);
+    if (!data) {
+      this.notes = `使いません: ${error}(従来の変形のままです)`;
+      ($('kf1mode') as HTMLSelectElement).value = '0';
+    } else {
+      this.puppet.header.shapes = data; // 比べる描画器と、書き出す .p2d にも入る
+      this.renderer.setShapeKeys(data);
+      this.notes = `${data.schema}: 制御点 ${data.points.length}、キー ${data.keys.length}(左右 ${data.yaws.join('/')}・上下 ${data.pitches.join('/')})${psd ? '、PSD の SHA-256 一致' : ''}`
+        + (warnings.length ? ` / 注意: ${warnings.join(' / ')}` : '');
+      ($('kf1mode') as HTMLSelectElement).value = '1';
+    }
+    this.show();
+    this.host.refresh();
+    return !!data;
+  }
+
+  private show() {
+    $('kf1status').textContent = this.notes || (this.renderer?.shapeKeys ? '' : '形状キーなし。PSD・manifest.json・形状キーの JSON(schema が 〜-kf1/1)を一緒に選んでください');
+  }
+
+  // 走査: 左右と上下を別々の周期で動かし、全体をなめる。roll では首の傾きも足す
+  drive(motion: FaceMotion, now: number) {
+    let mode = ($('kf1scan') as HTMLSelectElement).value, pose = this.renderer?.pose;
+    if (!mode || !pose) return;
+    let t = (now - this.scanStart) / 1000;
+    motion.headYaw = 20 * Math.sin(t * Math.PI * 2 / 6) / pose.yawMax * 30;
+    motion.headPitch = -10 * Math.sin(t * Math.PI * 2 / 2.3) / pose.pitchMax * 20;
+    if (mode === 'roll') motion.headRoll = 10 * Math.sin(t * Math.PI * 2 / 3.7);
+  }
+
+  // 重ね描きと、いまの状態の表示
+  draw(context: CanvasRenderingContext2D) {
+    let keys = this.renderer?.shapeKeys;
+    if (!keys) { $('kf1now').textContent = ''; return; }
+    let pose = this.renderer.pose, ratio = window.devicePixelRatio || 1, on = this.renderer.study.shapes;
+    let data = keys.data, names = (index: number) => `左右${data.keys[index].yaw}・上下${data.keys[index].pitch}`;
+    $('kf1now').textContent = `${on ? '適用中' : '使っていません(現行の変形)'} — エンジン 左右 ${pose.yaw.toFixed(1)}°・上下 ${(-pose.pitch).toFixed(1)}°(上が正)`
+      + ` → キーの角度 左右 ${keys.yaw.toFixed(1)}°・上下 ${keys.pitch.toFixed(1)}° / `
+      + keys.weights.filter(item => 0.0005 < item.weight).map(item => `${names(item.key)} ${Math.round(item.weight * 1000) / 10}%`).join('、');
+    let to = (x: number, y: number): [number, number] => [pose.x + x * pose.scale, pose.y + y * pose.scale];
+    let now = keys.targetsNow(), index = new Map(data.points.map((point, i) => [point.id, i]));
+    if (checked('kf1tris')) {
+      let flipped = 0;
+      for (let { ids } of this.triangles) {
+        let found = ids.map(id => index.get(id));
+        if (found.some(i => i === undefined)) continue;
+        let area = (list: [number, number][]) => (list[1][0] - list[0][0]) * (list[2][1] - list[0][1]) - (list[2][0] - list[0][0]) * (list[1][1] - list[0][1]);
+        let before = area(found.map(i => data.points[i].source)), after = area(found.map(i => now[i]));
+        let bad = before * after <= 0;
+        if (bad) flipped++;
+        context.strokeStyle = bad ? '#ff2020' : 'rgba(0, 200, 120, .85)';
+        context.fillStyle = bad ? 'rgba(255, 0, 0, .3)' : 'rgba(0, 200, 120, .08)';
+        context.lineWidth = 1.2 * ratio;
+        context.beginPath();
+        found.forEach((i, k) => k ? context.lineTo(...to(...now[i])) : context.moveTo(...to(...now[i])));
+        context.closePath(); context.fill(); context.stroke();
+      }
+      $('kf1now').textContent += ` / 検査用の三角形 ${this.triangles.length}、裏返り ${flipped}`;
+    }
+    if (checked('kf1points')) {
+      data.points.forEach((point, i) => {
+        let from = to(point.source[0] * keys.scale, point.source[1] * keys.scale), at = to(...now[i]);
+        let color = point.group === 'neck' ? '#ffb000' : point.group.startsWith('ear') ? '#b06bff' : '#ff3a6e';
+        context.strokeStyle = color; context.lineWidth = 1.2 * ratio;
+        context.beginPath(); context.moveTo(...from); context.lineTo(...at); context.stroke();
+        context.beginPath(); context.arc(...from, 3.5 * ratio, 0, Math.PI * 2); context.stroke();
+        context.fillStyle = color;
+        context.beginPath(); context.arc(...at, (point.fixed ? 5 : 4) * ratio, 0, Math.PI * 2); context.fill();
+      });
+    }
+  }
+}

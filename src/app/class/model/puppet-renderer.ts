@@ -13,6 +13,7 @@ import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel } from './puppet-eye';
 import { faceDepth, HeadShape, makeHead, skullDepth, softLimit, turn } from './puppet-head';
 import { KeyformData, Keyforms, KeyPoint, parseKeyforms } from './puppet-keyform';
+import { parseShapeKeys, ShapeCheck, ShapeGroup, ShapeKeys } from './puppet-shape';
 import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, follow, inspectMouth, MouthHint, MouthKey, MouthShape, mouthWeights, ORIGINAL_KEY, placeKeys, smileKey, teethMesh, TEETH_GRID, textureWeights } from './puppet-mouth';
 import { PuppetTuning, tuningOf } from './puppet-tuning';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
@@ -48,6 +49,7 @@ const SWAY: { [role: string]: number } = { hairBack: 1, hairSide: 0.85, hairFron
 
 // 前髪全体の動きに付くもの
 const COMMON = new Set<PuppetRole>(['hairFront', 'hairSide', 'hairHighlight', 'hairShadow']);
+const HAIR = new Set<PuppetRole>(['hairFront', 'hairSide', 'hairBack', 'hairHighlight']);
 
 const YAW = 28;   // 首を横に向ける最大の角度(度)。PuppetConfig.yaw で差し替えられる
 const PITCH = 14; // 上下(度)。PuppetConfig.pitch
@@ -97,12 +99,15 @@ export class PuppetRenderer {
   private edges: { left: number[], right: number[] };
   private keyforms: Keyforms = null; // キャラクター固有の角度別の補正
   private keyCache = new Map<string, string[]>();
+  private shapeKeyset: ShapeKeys = null; // 多視点の形状キー(研究用)。study.shapes が true のときだけ使う
+  private shapeError = '';
   private now: Parameters = null;
   private frame = { scale: 1, x: 0, y: 0 };
   private alphas = new Map<PuppetLayer, ImageData>();
   private painted = new Set<Mesh>(); // 直前に描いた網目
   // 動きの調整値(puppet-tuning.ts)と、研究用(試験ページ)の切り替え。solo は1枚だけ描くレイヤーの名前、hairBase は前髪の下地を描くか
-  readonly study: PuppetTuning & { keyforms: boolean, solo: string, views: boolean, limit: boolean, hairBase: boolean };
+  // shapes: 顔・耳・首の向きを形状キーで変形する。shapeHair: 髪の根元を、形状キーの顔に合わせる強さ(0〜1)。only: 研究用に描く範囲
+  readonly study: PuppetTuning & { keyforms: boolean, solo: string, views: boolean, limit: boolean, hairBase: boolean, shapes: boolean, shapeHair: number, shapeMethod: number, only: '' | 'face' | 'neck' | 'nohair' | 'body' };
   private sides: Side[] = []; // 視点別素材。study.views が true のときだけ使う
   private unit: number;     // 顔の幅を基準にした大きさ(顔の幅 265px のときに 1)
   private head: Box;        // 顔まわり(ズームの基準)
@@ -149,7 +154,7 @@ export class PuppetRenderer {
     this.pictures = { layers: this.layers, images: puppet.images, masks: puppet.header.masks || [], maskImages: puppet.masks || [] };
     this.config = puppet.header.config || {};
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
-    this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, ...tuningOf(this.config) };
+    this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, shapeHair: 0, shapeMethod: 0, only: '', ...tuningOf(this.config) };
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
     this.pitchMax = (Number.isFinite(this.config.pitch) ? this.config.pitch : PITCH) * Math.PI / 180;
     for (let layer of this.layers) {
@@ -181,6 +186,7 @@ export class PuppetRenderer {
     this.mouth = this.makeMouth();
     this.makePatches();
     if (puppet.header.keyforms) this.setKeyforms(puppet.header.keyforms);
+    if (puppet.header.shapes) this.setShapeKeys(puppet.header.shapes);
     this.sides = (puppet.header.views || []).map((material, index) =>
       ({ material: material, image: puppet.views[index], edges: null, texture: null, states: new Map() }));
   }
@@ -210,6 +216,20 @@ export class PuppetRenderer {
       (point, x, y, yaw, pitch) => this.standard(point.target, x, y, yaw, pitch));
     return warnings;
   }
+
+  // 多視点の形状キーを入れ替える。null で無くす。check を省くと、絵の大きさだけを照合する。戻り値は注意書きと、拒否した理由
+  setShapeKeys(source: any, check: ShapeCheck = { width: this.size.w, height: this.size.h }): { warnings: string[], error: string } {
+    this.shapeKeyset = null;
+    this.shapeError = '';
+    if (!source) return { warnings: [], error: null };
+    let { data, warnings, error } = parseShapeKeys(source, check);
+    if (!data) { this.shapeError = error; return { warnings: warnings, error: error }; }
+    this.shapeKeyset = new ShapeKeys(data, this.size.w / data.canvas[0]);
+    return { warnings: warnings, error: null };
+  }
+
+  get shapeKeys(): ShapeKeys { return this.shapeKeyset; }
+  private get shaping(): boolean { return !!this.shapeKeyset && this.study.shapes; }
 
   get headBox(): Box { return this.head; }
 
@@ -242,6 +262,9 @@ export class PuppetRenderer {
     m.yaw = limited(motion?.headYaw, 30, this.yawMax * DEGREE, this.study.yawLimit);
     m.pitch = limited(motion?.headPitch, 20, this.pitchMax * DEGREE, this.study.pitchLimit);
     this.keyforms?.pose(m.yaw * this.yawMax * DEGREE, m.pitch * this.pitchMax * DEGREE);
+    // 形状キーは pitch 正が上向き(エンジンは下向き)
+    if (this.shapeKeyset) this.shapeKeyset.method = this.study.shapeMethod;
+    this.shapeKeyset?.pose(m.yaw * this.yawMax * DEGREE, -m.pitch * this.pitchMax * DEGREE);
     this.swing(m, view);
     // 構図: zoom 0 で全体、1 で顔のアップ
     let target = this.frame = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
@@ -282,6 +305,7 @@ export class PuppetRenderer {
         continue;
       }
       if (part.layer.sway === 'common' && !this.study.hairBase) continue;
+      if (this.study.only && !this.within(part.layer)) continue;
       if (part.layer.hidden) {
         if (mixing && role === 'mouthShape') {
           if (!done.mix) this.drawMouthMix(gl, mode, m, view);
@@ -334,7 +358,7 @@ export class PuppetRenderer {
 
   // 斜めの絵があって、その向きへ首を回していれば、正面の絵と混ぜて描く。正面では何もしない(原画のまま描かせる)
   private paintSide(gl: PuppetGL, part: Part, m: Parameters, view: PuppetView): boolean {
-    if (!this.study.views || part.layer.blend !== 'normal') return false;
+    if (!this.study.views || this.shaping || part.layer.blend !== 'normal') return false;
     let yaw = m.yaw * this.yawMax * DEGREE;
     let side = this.sides.find(item => item.material.target === part.layer.name && 0 < item.material.yaw * yaw);
     if (!side) return false;
@@ -510,6 +534,11 @@ export class PuppetRenderer {
     }
     let bottomOfNeck = this.neck.y + this.neck.h;
     let depth = layer?.depth || this.depthTable[role] || this.depthTable.body;
+    if (role === 'neck' && this.shaping && this.shapeKeyset.has('neck')) {
+      this.shapeNeck(x, y, m, out, layer);
+      out[1] += breath * this.study.headBreath * 1.2 * u * smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.jaw));
+      return;
+    }
     if (role === 'neck') {
       // 首の上端は頭の付け根なので、顎ほど横へずれない。頭と一緒に動いた位置と、体に残った位置を、高さで混ぜて曲げる
       let blend = headFollow('neck', y, this.jaw, bottomOfNeck) * (layer?.follow ?? 1);
@@ -543,19 +572,76 @@ export class PuppetRenderer {
       let t = Math.min(1, Math.max(0, (height - this.bangs.top) / this.bangs.length));
       x += SWAY.hairFront * (this.bangs.root.angle * t * t + this.bangs.tip.angle * t * t * t) * this.bangs.length * this.study.hairCommon * this.study.hairSway;
     }
-    this.moveHead(x, y, depth.z * this.relief + depth.bulge * surface, follow, m, out, restX, restY, this.keysFor(role, side, layer));
+    let kind = this.shaping ? this.shapeKind(role, side) : null;
+    if (kind) this.shapeMove(kind, x, y, follow, m, out);
+    else this.moveHead(x, y, depth.z * this.relief + depth.bulge * surface, follow, m, out, restX, restY, this.keysFor(role, side, layer),
+      this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m) : null);
     out[1] += breath * this.study.headBreath * 1.2 * u;
+  }
+
+  // ---- 多視点の形状キー(研究用。仕組みは puppet-shape.ts) ----
+
+  // 形状キーで動かす相手。顔の面は face の場、目・眉・口・鼻は局所の枠、耳は耳の場。それ以外(髪・帽子)は null(従来の変形)
+  private shapeKind(role: PuppetRole, side: string): string {
+    let kind = PATCH[role];
+    if (kind === 'eye' || kind === 'brow') return side ? kind + side : 'face';
+    if (kind) return kind;
+    if (role === 'face' || role === 'blush' || role === 'hairShadow') return 'face';
+    if (role === 'ear') return side && this.shapeKeyset.has(('ear_' + side) as ShapeGroup) ? 'ear_' + side : 'face';
+    return null;
+  }
+
+  // 形状キーの変位(追随率を掛ける)の後に、首の傾きを掛ける
+  private shapeMove(kind: string, x: number, y: number, follow: number, m: Parameters, out: number[]) {
+    let move = [0, 0];
+    if (kind === 'face' || kind.startsWith('ear_')) this.shapeKeyset.move(kind as ShapeGroup, x, y, move);
+    else this.shapeKeyset.moveFeature(kind, x, y, move);
+    this.roll(x + move[0] * follow, y + move[1] * follow, m.roll * follow, out);
+  }
+
+  // 首: 首の場で動かし、固定の点より下は体へ戻す。傾きは高さで弱める
+  private shapeNeck(x: number, y: number, m: Parameters, out: number[], layer: PuppetLayer) {
+    let bottom = this.neck.y + this.neck.h, low = this.shapeKeyset.neckBase * this.shapeKeyset.scale, move = [0, 0];
+    this.shapeKeyset.move('neck', x, y, move);
+    let keep = y <= low ? 1 : 1 - smooth((y - low) / Math.max(1, bottom - low));
+    let blend = headFollow('neck', y, this.jaw, bottom) * (layer?.follow ?? 1);
+    this.roll(x + move[0] * keep, y + move[1] * keep, m.roll * blend, out);
+  }
+
+  // 髪の根元を形状キーの顔に合わせる分: 正面の位置で、顔の面が形状キーで動く量と、汎用の立体で動く量の差
+  private hairShift(x: number, y: number, follow: number, m: Parameters): number[] {
+    let generic = [0, 0], move = [0, 0];
+    this.turnHead(x, y, this.depthAt(x, y, 'face', ''), m.yaw * follow, m.pitch * follow, generic);
+    this.shapeKeyset.move('face', x, y, move);
+    let amount = this.study.shapeHair * follow;
+    return [(x + move[0] * follow - generic[0]) * amount, (y + move[1] * follow - generic[1]) * amount];
+  }
+
+  private roll(x: number, y: number, roll: number, out: number[]) {
+    let dx = x - this.pivot.x, dy = y - this.pivot.y;
+    out[0] = this.pivot.x + dx * Math.cos(roll) - dy * Math.sin(roll);
+    out[1] = this.pivot.y + dx * Math.sin(roll) + dy * Math.cos(roll);
+  }
+
+  // 研究用に描く範囲(study.only)に入るか
+  private within(layer: PuppetLayer): boolean {
+    let group = layer.group ?? defaultGroup(layer.role), hair = HAIR.has(layer.role) || layer.role === 'hairShadow';
+    switch (this.study.only) {
+      case 'face': return group === 'head' && !hair && layer.role !== 'hat';
+      case 'neck': return group === 'neck' || layer.role === 'neck';
+      case 'nohair': return !hair;
+      case 'body': return group === 'body';
+      default: return true;
+    }
   }
 
   // 頭の向き(yaw / pitch)と傾き(roll)。keys があれば、正面での位置 (restX, restY) の角度別の補正を足す
   private moveHead(x: number, y: number, z: number, follow: number, m: Parameters, out: number[],
-    restX = x, restY = y, keys: string[] = null) {
+    restX = x, restY = y, keys: string[] = null, shift: number[] = null) {
     this.turnHead(x, y, z, m.yaw * follow, m.pitch * follow, out);
     if (keys && this.keyforms && this.study.keyforms) for (let key of keys) this.keyforms.add(key, restX, restY, follow, out);
-    let roll = m.roll * follow;
-    let dx = out[0] - this.pivot.x, dy = out[1] - this.pivot.y;
-    out[0] = this.pivot.x + dx * Math.cos(roll) - dy * Math.sin(roll);
-    out[1] = this.pivot.y + dx * Math.sin(roll) + dy * Math.cos(roll);
+    if (shift) { out[0] += shift[0]; out[1] += shift[1]; }
+    this.roll(out[0], out[1], m.roll * follow, out);
   }
 
   // 標準の変形(頭の立体)。yaw・pitch は最大角に対する割合。頭全体も、向いた側へ少しずらす

@@ -4,6 +4,7 @@
 // 画像はレイヤーごとに、不透明な範囲だけを切り出した PNG か WebP。位置はヘッダーの x, y(キャンバス上の左上)。
 // レイヤーは PSD と同じく、奥から手前の順に並べる。
 
+import { ShapeKeyData } from './puppet-shape';
 import { KeyformData } from './puppet-keyform';
 import { MouthHint } from './puppet-mouth';
 import { PuppetTuning } from './puppet-tuning';
@@ -91,6 +92,7 @@ export interface PuppetHeader {
   masks?: PuppetMask[];
   keyforms?: KeyformData; // キャラクター固有の角度別の補正(puppet-keyform.ts)
   views?: PuppetViewMaterial[]; // 視点別の描画素材(研究用。puppet-view.ts)
+  shapes?: ShapeKeyData; // 多視点の形状キー(研究用。puppet-shape.ts)。無ければ従来のまま
 }
 
 export interface Puppet {
@@ -215,7 +217,7 @@ export async function encodePuppet(header: Omit<PuppetHeader, 'format' | 'versio
 }
 
 // 画像はそのままで、ヘッダーの設定だけを差し替えた .p2d を作る
-export function replaceHeader(data: ArrayBuffer, patch: Partial<Pick<PuppetHeader, 'config' | 'keyforms'>>): Blob {
+export function replaceHeader(data: ArrayBuffer, patch: Partial<Pick<PuppetHeader, 'config' | 'keyforms' | 'shapes'>>): Blob {
   let { header, imageStart } = readPuppetHeader(data);
   let json = new TextEncoder().encode(JSON.stringify({ ...header, ...patch }));
   let head = new Uint8Array(8);

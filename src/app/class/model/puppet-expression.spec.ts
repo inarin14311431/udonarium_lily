@@ -50,8 +50,19 @@ describe('puppet-expression', () => {
 
   it('プリセットが全部ボタンに出る', () => {
     let labels = listPresets(puppetExpressions()).map(preset => preset.label);
-    for (let label of ['笑顔', '満面の笑み', 'ウインク', '怒り', '悲しみ', '驚き', '穏やか', '照れ', '眠い', '困り顔', 'むすっ', '目を閉じる']) {
+    for (let label of ['笑顔', '満面の笑み', 'ウインク', '怒り', '悲しみ', '驚き', '穏やか', '照れ', '眠い', '困り顔', 'むすっ', 'への字', '困り顔(口を閉じる)', '目を閉じる']) {
       expect(labels).toContain(label);
     }
+  });
+
+  it('への字・困り口は口を閉じたまま、山と波を付ける', () => {
+    let frown = expressionShape({ frown_mouth: 1 }), troubled = expressionShape({ troubled_mouth: 1 });
+    expect(frown.peak).toBe(1);
+    expect(frown.corner).toBeLessThan(0);
+    expect(frown.mouthOpen).toBe(0);
+    expect(troubled.wave).toBe(1);
+    expect(troubled.mouthOpen).toBe(0);
+    expect(emptyShape().peak).toBe(0);
+    expect(emptyShape().wave).toBe(0);
   });
 });

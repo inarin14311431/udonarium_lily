@@ -1,4 +1,4 @@
-import { baseMesh, bendShape, blendShape, COLUMNS, follow, inspectMouth, MouthInput, MouthKey, mouthWeights, placeKeys, teethMesh, textureWeights } from './puppet-mouth';
+import { baseMesh, bendShape, blendShape, COLUMNS, curveShape, follow, inspectMouth, MouthInput, MouthKey, mouthWeights, placeKeys, teethMesh, textureWeights } from './puppet-mouth';
 import { parseManifest } from './puppet-manifest';
 
 type Color = [number, number, number];
@@ -100,6 +100,20 @@ describe('口の差分の連続補間', () => {
       let teeth = teethMesh(shape, used, list.map(item => item.teeth));
       for (let c = 0; c <= COLUMNS; c++) expect(teeth.at[(COLUMNS + 1 + c) * 2 + 1]).toBeLessThanOrEqual(shape.bottom[c] + 0.001);
     }
+  });
+
+  it('への字は真ん中が上がり端が下がる。困り口は片側が上がり片側が下がる。0 なら変えない', () => {
+    let closed = blendShape(new Map([[named('closed'), 1]]));
+    expect(curveShape(closed, 0, 0, 1.5)).toBe(closed);
+    let frown = curveShape(closed, 1, 0, 1.5), mid = COLUMNS / 2;
+    expect(frown.top[mid] - closed.top[mid]).toBeLessThan(0);
+    expect(frown.top[0] - closed.top[0]).toBeGreaterThan(0);
+    expect(frown.top[COLUMNS] - closed.top[COLUMNS]).toBeGreaterThan(0);
+    let wave = curveShape(closed, 0, 1, 1.5), left = Math.round(COLUMNS * 0.2), right = COLUMNS - left;
+    expect(wave.top[left] - closed.top[left]).toBeGreaterThan(0); // 向かって左が下がる
+    expect(wave.top[right] - closed.top[right]).toBeLessThan(0);
+    expect(wave.top[mid]).toBeCloseTo(closed.top[mid], 3);
+    expect(wave.xs).toEqual(closed.xs);
   });
 
   it('閉じていく途中で、上の歯は縮めずに隠す', () => {

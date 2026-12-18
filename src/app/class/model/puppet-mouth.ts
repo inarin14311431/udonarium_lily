@@ -313,6 +313,26 @@ export function bendShape(shape: MouthShape, corner: number, wide: number, unit:
   return { ...shape, xs: xs.map(x => center + (x - center) * wide), top: shape.top.map((y, c) => y + bend(c)), bottom: shape.bottom.map((y, c) => y + bend(c)) };
 }
 
+// への字(peak: 真ん中がとがって上がる)と、困り口(wave: 片側が上がり片側が下がる波)。閉じた口ほど大きく、開いた口では控えめにする。端の位置は変えない
+export function curveShape(shape: MouthShape, peak: number, wave: number, unit: number): MouthShape {
+  if (!peak && !wave) return shape;
+  let { xs } = shape, center = (xs[0] + xs[COLUMNS]) / 2, half = Math.max(1, (xs[COLUMNS] - xs[0]) / 2);
+  let closed = 1 - 0.6 * Math.min(1, shape.gap / (40 * unit));
+  let move = (c: number) => (peak * ridge((xs[c] - center) / half) * 5 + wave * waveOf((xs[c] - center) / half) * 14) * closed * unit;
+  return { ...shape, top: shape.top.map((y, c) => y + move(c)), bottom: shape.bottom.map((y, c) => y + move(c)) };
+}
+
+// への字の山(t は口の真ん中 0 から端 ±1)。真ん中から端まで、ほぼ直線で下がる。真ん中は少しだけ丸める
+export function ridge(t: number): number {
+  let a = Math.abs(t);
+  return (a < 0.15 ? a * a / 0.3 + 0.075 : a) - 0.5;
+}
+
+// 困り口の波。端と真ん中は動かさず、片側を上げ片側を下げる
+export function waveOf(t: number): number {
+  return t * t * t - t;
+}
+
 // ---- 絵の混ぜ方 ----
 
 // 形の重みから、絵の濃さを決める。形はそろっているので、近い見本の絵に寄せて、混ざってぼやける時間を短くする。

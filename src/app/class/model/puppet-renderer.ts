@@ -616,16 +616,22 @@ export class PuppetRenderer {
 
   // ---- 体の呼吸(E9) ----
 
+  // 頭だけの呼吸の上下。体の呼吸で肩が上下するときは、頭は肩に乗って一緒に動くので、頭だけでは動かさない(首の長さを変えない)
+  private get headBob(): number {
+    return this.study.breathDepth ? 0 : this.study.headBreath;
+  }
+
   private get breathing(): boolean {
     let s = this.study;
     return !!(s.breathDepth || s.breathSwell || s.chestSway || s.shoulderFollow);
   }
 
-  // 胸と腰の位置(顔の幅から決める)。胸は左右の中心と半径、肩は首の下端、腰から下は動かさない
+  // 胸と腰の位置(顔の幅から決める)。胸は左右の中心と半径、腰から下は動かさない。
+  // shoulder は首の下端。そこから顔の幅の 1/4 下(タートルネックの襟や鎖骨のあたり)までは、首と一緒に伸び縮みさせずに動かす
   get chestGuide(): { centers: number[][], r: number, shoulder: number, waist: number } {
     let w = this.headBounds.w, cx = this.neck.x + this.neck.w / 2, shoulder = this.neck.y + this.neck.h, s = this.study;
     let cy = shoulder + s.chestY * w;
-    return { centers: [[cx - s.chestX * w, cy], [cx + s.chestX * w, cy]], r: s.chestSize * w, shoulder: shoulder, waist: shoulder + 2 * w };
+    return { centers: [[cx - s.chestX * w, cy], [cx + s.chestX * w, cy]], r: s.chestSize * w, shoulder: shoulder + 0.25 * w, waist: shoulder + 2 * w };
   }
 
   // 肩から上は 1、腰で 0
@@ -709,7 +715,7 @@ export class PuppetRenderer {
     let depth = layer?.depth || this.depthTable[role] || this.depthTable.body;
     if (role === 'neck' && this.shaping && this.shapeKeyset.has('neck')) {
       this.shapeNeck(x, y, m, out, layer);
-      out[1] += breath * this.study.headBreath * 1.2 * u * smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.jaw));
+      out[1] += breath * this.headBob * 1.2 * u * smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.jaw));
       return;
     }
     if (role === 'neck') {
@@ -721,7 +727,7 @@ export class PuppetRenderer {
       this.moveHead(x, y, faceDepth(this.face, this.face.x, this.jaw), 1, m, out, this.face.x, this.jaw, FACE_KEYS);
       out[0] = x + dx * blend;
       out[1] = y + (out[1] - y - Math.abs(m.yaw) * 8 * u) * blend // 横向きでは少し持ち上げ、顎の付け根の隙間を塞ぐ
-        + breath * this.study.headBreath * 1.2 * u * smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.jaw));
+        + breath * this.headBob * 1.2 * u * smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.jaw));
       return;
     }
     // 顎より下は、頭の動きへの追随を弱める。肩にかかる後ろ髪・横髪や耳・顎まわりを下ほど控えめにして、首周りが一緒に動く感じを減らす
@@ -753,7 +759,7 @@ export class PuppetRenderer {
       hairing ? this.hairShift(restX, restY, follow, m, follow)
         : this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m, this.study.shapeHair * follow) : null);
     if (this.shaping && this.study.seams && layer && !this.stitching && HAIR.has(role)) this.stitch(layer, restX, restY, m, view, out);
-    out[1] += breath * this.study.headBreath * 1.2 * u;
+    out[1] += breath * this.headBob * 1.2 * u;
   }
 
   // ---- 多視点の形状キー(研究用。仕組みは puppet-shape.ts) ----

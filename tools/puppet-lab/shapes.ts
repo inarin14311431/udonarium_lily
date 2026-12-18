@@ -2,15 +2,23 @@
 // 計算は src/app/class/model/puppet-shape.ts。研究用なので、ユドナリウム本体には入れない。
 import { FaceMotion } from '../../src/app/class/model/face-motion';
 import { Puppet } from '../../src/app/class/model/puppet-format';
-import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
+import { HAIR_WEIGHTS, PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { parseShapeKeys } from '../../src/app/class/model/puppet-shape';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const checked = (id: string) => ($(id) as HTMLInputElement).checked;
+const value = (id: string) => Number(($(id) as HTMLInputElement).value);
+// 耳と髪の調整(E8.1)。設定の JSON の項目と、つまみの id
+const TUNING: [string, string][] = [['earMode', 'kf1ear'], ['earKeep', 'kf1earkeep'], ['earLeast', 'kf1earleast'],
+  ['root', 'kf1wroot'], ['front', 'kf1wfront'], ['side', 'kf1wside'], ['back', 'kf1wback'], ['shoulder', 'kf1wshoulder']];
+
+// 耳と髪の調整の JSON か
+export function isShapeTuning(source: any): boolean { return source?.format === 'p2d-shape-tuning'; }
 
 export interface ShapeHost {
   setAngle(yaw: number, pitch: number): void; // エンジンの角度(度。pitch 正は下)になるよう、つまみを動かす
   message(text: string): void;
+  download(blob: Blob, name: string): void;
   refresh(): void; // 研究欄の切り替えを描画器へ渡し直す
 }
 
@@ -44,6 +52,44 @@ export class ShapeStudy {
       button.onclick = () => { this.freeLimit(); this.host.setAngle(yaw, -pitch); };
       $('kf1dirs').append(button);
     }
+    for (let [, id] of TUNING) $(id).oninput = $(id).onchange = () => this.changed(id);
+    $('kf1follow').onchange = () => this.host.refresh();
+    $('kf1save').onclick = () => this.host.download(new Blob([JSON.stringify(this.tuning(), null, 2)], { type: 'application/json' }), 'kf1-tuning.json');
+    $('kf1load').onclick = () => $('kf1loadfile').click();
+    ($('kf1loadfile') as HTMLInputElement).onchange = async () => {
+      let file = ($('kf1loadfile') as HTMLInputElement).files[0];
+      if (!file) return;
+      try { this.loadTuning(JSON.parse(await file.text())); } catch (e) { this.host.message(`${file.name} を読めませんでした: ${(e as Error).message}`); }
+      ($('kf1loadfile') as HTMLInputElement).value = '';
+    };
+  }
+
+  private changed(id: string) {
+    let output = $(id + 'value');
+    if (output) output.textContent = ($(id) as HTMLInputElement).value;
+    this.host.refresh();
+  }
+
+  // 耳と髪の調整(保存する形)
+  tuning(): any {
+    let out: any = { format: 'p2d-shape-tuning', version: 1, hairFollow: checked('kf1follow') };
+    for (let [name, id] of TUNING) out[name] = value(id);
+    return out;
+  }
+
+  // 保存した調整を読む。読めない項目は今のまま
+  loadTuning(source: any) {
+    if (!isShapeTuning(source) || source.version !== 1) { this.host.message('耳と髪の調整の JSON ではありません(format: p2d-shape-tuning、version 1)'); return; }
+    for (let [name, id] of TUNING) {
+      let input = $(id) as HTMLInputElement, item = source[name];
+      if (typeof item !== 'number' || !Number.isFinite(item)) continue;
+      input.value = String(Math.min(Number(input.max ?? 3) || 3, Math.max(Number(input.min) || 0, item)));
+      let output = $(id + 'value');
+      if (output) output.textContent = input.value;
+    }
+    if (typeof source.hairFollow === 'boolean') ($('kf1follow') as HTMLInputElement).checked = source.hairFollow;
+    this.host.message('耳と髪の調整を読み込みました');
+    this.host.refresh();
   }
 
   // 研究欄で選んでいる切り替え(描画器の study に足す)
@@ -52,6 +98,8 @@ export class ShapeStudy {
       shapes: ($('kf1mode') as HTMLSelectElement).value === '1',
       shapeHair: Number(($('kf1hair') as HTMLInputElement).value),
       only: ($('kf1only') as HTMLSelectElement).value as PuppetRenderer['study']['only'],
+      earMode: value('kf1ear'), earKeep: value('kf1earkeep'), earLeast: value('kf1earleast'), hairFollow: checked('kf1follow'),
+      hairWeights: { ...HAIR_WEIGHTS, root: value('kf1wroot'), front: value('kf1wfront'), side: value('kf1wside'), back: value('kf1wback'), shoulder: value('kf1wshoulder') },
     };
   }
 
@@ -146,6 +194,22 @@ export class ShapeStudy {
         context.closePath(); context.fill(); context.stroke();
       }
       $('kf1now').textContent += ` / 検査用の三角形 ${this.triangles.length}、裏返り ${flipped}`;
+    }
+    if (checked('kf1weights') && on) {
+      for (let { x, y, w } of this.renderer.hairWeightPoints(10)) {
+        context.fillStyle = `hsla(${Math.round(240 * (1 - Math.min(1, Math.max(0, w))))}, 90%, 50%, .75)`;
+        context.fillRect(...to(x - 3, y - 3), 6 * pose.scale + ratio, 6 * pose.scale + ratio);
+      }
+    }
+    if (checked('kf1roots') && on) {
+      for (let { roots, now, guessed } of this.renderer.earRoots) roots.forEach((root, i) => {
+        let from = to(root[0], root[1]), at = to(now[i][0], now[i][1]), r = 6 * ratio;
+        context.strokeStyle = '#00d0ff'; context.lineWidth = 1.5 * ratio;
+        context.beginPath(); context.moveTo(...from); context.lineTo(...at); context.stroke();
+        context.beginPath(); context.moveTo(at[0], at[1] - r); context.lineTo(at[0] + r, at[1]); context.lineTo(at[0], at[1] + r); context.lineTo(at[0] - r, at[1]); context.closePath();
+        context.fillStyle = '#00d0ff';
+        if (guessed) { context.fillStyle = '#ffffff'; context.fill(); context.stroke(); } else context.fill();
+      });
     }
     if (checked('kf1points')) {
       data.points.forEach((point, i) => {

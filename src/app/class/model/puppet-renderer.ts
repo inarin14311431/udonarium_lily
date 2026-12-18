@@ -13,7 +13,7 @@ import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel } from './puppet-eye';
 import { faceDepth, HeadShape, makeHead, skullDepth, softLimit, turn } from './puppet-head';
 import { KeyformData, Keyforms, KeyPoint, parseKeyforms } from './puppet-keyform';
-import { parseShapeKeys, ShapeCheck, ShapeGroup, ShapeKeys } from './puppet-shape';
+import { earMap, EarMap, earMove, parseShapeKeys, ShapeCheck, ShapeGroup, ShapeKeys } from './puppet-shape';
 import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, follow, inspectMouth, MouthHint, MouthKey, MouthShape, mouthWeights, ORIGINAL_KEY, placeKeys, smileKey, teethMesh, TEETH_GRID, textureWeights } from './puppet-mouth';
 import { PuppetTuning, tuningOf } from './puppet-tuning';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
@@ -50,6 +50,10 @@ const SWAY: { [role: string]: number } = { hairBack: 1, hairSide: 0.85, hairFron
 // 前髪全体の動きに付くもの
 const COMMON = new Set<PuppetRole>(['hairFront', 'hairSide', 'hairHighlight', 'hairShadow']);
 const HAIR = new Set<PuppetRole>(['hairFront', 'hairSide', 'hairBack', 'hairHighlight']);
+
+// 髪の、形状キーの頭への追随率(研究用。E8.1 の試験値)。root: 頭頂・毛束の根元、front・side・back: 前髪・横髪・後ろ髪の毛先、shoulder: 肩に接する髪
+export interface HairWeights { root: number; front: number; side: number; back: number; shoulder: number; }
+export const HAIR_WEIGHTS: HairWeights = { root: 1, front: 0.95, side: 0.8, back: 0.45, shoulder: 0.1 };
 
 const YAW = 28;   // 首を横に向ける最大の角度(度)。PuppetConfig.yaw で差し替えられる
 const PITCH = 14; // 上下(度)。PuppetConfig.pitch
@@ -99,15 +103,21 @@ export class PuppetRenderer {
   private edges: { left: number[], right: number[] };
   private keyforms: Keyforms = null; // キャラクター固有の角度別の補正
   private keyCache = new Map<string, string[]>();
+  private weightSamples = new Map<PuppetLayer, number[][]>();
   private shapeKeyset: ShapeKeys = null; // 多視点の形状キー(研究用)。study.shapes が true のときだけ使う
   private shapeError = '';
+  private ears = new Map<string, { roots: number[][], outer: number[], size: number, guessed: boolean }>(); // 耳の付け根など(形状キーを入れたときに作る)
+  private earMaps = new Map<string, EarMap>(); // いまの角度での耳の写し方(study.earMode が 1 以上のとき)
+  private lastView: PuppetView = null;
   private now: Parameters = null;
   private frame = { scale: 1, x: 0, y: 0 };
   private alphas = new Map<PuppetLayer, ImageData>();
   private painted = new Set<Mesh>(); // 直前に描いた網目
   // 動きの調整値(puppet-tuning.ts)と、研究用(試験ページ)の切り替え。solo は1枚だけ描くレイヤーの名前、hairBase は前髪の下地を描くか
   // shapes: 顔・耳・首の向きを形状キーで変形する。shapeHair: 髪の根元を、形状キーの顔に合わせる強さ(0〜1)。only: 研究用に描く範囲
-  readonly study: PuppetTuning & { keyforms: boolean, solo: string, views: boolean, limit: boolean, hairBase: boolean, shapes: boolean, shapeHair: number, shapeMethod: number, only: '' | 'face' | 'neck' | 'nohair' | 'body' };
+  // earMode・earKeep・earLeast: 耳の写し方(puppet-shape.ts の earMap)。hairFollow: 髪の頭への追随を、毛束の根元〜毛先の重み(hairWeights)で決める
+  readonly study: PuppetTuning & { keyforms: boolean, solo: string, views: boolean, limit: boolean, hairBase: boolean, shapes: boolean, shapeHair: number, shapeMethod: number,
+    only: '' | 'face' | 'neck' | 'nohair' | 'body', earMode: number, earKeep: number, earLeast: number, hairFollow: boolean, hairWeights: HairWeights };
   private sides: Side[] = []; // 視点別素材。study.views が true のときだけ使う
   private unit: number;     // 顔の幅を基準にした大きさ(顔の幅 265px のときに 1)
   private head: Box;        // 顔まわり(ズームの基準)
@@ -154,7 +164,8 @@ export class PuppetRenderer {
     this.pictures = { layers: this.layers, images: puppet.images, masks: puppet.header.masks || [], maskImages: puppet.masks || [] };
     this.config = puppet.header.config || {};
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
-    this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, shapeHair: 0, shapeMethod: 0, only: '', ...tuningOf(this.config) };
+    this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, shapeHair: 0, shapeMethod: 0, only: '',
+      earMode: 0, earKeep: 0.7, earLeast: 0.6, hairFollow: false, hairWeights: { ...HAIR_WEIGHTS }, ...tuningOf(this.config) };
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
     this.pitchMax = (Number.isFinite(this.config.pitch) ? this.config.pitch : PITCH) * Math.PI / 180;
     for (let layer of this.layers) {
@@ -225,7 +236,58 @@ export class PuppetRenderer {
     let { data, warnings, error } = parseShapeKeys(source, check);
     if (!data) { this.shapeError = error; return { warnings: warnings, error: error }; }
     this.shapeKeyset = new ShapeKeys(data, this.size.w / data.canvas[0]);
+    this.makeEars();
     return { warnings: warnings, error: null };
+  }
+
+  // 耳ごとの付け根・中心・いちばん外の点。付け根はデータ(role が attachment)、無ければ PSD の耳と顔の重なりの上端・下端
+  private makeEars() {
+    this.ears.clear();
+    let face = this.layers.find(layer => layer.role === 'face' && !layer.hidden);
+    let faceData = face && pixels(this.images[this.layers.indexOf(face)]);
+    for (let side of ['L', 'R']) {
+      let group = ('ear_' + side) as ShapeGroup, points = this.shapeKeyset.pointsOf(group);
+      let layer = this.layers.find(item => item.role === 'ear' && item.side === side && !item.hidden);
+      if (!layer || !points.length) continue;
+      let outer = points.reduce((a, b) => Math.abs(b[0] - this.face.x) > Math.abs(a[0] - this.face.x) ? b : a);
+      let roots: number[][] = this.shapeKeyset.rootsOf(group), guessed = false;
+      if (!roots) {
+        guessed = true;
+        let data = pixels(this.images[this.layers.indexOf(layer)]), found: number[][] = [];
+        for (let y = 0; data && faceData && y < data.height; y += 2) for (let x = 0; x < data.width; x += 2) {
+          if (data.data[(y * data.width + x) * 4 + 3] < 128) continue;
+          let fx = layer.x + x - face.x, fy = layer.y + y - face.y;
+          if (fx < 0 || fy < 0 || faceData.width <= fx || faceData.height <= fy || faceData.data[(fy * faceData.width + fx) * 4 + 3] < 128) continue;
+          found.push([layer.x + x, layer.y + y]);
+        }
+        if (20 <= found.length) {
+          found.sort((a, b) => a[1] - b[1]);
+          let mean = (list: number[][]) => [list.reduce((s, p) => s + p[0], 0) / list.length, list.reduce((s, p) => s + p[1], 0) / list.length];
+          let part = Math.max(3, Math.floor(found.length * 0.1));
+          roots = [mean(found.slice(0, part)), mean(found.slice(-part))];
+        } else {
+          // 重なりが無ければ、耳の顔側の縁の 30% と 80% の高さ
+          let inner = layer.x + (layer.x + layer.w / 2 < this.face.x ? layer.w : 0);
+          roots = [[inner, layer.y + layer.h * 0.3], [inner, layer.y + layer.h * 0.8]];
+        }
+      }
+      this.ears.set(side, { roots: roots, outer: outer, size: Math.max(layer.w, layer.h), guessed: guessed });
+    }
+  }
+
+  // 耳の付け根(研究用の表示): 元の位置、いまの位置、推定か
+  get earRoots(): { side: string, roots: number[][], now: number[][], guessed: boolean }[] {
+    let out: { side: string, roots: number[][], now: number[][], guessed: boolean }[] = [];
+    for (let [side, ear] of this.ears) {
+      let now = ear.roots.map(root => {
+        let at = [0, 0];
+        if (this.now && this.lastView) this.warp(root[0], root[1], 'face', this.now, this.lastView, at);
+        else at = root.slice();
+        return at;
+      });
+      out.push({ side: side, roots: ear.roots, now: now, guessed: ear.guessed });
+    }
+    return out;
   }
 
   get shapeKeys(): ShapeKeys { return this.shapeKeyset; }
@@ -265,6 +327,17 @@ export class PuppetRenderer {
     // 形状キーは pitch 正が上向き(エンジンは下向き)
     if (this.shapeKeyset) this.shapeKeyset.method = this.study.shapeMethod;
     this.shapeKeyset?.pose(m.yaw * this.yawMax * DEGREE, -m.pitch * this.pitchMax * DEGREE);
+    this.lastView = view;
+    this.earMaps.clear();
+    if (this.shaping && 0 < this.study.earMode) {
+      let tuning = { mode: this.study.earMode, keep: this.study.earKeep, least: this.study.earLeast };
+      for (let [side, ear] of this.ears) {
+        let group = ('ear_' + side) as ShapeGroup;
+        if (!this.shapeKeyset.has(group)) continue;
+        let moves = ear.roots.map(root => { let move = [0, 0]; this.shapeKeyset.move('face', root[0], root[1], move); return move; });
+        this.earMaps.set(group, earMap(this.shapeKeyset.affineOf(group), ear.roots, moves, ear.outer, ear.size, tuning));
+      }
+    }
     this.swing(m, view);
     // 構図: zoom 0 で全体、1 で顔のアップ
     let target = this.frame = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
@@ -552,7 +625,8 @@ export class PuppetRenderer {
       return;
     }
     // 顎より下は、頭の動きへの追随を弱める。肩にかかる後ろ髪・横髪や耳・顎まわりを下ほど控えめにして、首周りが一緒に動く感じを減らす
-    let follow = headFollow(role, y, this.jaw, bottomOfNeck) * (layer?.follow ?? 1);
+    let hairing = this.shaping && this.study.hairFollow && HAIR.has(role);
+    let follow = (hairing ? this.hairWeight(layer, role, x, y) : headFollow(role, y, this.jaw, bottomOfNeck)) * (layer?.follow ?? 1);
     let surface = this.depthAt(x, y, role, side); // 奥行きは、揺れる前の位置で決める
     let strand = SWAY[role] && layer?.sway !== 'common' && layer?.sway !== 'none' && this.strands.get(layer);
     let restX = x, restY = y;
@@ -575,7 +649,8 @@ export class PuppetRenderer {
     let kind = this.shaping ? this.shapeKind(role, side) : null;
     if (kind) this.shapeMove(kind, x, y, follow, m, out);
     else this.moveHead(x, y, depth.z * this.relief + depth.bulge * surface, follow, m, out, restX, restY, this.keysFor(role, side, layer),
-      this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m) : null);
+      hairing ? this.hairShift(restX, restY, follow, m, follow)
+        : this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m, this.study.shapeHair * follow) : null);
     out[1] += breath * this.study.headBreath * 1.2 * u;
   }
 
@@ -594,7 +669,9 @@ export class PuppetRenderer {
   // 形状キーの変位(追随率を掛ける)の後に、首の傾きを掛ける
   private shapeMove(kind: string, x: number, y: number, follow: number, m: Parameters, out: number[]) {
     let move = [0, 0];
-    if (kind === 'face' || kind.startsWith('ear_')) this.shapeKeyset.move(kind as ShapeGroup, x, y, move);
+    let ear = this.earMaps.get(kind);
+    if (ear) earMove(ear, x, y, move);
+    else if (kind === 'face' || kind.startsWith('ear_')) this.shapeKeyset.move(kind as ShapeGroup, x, y, move);
     else this.shapeKeyset.moveFeature(kind, x, y, move);
     this.roll(x + move[0] * follow, y + move[1] * follow, m.roll * follow, out);
   }
@@ -608,13 +685,48 @@ export class PuppetRenderer {
     this.roll(x + move[0] * keep, y + move[1] * keep, m.roll * blend, out);
   }
 
-  // 髪の根元を形状キーの顔に合わせる分: 正面の位置で、顔の面が形状キーで動く量と、汎用の立体で動く量の差
-  private hairShift(x: number, y: number, follow: number, m: Parameters): number[] {
+  // 髪の根元を形状キーの顔に合わせる分: 正面の位置で、顔の面が形状キーで動く量と、汎用の立体で動く量の差(amount 倍)
+  private hairShift(x: number, y: number, follow: number, m: Parameters, amount: number): number[] {
     let generic = [0, 0], move = [0, 0];
     this.turnHead(x, y, this.depthAt(x, y, 'face', ''), m.yaw * follow, m.pitch * follow, generic);
     this.shapeKeyset.move('face', x, y, move);
-    let amount = this.study.shapeHair * follow;
     return [(x + move[0] * follow - generic[0]) * amount, (y + move[1] * follow - generic[1]) * amount];
+  }
+
+  // 髪の頭への追随(study.hairFollow): 毛束の根元から毛先へ、根元の重みから部位ごとの毛先の重みへ滑らかに移す。
+  // 顎から首の下端までの高さで、肩に接する髪の重みへ下げる(位置だけで決まるので、重なった毛束には同じだけ効く)。(x, y) は揺れる前の位置
+  hairWeight(layer: PuppetLayer, role: PuppetRole, x: number, y: number): number {
+    let weights = this.study.hairWeights, strand = layer && this.strands.get(layer), t: number;
+    if (strand) t = ((x - strand.x) * strand.dx + (y - strand.y) * strand.dy) / strand.length;
+    else if (layer) t = (y - layer.y) / Math.max(1, layer.h);
+    else t = 0;
+    let tip = role === 'hairBack' ? weights.back : role === 'hairSide' ? weights.side : weights.front;
+    let w = weights.root + (tip - weights.root) * smooth(t);
+    let low = smooth((y - this.jaw) / Math.max(1, this.neck.y + this.neck.h - this.jaw));
+    return w + (Math.min(w, weights.shoulder) - w) * low;
+  }
+
+  // 髪の追随の重みを見る点(研究用): 髪のレイヤーの不透明な所を step ごとに、いまの位置と重み
+  hairWeightPoints(step: number): { x: number, y: number, w: number }[] {
+    let out: { x: number, y: number, w: number }[] = [], at = [0, 0];
+    if (!this.now || !this.lastView) return out;
+    for (let layer of this.layers) {
+      if (layer.hidden || !HAIR.has(layer.role)) continue;
+      let list = this.weightSamples.get(layer);
+      if (!list) {
+        let data = pixels(this.images[this.layers.indexOf(layer)]);
+        list = [];
+        for (let y = 0; data && y < data.height; y += step) for (let x = 0; x < data.width; x += step) {
+          if (128 <= data.data[(y * data.width + x) * 4 + 3]) list.push([layer.x + x, layer.y + y]);
+        }
+        this.weightSamples.set(layer, list);
+      }
+      for (let [x, y] of list) {
+        this.warp(x, y, layer.role, this.now, this.lastView, at, layer);
+        out.push({ x: at[0], y: at[1], w: this.hairWeight(layer, layer.role, x, y) * (layer.follow ?? 1) });
+      }
+    }
+    return out;
   }
 
   private roll(x: number, y: number, roll: number, out: number[]) {

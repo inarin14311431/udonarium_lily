@@ -1,4 +1,4 @@
-import { delaunay, parseShapeKeys, ShapeKeys, shapeWeights } from './puppet-shape';
+import { delaunay, earMap, earMove, keepShape, parseShapeKeys, ShapeKeys, shapeWeights } from './puppet-shape';
 
 // 顔5点・耳3点・首4点(下の2点は固定)の、架空の形状キー
 function sample(): any {
@@ -143,6 +143,65 @@ describe('多視点の形状キー(KF1)', () => {
     keys.move('ear_L', 250, 400, out);
     expect(out[0]).toBeCloseTo(30, 6);
     expect(out[1]).toBeCloseTo(-10, 6);
+  });
+
+  it('耳の形を保つ: 回転は残し、縦横の比を寄せ、面積比の下限を守る', () => {
+    let det = (l: number[]) => l[0] * l[3] - l[1] * l[2];
+    // 横だけ 0.3 に縮む → 形を保つ 0 なら同じ、1 なら縦横同じ比率(面積は同じ)
+    let squeeze = [0.3, 0, 0, 1];
+    keepShape(squeeze, 0, 0).forEach((v, i) => expect(v).toBeCloseTo(squeeze[i], 6));
+    let even = keepShape(squeeze, 1, 0);
+    expect(even[0]).toBeCloseTo(Math.sqrt(0.3), 6);
+    expect(even[3]).toBeCloseTo(Math.sqrt(0.3), 6);
+    expect(det(even)).toBeCloseTo(0.3, 6);
+    // 下限 0.6: 面積比が 0.6 まで戻る
+    expect(det(keepShape(squeeze, 0.5, 0.6))).toBeCloseTo(0.6, 6);
+    // 回転は残る(30° 回して 0.5 倍 → 形を保っても 30°)
+    let a = Math.PI / 6, turned = [0.5 * Math.cos(a), -0.5 * Math.sin(a), 0.5 * Math.sin(a), 0.5 * Math.cos(a)];
+    let kept = keepShape(turned, 1, 0);
+    for (let i = 0; i < 4; i++) expect(kept[i]).toBeCloseTo(turned[i], 6);
+  });
+
+  it('耳の付け根は顔の場に合い、離れると耳の写し方に戻る', () => {
+    let a = [5, -0.6, 0, 2, 0, 0]; // 横に 0.4 倍、右へ 5・下へ 2
+    let roots = [[100, 100], [100, 200]], moves = [[10, 1], [12, 3]];
+    for (let mode of [1, 2]) {
+      let map = earMap(a, roots, moves, [20, 150], 100, { mode: mode, keep: 0.7, least: 0.6 }), out = [0, 0];
+      roots.forEach((root, i) => {
+        earMove(map, root[0], root[1], out);
+        expect(out[0]).toBeCloseTo(moves[i][0], 6);
+        expect(out[1]).toBeCloseTo(moves[i][1], 6);
+      });
+      // 付け根から reach(大きさ × 0.9)より離れた所は、付け根の差を足さない
+      earMove(map, -20, 150, out);
+      let l = map.l, t = map.t;
+      expect(out[0]).toBeCloseTo(l[0] * -20 + l[1] * 150 + t[0] + 20, 6);
+    }
+    // D: 付け根を顔に合わせると半分より縮む耳は、縮めずに、いちばん外の点を耳の場の位置に置く(付け根は顔の下に隠れるので合わせない)
+    let far = earMap(a, roots, [[-60, 0], [-60, 0]], [20, 150], 100, { mode: 3, keep: 1, least: 0.6 }), at = [0, 0];
+    expect(far.l[0] * far.l[3] - far.l[1] * far.l[2]).toBeGreaterThanOrEqual(0.6 - 1e-9);
+    earMove(far, 20, 150, at);
+    expect(20 + at[0]).toBeCloseTo(0.4 * 20 + 5, 6);
+    expect(far.fix.every(f => Math.hypot(f[0], f[1]) < 1e-9)).toBeTrue();
+    // mode 0 は耳の場そのまま
+    let plain = earMap(a, roots, moves, [20, 150], 100, { mode: 0, keep: 0.7, least: 0.6 }), out = [0, 0];
+    earMove(plain, 100, 100, out);
+    expect(out[0]).toBeCloseTo(5 - 60, 6);
+    expect(out[1]).toBeCloseTo(2, 6);
+  });
+
+  it('耳の付け根(role が attachment)は、耳の場に入れない', () => {
+    let source = sample();
+    source.controlPoints.push({ id: 'ear_L_root_upper', source: [280, 380], group: 'ear_L', role: 'attachment' });
+    for (let key of source.keyforms) key.targets.push([280, 380]);
+    let data = parseShapeKeys(source, CHECK).data, keys = new ShapeKeys(data, 1);
+    expect(data.points[data.points.length - 1].root).toBeTrue();
+    expect(keys.pointsOf('ear_L').length).toBe(3);
+    expect(keys.rootsOf('ear_L')).toBeNull(); // 1点だけなら使わない
+    keys.pose(20, 10);
+    let out = [0, 0];
+    keys.move('ear_L', 250, 400, out);
+    expect(out[0]).toBeCloseTo(30, 6);
   });
 
   it('ドロネー分割は、点を全部使い、重ならない三角形を作る', () => {

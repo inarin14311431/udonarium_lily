@@ -11,7 +11,7 @@ import { isTuning } from '../../src/app/class/model/puppet-tuning';
 import { isViewMaterials, parseViewMaterials, ViewMaterialData } from '../../src/app/class/model/puppet-view';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { visiblePicture } from '../../src/app/class/model/puppet-window';
-import { isShapeKeys, sha256, ShapeStudy } from './shapes';
+import { isShapeKeys, isShapeTuning, sha256, ShapeStudy } from './shapes';
 import { Study } from './study';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -170,6 +170,7 @@ async function openFiles(files: FileList | File[]) {
       let source = JSON.parse(await json.text());
       if (isTuning(source)) { tuning = source; continue; }
       if (isShapeKeys(source)) { shapeSource = source; continue; }
+      if (isShapeTuning(source)) { shapes.loadTuning(source); continue; }
       if (isViewMaterials(source)) {
         let read = parseViewMaterials(source);
         viewSpec = read.data;
@@ -342,6 +343,7 @@ function start() {
       }
     },
     message: text => $('status').textContent = text,
+    download: download,
     refresh: () => { study.extra = shapes.switches; study.refresh(); },
   });
   study.overlay = context => shapes.draw(context);

@@ -27,10 +27,13 @@
 //   平行移動は、枠の点に最小二乗で合わせる(2点なら両方に一致)。目の中心の点は、視線の量には使わない。
 // ■ 拒否: schema・canvas・PSD の SHA-256 の不一致、点の id の欠け・重なり、キーの欠け・重なり、数でない値、正面のキーが元の位置と違うとき。
 //   拒否したら data は null(エンジンは従来の変形のまま)。provenance・validation などは読まない。
+// ■ 耳の付け根(E8.1。研究用): role が attachment の耳の点(上下の2点)は、耳の場に入れず、耳を顔につなぐ付け根として使う。
+//   無ければ、描画器が PSD の顔と耳の重なりから推定する。耳の写し方は earMap(現行・付け根固定・形を保つ・奥の耳を顔の下へ)。
 
 export type ShapeGroup = 'face' | 'ear_L' | 'ear_R' | 'neck';
 // anchor: 目・眉・口の局所の枠のための点(role が local_feature_anchor)。顔の面の場には使わない
-export interface ShapePoint { id: string; source: [number, number]; group: ShapeGroup; fixed: boolean; anchor: boolean; }
+// root: 耳の付け根(role が attachment)。耳の場には使わない(省略できる。E8 までのデータには無い)
+export interface ShapePoint { id: string; source: [number, number]; group: ShapeGroup; fixed: boolean; anchor: boolean; root?: boolean; }
 export interface ShapeKey { yaw: number; pitch: number; targets: [number, number][]; }
 export interface ShapeKeyData {
   format: 'p2d-shapes';
@@ -90,7 +93,8 @@ export function parseShapeKeys(source: any, check: ShapeCheck): { data: ShapeKey
     let group: ShapeGroup = item.group === 'eye_pivot' ? 'face' : item.group;
     if (!GROUPS.includes(group)) return fail(`制御点「${item.id}」の group(${item.group})が読めません`);
     ids.set(item.id, points.length);
-    points.push({ id: item.id, source: at, group: group, fixed: item.fixed === true, anchor: item.role === 'local_feature_anchor' || item.anchor === true });
+    points.push({ id: item.id, source: at, group: group, fixed: item.fixed === true, anchor: item.role === 'local_feature_anchor' || item.anchor === true,
+      ...(item.role === 'attachment' || item.root === true ? { root: true } : {}) });
   }
   let keys: ShapeKey[] = [];
   for (let item of Array.isArray(source.keyforms) ? source.keyforms : []) {
@@ -189,6 +193,7 @@ export class ShapeKeys {
       // 顔の面は形の点だけ(足りなければ全部)
       let shape = index.filter(i => !data.points[i].anchor);
       if (group === 'face' && 3 <= shape.length) index = shape;
+      index = index.filter(i => !data.points[i].root);
       if (!index.length) continue;
       let xs = Float64Array.from(index, i => data.points[i].source[0] * scale), ys = Float64Array.from(index, i => data.points[i].source[1] * scale);
       let triangles = 3 < index.length ? delaunay(xs, ys) : [];
@@ -214,6 +219,38 @@ export class ShapeKeys {
   }
 
   has(group: ShapeGroup): boolean { return this.fields.has(group); }
+
+  // 場の点(絵の座標)。耳の外側の点を探すのに使う
+  pointsOf(group: ShapeGroup): [number, number][] {
+    let field = this.fields.get(group);
+    return field ? Array.from(field.xs, (x, i) => [x, field.ys[i]] as [number, number]) : [];
+  }
+
+  // データにある耳の付け根(role が attachment。上から順に2点。無ければ null)
+  rootsOf(group: ShapeGroup): [number, number][] {
+    let list = this.data.points.filter(point => point.group === group && point.root).map(point => [point.source[0] * this.scale, point.source[1] * this.scale] as [number, number]);
+    return 2 <= list.length ? list.sort((a, b) => a[1] - b[1]).filter((_, i, all) => i === 0 || i === all.length - 1) : null;
+  }
+
+  // いまの角度での、場の変位の1次変換 [x0, xx, xy, y0, yx, yy](点が4つ以上なら最小二乗)
+  affineOf(group: ShapeGroup): number[] {
+    let field = this.fields.get(group);
+    if (!field) return [0, 0, 0, 0, 0, 0];
+    if (!field.triangles.length) return field.affine;
+    let n = field.xs.length, mx = 0, my = 0;
+    for (let i = 0; i < n; i++) { mx += field.xs[i] / n; my += field.ys[i] / n; }
+    let sxx = 0, sxy = 0, syy = 0, out = [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < n; i++) { let dx = field.xs[i] - mx, dy = field.ys[i] - my; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+    let det = sxx * syy - sxy * sxy || 1e-9;
+    for (let k = 0; k < 2; k++) {
+      let mean = 0, bx = 0, by = 0;
+      for (let i = 0; i < n; i++) mean += field.moves[i * 2 + k] / n;
+      for (let i = 0; i < n; i++) { let d = field.moves[i * 2 + k] - mean; bx += (field.xs[i] - mx) * d; by += (field.ys[i] - my) * d; }
+      let gx = (bx * syy - by * sxy) / det, gy = (by * sxx - bx * sxy) / det;
+      out[k * 3] = mean - gx * mx - gy * my; out[k * 3 + 1] = gx; out[k * 3 + 2] = gy;
+    }
+    return out;
+  }
 
   // いまの角度(データの向き: yaw 正 = 向かって右、pitch 正 = 上)。draw のはじめに1回呼ぶ
   pose(yaw: number, pitch: number) {
@@ -308,6 +345,89 @@ export class ShapeKeys {
   targetsNow(): [number, number][] {
     return this.data.points.map((point, i) => [point.source[0] * this.scale + this.moves[i * 2], point.source[1] * this.scale + this.moves[i * 2 + 1]]);
   }
+}
+
+// ---- 耳の写し方(E8.1。研究用) ----
+// mode 0 現行(耳の場の1次変換そのまま)、1 付け根を顔に合わせる、2 ＋耳の形を保つ(回転・ゆるい縮小)、3 ＋奥の耳は縮めずに顔の下へ滑らせる
+// keep: 形を保つ強さ(0 で耳の場のまま、1 で縦横同じ比率)。least: 耳の面積比の下限(2・3 だけ)
+export interface EarTuning { mode: number; keep: number; least: number; }
+// l・t: 位置の1次変換(x' = l·x + t)。roots: 付け根の2点、fix: 付け根を顔に合わせる差、reach: その差を効かせる距離(耳の大きさ × 0.9)
+export interface EarMap { l: number[]; t: number[]; roots: number[][]; fix: number[][]; reach: number; }
+
+// a: 耳の場の変位の1次変換。roots: 付け根(絵の座標)、rootMoves: 付け根の、顔の面の場での変位。
+// outer: 耳のいちばん外の点、size: 耳の大きさ
+export function earMap(a: number[], roots: number[][], rootMoves: number[][], outer: number[], size: number, tuning: EarTuning): EarMap {
+  let l = [1 + a[1], a[2], a[4], 1 + a[5]], t = [a[0], a[3]], hidden = 0;
+  let at = (m: number[], s: number[], p: number[]) => [m[0] * p[0] + m[1] * p[1] + s[0], m[2] * p[0] + m[3] * p[1] + s[1]];
+  // 付け根固定: 付け根の2点は顔の場へ、いちばん外の点は耳の場へ送る1次変換(耳の3点から外挿すると、付け根で大きくずれるため)
+  if (1 <= tuning.mode && roots) {
+    let fitted = affine3([roots[0], roots[1], outer], [[roots[0][0] + rootMoves[0][0], roots[0][1] + rootMoves[0][1]],
+      [roots[1][0] + rootMoves[1][0], roots[1][1] + rootMoves[1][1]], at(l, t, outer)]);
+    if (fitted) [l, t] = fitted;
+  }
+  if (2 <= tuning.mode && roots) {
+    // 形を保つ: 付け根の中点を動かさずに、回転・ゆるい縮小へ寄せる(付け根の残りの差は、下の fix で合わせる)
+    let middle = [(roots[0][0] + roots[1][0]) / 2, (roots[0][1] + roots[1][1]) / 2];
+    let kept = keepShape(l, tuning.keep, tuning.least), goal = at(l, t, middle);
+    let s = [goal[0] - kept[0] * middle[0] - kept[1] * middle[1], goal[1] - kept[2] * middle[0] - kept[3] * middle[1]];
+    // 奥の耳(付け根固定で縮む耳): いちばん外の点を、耳の場の位置に合わせる。縮めなかった分は顔の下へ入って隠れる。
+    // 付け根は顔の下に隠れるので、縮む耳ほど付け根を合わせない(合わせると、付け根の近くが縮む)
+    if (tuning.mode === 3) {
+      hidden = Math.min(1, Math.max(0, (1 - (l[0] * l[3] - l[1] * l[2])) / 0.5));
+      s[0] += (at(l, t, outer)[0] - at(kept, s, outer)[0]) * hidden;
+    }
+    l = kept; t = s;
+  }
+  let fix = 1 <= tuning.mode && roots ? roots.map((root, i) => {
+    let now = at(l, t, root);
+    return [(root[0] + rootMoves[i][0] - now[0]) * (1 - hidden), (root[1] + rootMoves[i][1] - now[1]) * (1 - hidden)];
+  }) : [];
+  return { l: l, t: t, roots: roots, fix: fix, reach: size * 0.9 };
+}
+
+// 3点 src を dst へ送る1次変換 [l(2×2), t]。一直線なら null
+function affine3(src: number[][], dst: number[][]): [number[], number[]] {
+  let ax = src[1][0] - src[0][0], ay = src[1][1] - src[0][1], bx = src[2][0] - src[0][0], by = src[2][1] - src[0][1];
+  let det = ax * by - bx * ay;
+  if (Math.abs(det) < 1e-6) return null;
+  let l = [0, 0, 0, 0];
+  for (let k = 0; k < 2; k++) {
+    let d1 = dst[1][k] - dst[0][k], d2 = dst[2][k] - dst[0][k];
+    l[k * 2] = (d1 * by - d2 * ay) / det;
+    l[k * 2 + 1] = (ax * d2 - bx * d1) / det;
+  }
+  return [l, [dst[0][0] - l[0] * src[0][0] - l[1] * src[0][1], dst[0][1] - l[2] * src[0][0] - l[3] * src[0][1]]];
+}
+
+// 耳の点 (x, y) の変位。付け根の近くほど、付け根を顔に合わせる差を足す(付け根の線分で一致、reach で 0)
+export function earMove(map: EarMap, x: number, y: number, out: number[]) {
+  let { l, t } = map;
+  out[0] = l[0] * x + l[1] * y + t[0] - x;
+  out[1] = l[2] * x + l[3] * y + t[1] - y;
+  if (!map.fix.length) return;
+  let [a, b] = map.roots, dx = b[0] - a[0], dy = b[1] - a[1];
+  let s = Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(1e-9, dx * dx + dy * dy)));
+  let distance = Math.hypot(a[0] + dx * s - x, a[1] + dy * s - y);
+  let r = Math.min(1, distance / map.reach), w = 1 - r * r * (3 - 2 * r);
+  out[0] += w * (map.fix[0][0] * (1 - s) + map.fix[1][0] * s);
+  out[1] += w * (map.fix[0][1] * (1 - s) + map.fix[1][1] * s);
+}
+
+// 1次変換 l(2×2)を、回転 × 伸び縮みに分け、伸び縮みを縦横同じ比率へ keep だけ寄せる。面積比が least より小さければ、同じ比率で広げる
+export function keepShape(l: number[], keep: number, least: number): number[] {
+  let det = l[0] * l[3] - l[1] * l[2];
+  if (det <= 1e-9) return l.slice();
+  let angle = Math.atan2(l[2] - l[1], l[0] + l[3]), c = Math.cos(angle), s = Math.sin(angle);
+  // S = Rᵀ l(対称)
+  let p = c * l[0] + s * l[2], q = c * l[1] + s * l[3], r = -s * l[1] + c * l[3];
+  let mean = (p + r) / 2, half = Math.hypot((p - r) / 2, q), phi = Math.atan2(2 * q, p - r) / 2;
+  let one = mean + half, two = Math.max(1e-6, mean - half), g = Math.sqrt(one * two);
+  one = Math.pow(one, 1 - keep) * Math.pow(g, keep);
+  two = Math.pow(two, 1 - keep) * Math.pow(g, keep);
+  if (one * two < least) { let f = Math.sqrt(least / (one * two)); one *= f; two *= f; }
+  let u = Math.cos(phi), v = Math.sin(phi);
+  let sp = one * u * u + two * v * v, sq = (one - two) * u * v, sr = one * v * v + two * u * u;
+  return [c * sp - s * sq, c * sq - s * sr, s * sp + c * sq, s * sq + c * sr];
 }
 
 // 区分線形: (x, y) を含む三角形の重心座標で、点の変位を混ぜる。外なら、いちばん近い外周の辺の上の値

@@ -24,6 +24,16 @@ const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
     { label: 'KF1 形状キー(髪は現行)', study: { shapes: true, shapeHair: 0 } },
     { label: 'KF1 形状キー＋髪の根元を合わせる', study: { shapes: true, shapeHair: 1 } },
   ],
+  kf1b: [
+    { label: 'E8 の KF1(耳の3点・髪合わせ 1)', study: { shapes: true, shapeHair: 1, earMode: 0, hairFollow: false } },
+    { label: '改修: 耳 C＋毛束の追従', study: { shapes: true, earMode: 2, hairFollow: true } },
+    { label: '改修: 耳 D＋毛束の追従', study: { shapes: true, earMode: 3, hairFollow: true } },
+  ],
+  kf1ear: [
+    { label: '耳 B: 付け根を顔に固定', study: { shapes: true, earMode: 1 } },
+    { label: '耳 C: B＋形を保つ', study: { shapes: true, earMode: 2 } },
+    { label: '耳 D: C＋奥の耳は顔の下へ', study: { shapes: true, earMode: 3 } },
+  ],
   mouth: [
     { label: 'E6: 差分を1枚ずつ切り替え', study: { mouthMode: 0 } },
     { label: '曲線と部品(差分を使わない)', study: { mouthMode: 2 } },

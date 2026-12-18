@@ -93,6 +93,20 @@
     <label class="row"><span>走査</span><select id="kf1scan"><option value="">しない</option><option value="grid">左右と上下を別の周期で</option><option value="roll">首の傾きも足す</option></select><span></span></label>
     <label><input id="kf1points" type="checkbox"> 制御点(○ 元の位置、● いまの位置。赤 顔、紫 耳、橙 首)</label><br>
     <label><input id="kf1tris" type="checkbox"> 検査用の三角形(裏返りは赤)</label>
+    <h3 style="margin:8px 0 2px;font-size:13px">耳(E8.1)</h3>
+    <label class="row"><span>耳の写し方</span><select id="kf1ear"><option value="0">A 現行 KF1(耳の3点)</option><option value="1">B 付け根を顔に固定</option><option value="2">C B＋形を保つ</option><option value="3">D C＋奥の耳は顔の下へ</option></select><span></span></label>
+    <label class="row"><span>形を保つ強さ</span><input id="kf1earkeep" type="range" min="0" max="1" step="0.05" value="0.7"><output id="kf1earkeepvalue">0.7</output></label>
+    <label class="row"><span>縮小の下限(面積比)</span><input id="kf1earleast" type="range" min="0.2" max="1" step="0.05" value="0.6"><output id="kf1earleastvalue">0.6</output></label>
+    <label><input id="kf1roots" type="checkbox"> 耳の付け根(◆。白抜きは PSD の重なりからの推定)</label>
+    <h3 style="margin:8px 0 2px;font-size:13px">髪の追従(E8.1)</h3>
+    <label><input id="kf1follow" type="checkbox"> 毛束の根元〜毛先で追従率を変える(根元補正は追従率の分だけ)</label>
+    <label class="row"><span>根元・頭頂</span><input id="kf1wroot" type="range" min="0" max="1" step="0.05" value="1"><output id="kf1wrootvalue">1</output></label>
+    <label class="row"><span>前髪の毛先</span><input id="kf1wfront" type="range" min="0" max="1" step="0.05" value="0.95"><output id="kf1wfrontvalue">0.95</output></label>
+    <label class="row"><span>横髪の毛先</span><input id="kf1wside" type="range" min="0" max="1" step="0.05" value="0.8"><output id="kf1wsidevalue">0.8</output></label>
+    <label class="row"><span>後ろ髪の毛先</span><input id="kf1wback" type="range" min="0" max="1" step="0.05" value="0.45"><output id="kf1wbackvalue">0.45</output></label>
+    <label class="row"><span>肩に接する髪</span><input id="kf1wshoulder" type="range" min="0" max="1" step="0.05" value="0.1"><output id="kf1wshouldervalue">0.1</output></label>
+    <label><input id="kf1weights" type="checkbox"> 追従率を色で表示(赤 100% 〜 青 0%)</label>
+    <div class="bar"><button id="kf1save">設定を JSON で保存</button><button id="kf1load">設定の JSON を読む</button><input id="kf1loadfile" type="file" accept=".json" hidden></div>
     <div id="kf1now" class="hint"></div>
     <div class="hint">9方向のボタンと走査は、指定の角度ちょうどにするため「可動範囲を制限する」を外します。網目の裏返りは、下の「網目の検査」で見られます。制御点の表示は首の傾きを含みません</div>
   </div>
@@ -150,7 +164,7 @@
   </div>
   <div class="box">
     <label><input id="compare" type="checkbox"> 3つの状態を、同じ動きで並べて比べる</label>
-    <select id="comparemode"><option value="kf1">KF1: 現行・形状キー・髪合わせ</option><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
+    <select id="comparemode"><option value="kf1">KF1: 現行・形状キー・髪合わせ</option><option value="kf1b">KF1: E8・改修(耳C)・改修(耳D)</option><option value="kf1ear">KF1 の耳: B・C・D</option><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
   </div>
   <div class="box">
     <label><input id="usekeys" type="checkbox" checked> 補正を使う(外すと標準の変形だけ)</label><br>

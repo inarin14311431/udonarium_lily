@@ -8,9 +8,11 @@ import { parseShapeKeys } from '../../src/app/class/model/puppet-shape';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const checked = (id: string) => ($(id) as HTMLInputElement).checked;
 const value = (id: string) => Number(($(id) as HTMLInputElement).value);
-// 耳と髪の調整(E8.1)。設定の JSON の項目と、つまみの id
+// 耳と髪の調整(E8.1・E8.2)。設定の JSON の項目と、つまみの id。E8.2 の項目が無い JSON(E8.1 で保存)は、その項目を今のままにする
 const TUNING: [string, string][] = [['earMode', 'kf1ear'], ['earKeep', 'kf1earkeep'], ['earLeast', 'kf1earleast'],
-  ['root', 'kf1wroot'], ['front', 'kf1wfront'], ['side', 'kf1wside'], ['back', 'kf1wback'], ['shoulder', 'kf1wshoulder']];
+  ['root', 'kf1wroot'], ['front', 'kf1wfront'], ['side', 'kf1wside'], ['back', 'kf1wback'], ['shoulder', 'kf1wshoulder'],
+  ['earDepth', 'kf1eardepth'], ['earLock', 'kf1earlock'], ['backDepth', 'kf1backdepth'], ['seamReach', 'kf1seamreach']];
+const FLAGS: [string, string][] = [['hairFollow', 'kf1follow'], ['earFar', 'kf1earfar'], ['seams', 'kf1seams']];
 
 // 耳と髪の調整の JSON か
 export function isShapeTuning(source: any): boolean { return source?.format === 'p2d-shape-tuning'; }
@@ -53,7 +55,8 @@ export class ShapeStudy {
       $('kf1dirs').append(button);
     }
     for (let [, id] of TUNING) $(id).oninput = $(id).onchange = () => this.changed(id);
-    $('kf1follow').onchange = () => this.host.refresh();
+    for (let [, id] of FLAGS) $(id).onchange = () => this.host.refresh();
+    $('kf1hide').onchange = () => this.host.refresh();
     $('kf1save').onclick = () => this.host.download(new Blob([JSON.stringify(this.tuning(), null, 2)], { type: 'application/json' }), 'kf1-tuning.json');
     $('kf1load').onclick = () => $('kf1loadfile').click();
     ($('kf1loadfile') as HTMLInputElement).onchange = async () => {
@@ -72,7 +75,8 @@ export class ShapeStudy {
 
   // 耳と髪の調整(保存する形)
   tuning(): any {
-    let out: any = { format: 'p2d-shape-tuning', version: 1, hairFollow: checked('kf1follow') };
+    let out: any = { format: 'p2d-shape-tuning', version: 1 };
+    for (let [name, id] of FLAGS) out[name] = checked(id);
     for (let [name, id] of TUNING) out[name] = value(id);
     return out;
   }
@@ -87,7 +91,7 @@ export class ShapeStudy {
       let output = $(id + 'value');
       if (output) output.textContent = input.value;
     }
-    if (typeof source.hairFollow === 'boolean') ($('kf1follow') as HTMLInputElement).checked = source.hairFollow;
+    for (let [name, id] of FLAGS) if (typeof source[name] === 'boolean') ($(id) as HTMLInputElement).checked = source[name];
     this.host.message('耳と髪の調整を読み込みました');
     this.host.refresh();
   }
@@ -99,6 +103,8 @@ export class ShapeStudy {
       shapeHair: Number(($('kf1hair') as HTMLInputElement).value),
       only: ($('kf1only') as HTMLSelectElement).value as PuppetRenderer['study']['only'],
       earMode: value('kf1ear'), earKeep: value('kf1earkeep'), earLeast: value('kf1earleast'), hairFollow: checked('kf1follow'),
+      earFar: checked('kf1earfar') ? 1 : 0, earDepth: value('kf1eardepth'), earLock: value('kf1earlock'),
+      backDepth: value('kf1backdepth'), seams: checked('kf1seams'), seamReach: value('kf1seamreach'), hide: ($('kf1hide') as HTMLSelectElement).value,
       hairWeights: { ...HAIR_WEIGHTS, root: value('kf1wroot'), front: value('kf1wfront'), side: value('kf1wside'), back: value('kf1wback'), shoulder: value('kf1wshoulder') },
     };
   }
@@ -118,6 +124,11 @@ export class ShapeStudy {
   opened(renderer: PuppetRenderer, puppet: Puppet, psd: string, manifest: string) {
     this.renderer = renderer;
     this.puppet = puppet;
+    // 描かないレイヤーの選択肢(髪・耳)
+    let hide = $('kf1hide') as HTMLSelectElement, kept = hide.value;
+    hide.replaceChildren(new Option('(すべて描く)', ''));
+    for (let layer of puppet.header.layers) if (!layer.hidden && /^(hair|ear)/.test(layer.role)) hide.append(new Option(layer.name, layer.name));
+    hide.value = [...hide.options].some(option => option.value === kept) ? kept : '';
     if (puppet.header.shapes) this.notes = '.p2d に入っていた形状キーを使います(PSD との照合は、書き出したときに済んでいます)';
     else if (this.source) this.apply(this.source, psd, manifest);
     else this.notes = '';
@@ -200,6 +211,18 @@ export class ShapeStudy {
         context.fillStyle = `hsla(${Math.round(240 * (1 - Math.min(1, Math.max(0, w))))}, 90%, 50%, .75)`;
         context.fillRect(...to(x - 3, y - 3), 6 * pose.scale + ratio, 6 * pose.scale + ratio);
       }
+    }
+    if (checked('kf1seamshow') && on) {
+      context.strokeStyle = '#ff00ff'; context.lineWidth = 2 * ratio;
+      for (let [x0, y0, x1, y1] of this.renderer.seamsNow()) {
+        context.beginPath(); context.moveTo(...to(x0, y0)); context.lineTo(...to(x1, y1)); context.stroke();
+      }
+    }
+    if (checked('kf1holes') && on) {
+      let { total, holes } = this.renderer.holeProbe($('stage') as HTMLCanvasElement);
+      context.fillStyle = '#ff0000';
+      for (let hole of holes) context.fillRect(...to(hole.x - 3, hole.y - 3), 6 * pose.scale + ratio, 6 * pose.scale + ratio);
+      $('kf1now').textContent += ` / 髪の芯の点 ${total} のうち、透けている点 ${holes.length}`;
     }
     if (checked('kf1roots') && on) {
       for (let { roots, now, guessed } of this.renderer.earRoots) roots.forEach((root, i) => {

@@ -26,9 +26,10 @@
 //   枠の点のうち、いちばん離れた2点を結ぶ向き(目尻〜目頭、口角〜口角、眉〜眉)の伸びと傾きは点から、それに直角な向きは顔の面の場から取る。
 //   平行移動は、枠の点に最小二乗で合わせる(2点なら両方に一致)。目の中心の点は、視線の量には使わない。
 // ■ 拒否: schema・canvas・PSD の SHA-256 の不一致、点の id の欠け・重なり、キーの欠け・重なり、数でない値、正面のキーが元の位置と違うとき。
-//   拒否したら data は null(エンジンは従来の変形のまま)。provenance・validation などは読まない。
+//   拒否したら data は null(エンジンは従来の変形のまま)。provenance・validation などは、耳の付け根の参考値のほかは読まない。
 // ■ 耳の付け根(E8.1。研究用): role が attachment の耳の点(上下の2点)は、耳の場に入れず、耳を顔につなぐ付け根として使う。
-//   無ければ、描画器が PSD の顔と耳の重なりから推定する。耳の写し方は earMap(現行・付け根固定・形を保つ・奥の耳を顔の下へ)。
+//   無ければ provenance の r4_ear_attachment_guides_psd_px(中立の位置の参考値。ear_body_L / ear_body_R に2点。制御点ではない)、
+//   それも無ければ、描画器が PSD の顔と耳の重なりから推定する。いまの位置は、どれも顔の面の場で決める。耳の写し方は earMap(現行・付け根固定・形を保つ・奥の耳を顔の下へ)。
 
 export type ShapeGroup = 'face' | 'ear_L' | 'ear_R' | 'neck';
 // anchor: 目・眉・口の局所の枠のための点(role が local_feature_anchor)。顔の面の場には使わない
@@ -47,6 +48,7 @@ export interface ShapeKeyData {
   points: ShapePoint[];
   keys: ShapeKey[];
   frames: { [name: string]: string[] };
+  guides?: { [side: string]: [number, number][] }; // 耳の付け根の参考値(L / R に上下の2点。省略できる。E8.2)
 }
 export interface ShapeCheck { width: number; height: number; psd?: string; manifest?: string; }
 
@@ -127,8 +129,16 @@ export function parseShapeKeys(source: any, check: ShapeCheck): { data: ShapeKey
     if (found.length) frames[name] = found;
   }
   keys.sort((a, b) => a.pitch - b.pitch || a.yaw - b.yaw);
+  // 耳の付け根の参考値(読めないものは使わない)
+  let guides: { [side: string]: [number, number][] } = {}, given = source.guides ?? source.provenance?.r4_ear_attachment_guides_psd_px;
+  for (let side of ['L', 'R']) {
+    let list = given && typeof given === 'object' ? given[side] ?? given['ear_body_' + side] : null;
+    let read = Array.isArray(list) && list.length === 2 ? list.map(pair) : [];
+    if (read.length === 2 && read.every(value => value)) guides[side] = read;
+  }
   return {
-    data: { format: 'p2d-shapes', version: 1, schema: source.schema, canvas: [width, height], psd: psd, manifest: manifest, yaws: yaws, pitches: pitches, points: points, keys: keys, frames: frames },
+    data: { format: 'p2d-shapes', version: 1, schema: source.schema, canvas: [width, height], psd: psd, manifest: manifest, yaws: yaws, pitches: pitches, points: points, keys: keys, frames: frames,
+      ...(Object.keys(guides).length ? { guides: guides } : {}) },
     warnings: warnings, error: null,
   };
 }
@@ -139,7 +149,7 @@ function fromStored(stored: any): any {
   return {
     schema: stored.schema, canvas: { width: stored.canvas?.[0], height: stored.canvas?.[1] }, psd_sha256: stored.psd, manifest_sha256: stored.manifest,
     axes: { yaw: stored.yaws, pitch: stored.pitches, yawPositive: 'screen_right', pitchPositive: 'up' },
-    controlPoints: Array.isArray(stored.points) ? stored.points : [], keyforms: Array.isArray(stored.keys) ? stored.keys : [], featureFrames: stored.frames,
+    controlPoints: Array.isArray(stored.points) ? stored.points : [], keyforms: Array.isArray(stored.keys) ? stored.keys : [], featureFrames: stored.frames, guides: stored.guides,
   };
 }
 
@@ -226,9 +236,10 @@ export class ShapeKeys {
     return field ? Array.from(field.xs, (x, i) => [x, field.ys[i]] as [number, number]) : [];
   }
 
-  // データにある耳の付け根(role が attachment。上から順に2点。無ければ null)
+  // データにある耳の付け根(role が attachment の点、無ければ参考値。上から順に2点。無ければ null)
   rootsOf(group: ShapeGroup): [number, number][] {
     let list = this.data.points.filter(point => point.group === group && point.root).map(point => [point.source[0] * this.scale, point.source[1] * this.scale] as [number, number]);
+    if (list.length < 2) list = (this.data.guides?.[group.slice(4)] ?? []).map(point => [point[0] * this.scale, point[1] * this.scale] as [number, number]);
     return 2 <= list.length ? list.sort((a, b) => a[1] - b[1]).filter((_, i, all) => i === 0 || i === all.length - 1) : null;
   }
 
@@ -350,9 +361,12 @@ export class ShapeKeys {
 // ---- 耳の写し方(E8.1。研究用) ----
 // mode 0 現行(耳の場の1次変換そのまま)、1 付け根を顔に合わせる、2 ＋耳の形を保つ(回転・ゆるい縮小)、3 ＋奥の耳は縮めずに顔の下へ滑らせる
 // keep: 形を保つ強さ(0 で耳の場のまま、1 で縦横同じ比率)。least: 耳の面積比の下限(2・3 だけ)
-export interface EarTuning { mode: number; keep: number; least: number; }
+// lock: 奥の耳の付け根を顔に留める率(3 だけ。0 で留めない = E8.1)。depth: 奥の耳を顔の下へ滑らせる量の倍率(3 だけ。1 = E8.1)
+// far: 奥の耳の度合い(0〜1)。省くと、付け根固定で縮む度合いから決める(E8.1)。描画器は、向きの角度から左右対称に決めて渡せる(E8.2)
+export interface EarTuning { mode: number; keep: number; least: number; lock?: number; depth?: number; far?: number; }
 // l・t: 位置の1次変換(x' = l·x + t)。roots: 付け根の2点、fix: 付け根を顔に合わせる差、reach: その差を効かせる距離(耳の大きさ × 0.9)
-export interface EarMap { l: number[]; t: number[]; roots: number[][]; fix: number[][]; reach: number; }
+// far: 奥の耳として、顔の下へ滑らせた割合(0〜1。研究用の表示)
+export interface EarMap { l: number[]; t: number[]; roots: number[][]; fix: number[][]; reach: number; far?: number; }
 
 // a: 耳の場の変位の1次変換。roots: 付け根(絵の座標)、rootMoves: 付け根の、顔の面の場での変位。
 // outer: 耳のいちばん外の点、size: 耳の大きさ
@@ -373,16 +387,17 @@ export function earMap(a: number[], roots: number[][], rootMoves: number[][], ou
     // 奥の耳(付け根固定で縮む耳): いちばん外の点を、耳の場の位置に合わせる。縮めなかった分は顔の下へ入って隠れる。
     // 付け根は顔の下に隠れるので、縮む耳ほど付け根を合わせない(合わせると、付け根の近くが縮む)
     if (tuning.mode === 3) {
-      hidden = Math.min(1, Math.max(0, (1 - (l[0] * l[3] - l[1] * l[2])) / 0.5));
-      s[0] += (at(l, t, outer)[0] - at(kept, s, outer)[0]) * hidden;
+      hidden = tuning.far ?? Math.min(1, Math.max(0, (1 - (l[0] * l[3] - l[1] * l[2])) / 0.5));
+      s[0] += (at(l, t, outer)[0] - at(kept, s, outer)[0]) * hidden * (tuning.depth ?? 1);
     }
     l = kept; t = s;
   }
   let fix = 1 <= tuning.mode && roots ? roots.map((root, i) => {
     let now = at(l, t, root);
-    return [(root[0] + rootMoves[i][0] - now[0]) * (1 - hidden), (root[1] + rootMoves[i][1] - now[1]) * (1 - hidden)];
+    let keep = 1 - hidden * (1 - (tuning.lock ?? 0));
+    return [(root[0] + rootMoves[i][0] - now[0]) * keep, (root[1] + rootMoves[i][1] - now[1]) * keep];
   }) : [];
-  return { l: l, t: t, roots: roots, fix: fix, reach: size * 0.9 };
+  return { l: l, t: t, roots: roots, fix: fix, reach: size * 0.9, far: hidden };
 }
 
 // 3点 src を dst へ送る1次変換 [l(2×2), t]。一直線なら null

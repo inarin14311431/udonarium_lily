@@ -74,7 +74,7 @@
 
   <h2>見た目</h2>
   <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
-  <label class="row"><span>背景</span><select id="background"><option value="">白</option><option value="#222">黒</option><option value="#8fa6c4">青灰</option><option value="#00b140">緑</option></select><span></span></label>
+  <label class="row"><span>背景</span><select id="background"><option value="">白</option><option value="#222">黒</option><option value="#8fa6c4">青灰</option><option value="#00b140">緑</option><option value="#ff00ff">マゼンタ</option><option value="checker">市松</option></select><span></span></label>
   <label><input id="idle" type="checkbox" checked> 待機の揺れ(まばたき・わずかな首振り)</label><br>
   <label><input id="follow" type="checkbox"> 右の絵の上でマウスを追う(首と目線)</label><br>
   <label title="口の差分を持つ PSD で、口の開き 0 の閉口ではなく、原画の口(開口笑顔)を描く"><input id="reference" type="checkbox"> 原画の口で描く(差分を使わない)</label>
@@ -98,6 +98,10 @@
     <label class="row"><span>形を保つ強さ</span><input id="kf1earkeep" type="range" min="0" max="1" step="0.05" value="0.7"><output id="kf1earkeepvalue">0.7</output></label>
     <label class="row"><span>縮小の下限(面積比)</span><input id="kf1earleast" type="range" min="0.2" max="1" step="0.05" value="0.6"><output id="kf1earleastvalue">0.6</output></label>
     <label><input id="kf1roots" type="checkbox"> 耳の付け根(◆。白抜きは PSD の重なりからの推定)</label>
+    <h3 style="margin:8px 0 2px;font-size:13px">奥の耳(E8.2。D のとき)</h3>
+    <label><input id="kf1earfar" type="checkbox"> 奥の耳を向きの角度で決める(左右対称。切ると縮み具合で決める = E8.1)</label>
+    <label class="row"><span>顔の下へ滑らせる量</span><input id="kf1eardepth" type="range" min="0" max="2.5" step="0.05" value="1"><output id="kf1eardepthvalue">1</output></label>
+    <label class="row"><span>奥の耳の付け根を留める率</span><input id="kf1earlock" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1earlockvalue">0</output></label>
     <h3 style="margin:8px 0 2px;font-size:13px">髪の追従(E8.1)</h3>
     <label><input id="kf1follow" type="checkbox"> 毛束の根元〜毛先で追従率を変える(根元補正は追従率の分だけ)</label>
     <label class="row"><span>根元・頭頂</span><input id="kf1wroot" type="range" min="0" max="1" step="0.05" value="1"><output id="kf1wrootvalue">1</output></label>
@@ -106,6 +110,13 @@
     <label class="row"><span>後ろ髪の毛先</span><input id="kf1wback" type="range" min="0" max="1" step="0.05" value="0.45"><output id="kf1wbackvalue">0.45</output></label>
     <label class="row"><span>肩に接する髪</span><input id="kf1wshoulder" type="range" min="0" max="1" step="0.05" value="0.1"><output id="kf1wshouldervalue">0.1</output></label>
     <label><input id="kf1weights" type="checkbox"> 追従率を色で表示(赤 100% 〜 青 0%)</label>
+    <h3 style="margin:8px 0 2px;font-size:13px">髪の境目・後ろ髪・穴(E8.2)</h3>
+    <label><input id="kf1seams" type="checkbox"> 水平に切り分けた境目で、下の毛束を上に合わせる(切り口も不透明に延ばす)</label>
+    <label class="row"><span>境目を合わせる距離(px)</span><input id="kf1seamreach" type="range" min="10" max="160" step="5" value="60"><output id="kf1seamreachvalue">60</output></label>
+    <label><input id="kf1seamshow" type="checkbox"> 見つけた境目を表示(紫の線)</label>
+    <label class="row"><span>後ろ髪の奥行き(視差)</span><input id="kf1backdepth" type="range" min="0" max="1.5" step="0.05" value="1"><output id="kf1backdepthvalue">1</output></label>
+    <label class="row"><span>描かないレイヤー</span><select id="kf1hide"><option value="">(すべて描く)</option></select><span></span></label>
+    <label><input id="kf1holes" type="checkbox"> 新しく開いた穴を表示(中立で髪に覆われた芯の点が、透けていたら赤)</label>
     <div class="bar"><button id="kf1save">設定を JSON で保存</button><button id="kf1load">設定の JSON を読む</button><input id="kf1loadfile" type="file" accept=".json" hidden></div>
     <div id="kf1now" class="hint"></div>
     <div class="hint">9方向のボタンと走査は、指定の角度ちょうどにするため「可動範囲を制限する」を外します。網目の裏返りは、下の「網目の検査」で見られます。制御点の表示は首の傾きを含みません</div>

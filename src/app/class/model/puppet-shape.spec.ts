@@ -219,4 +219,41 @@ describe('多視点の形状キー(KF1)', () => {
     expect(again.data.keys).toEqual(data.keys);
     expect(again.data.points).toEqual(data.points);
   });
+
+  it('耳の付け根の参考値(provenance)を読み、付け根の点が無いときに使う。.p2d に入れても残る', () => {
+    let source = sample();
+    source.provenance = { r4_ear_attachment_guides_psd_px: { ear_body_L: [[260, 460], [250, 360]], ear_body_R: [[1, 2]] } };
+    let read = parseShapeKeys(source, CHECK);
+    expect(read.error).toBeNull();
+    expect(read.data.guides).toEqual({ L: [[260, 460], [250, 360]] }); // 2点でない R は読まない
+    let keys = new ShapeKeys(read.data, 1);
+    expect(keys.rootsOf('ear_L')).toEqual([[250, 360], [260, 460]]); // 上から順
+    expect(keys.rootsOf('ear_R')).toBeNull();
+    let again = parseShapeKeys(JSON.parse(JSON.stringify(read.data)), { width: 1000, height: 1000 });
+    expect(again.data.guides).toEqual(read.data.guides);
+    // 参考値が無いデータは、guides を持たない(E8.1 までと同じ形)
+    expect('guides' in parseShapeKeys(sample(), CHECK).data).toBeFalse();
+  });
+
+  it('奥の耳(E8.2): far を渡すとその割合で滑らせ、lock で付け根を留める', () => {
+    let a = [1, 0, 0, 1, 5, 2], roots = [[100, 100], [100, 200]], moves = [[-60, 0], [-60, 0]];
+    let base = { mode: 3, keep: 1, least: 0.6 };
+    // far を省くと E8.1 と同じ(縮み具合で決める)
+    expect(earMap(a, roots, moves, [20, 150], 100, { ...base, lock: 0, depth: 1 })).toEqual(earMap(a, roots, moves, [20, 150], 100, base));
+    // far 0 は、付け根を顔に合わせたまま
+    let near = earMap(a, roots, moves, [20, 150], 100, { ...base, far: 0 }), out = [0, 0];
+    expect(near.far).toBe(0);
+    earMove(near, 100, 100, out);
+    expect(out[0]).toBeCloseTo(-60, 6);
+    // far 1・lock 1 は、滑らせても付け根を顔に留める
+    let locked = earMap(a, roots, moves, [20, 150], 100, { ...base, far: 1, lock: 1 });
+    earMove(locked, 100, 200, out);
+    expect(out[0]).toBeCloseTo(-60, 6);
+    expect(out[1]).toBeCloseTo(0, 6);
+    // depth を大きくすると、いちばん外の点がより顔の側へ動く
+    let one = earMap(a, roots, moves, [20, 150], 100, { ...base, far: 1, depth: 1 }), two = earMap(a, roots, moves, [20, 150], 100, { ...base, far: 1, depth: 1.5 });
+    let p = [0, 0], q = [0, 0];
+    earMove(one, 20, 150, p); earMove(two, 20, 150, q);
+    expect(Math.abs(q[0] - p[0])).toBeGreaterThan(1);
+  });
 });

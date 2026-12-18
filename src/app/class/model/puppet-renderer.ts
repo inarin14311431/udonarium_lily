@@ -73,6 +73,8 @@ export interface PuppetView {
 }
 
 // 毛束。(x, y) が根元、(dx, dy) が根元から毛先への向き、length が長さ。光沢や影のレイヤーは、重なっている髪と同じ束として動かす
+const SEAM_PAD = 3;
+interface Seam { upper: PuppetLayer; y: number; x0: number; x1: number; } // 水平な境目: upper の絵の下端 = このレイヤーの絵の上端(y)、x0〜x1 で重なる
 interface Strand { x: number; y: number; dx: number; dy: number; length: number; phase: number; root: Swing; tip: Swing; }
 interface Swing { angle: number; speed: number; }
 interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; window?: PuppetWindow; }
@@ -106,7 +108,11 @@ export class PuppetRenderer {
   private weightSamples = new Map<PuppetLayer, number[][]>();
   private shapeKeyset: ShapeKeys = null; // 多視点の形状キー(研究用)。study.shapes が true のときだけ使う
   private shapeError = '';
-  private ears = new Map<string, { roots: number[][], outer: number[], size: number, guessed: boolean }>(); // 耳の付け根など(形状キーを入れたときに作る)
+  private ears = new Map<string, { roots: number[][], outer: number[], size: number, guessed: boolean }>();
+  private seamList: Map<PuppetLayer, Seam[]> = null; // 髪の水平な境目(study.seams のとき、はじめに作る)
+  private stitching = false;
+  private plainImages: ImageBitmap[] = null; // 境目の下の毛束を上へ延ばす前の絵(study.seams を切ったら戻す)
+  private holeSamples: { layer: PuppetLayer, x: number, y: number }[] = null; // 中立の髪の芯の点(穴の検査用) // 耳の付け根など(形状キーを入れたときに作る)
   private earMaps = new Map<string, EarMap>(); // いまの角度での耳の写し方(study.earMode が 1 以上のとき)
   private lastView: PuppetView = null;
   private now: Parameters = null;
@@ -117,7 +123,11 @@ export class PuppetRenderer {
   // shapes: 顔・耳・首の向きを形状キーで変形する。shapeHair: 髪の根元を、形状キーの顔に合わせる強さ(0〜1)。only: 研究用に描く範囲
   // earMode・earKeep・earLeast: 耳の写し方(puppet-shape.ts の earMap)。hairFollow: 髪の頭への追随を、毛束の根元〜毛先の重み(hairWeights)で決める
   readonly study: PuppetTuning & { keyforms: boolean, solo: string, views: boolean, limit: boolean, hairBase: boolean, shapes: boolean, shapeHair: number, shapeMethod: number,
-    only: '' | 'face' | 'neck' | 'nohair' | 'body', earMode: number, earKeep: number, earLeast: number, hairFollow: boolean, hairWeights: HairWeights };
+    only: '' | 'face' | 'neck' | 'nohair' | 'body', earMode: number, earKeep: number, earLeast: number, hairFollow: boolean, hairWeights: HairWeights,
+    earLock: number, earDepth: number, earFar: number, seams: boolean, seamReach: number, backDepth: number, hide: string };
+  // E8.2(研究用): earLock・earDepth は奥の耳の付け根を留める率・顔の下へ滑らせる量(puppet-shape.ts の EarTuning)。earFar 1 で、奥の耳を向きの角度で決める(左右対称。0 は縮み具合 = E8.1)。
+  // seams: 髪のレイヤーを水平に切り分けた境目(上のレイヤーの絵が終わり、下のレイヤーの絵が始まる所)で、下の毛束の変形を上に合わせる。seamReach はその効く距離(PSD の px)。
+  // backDepth: 後ろ髪の奥行き(立体の視差)の倍率。hide: 描かないレイヤーの名前(見える画素を数えるため)
   private sides: Side[] = []; // 視点別素材。study.views が true のときだけ使う
   private unit: number;     // 顔の幅を基準にした大きさ(顔の幅 265px のときに 1)
   private head: Box;        // 顔まわり(ズームの基準)
@@ -165,7 +175,8 @@ export class PuppetRenderer {
     this.config = puppet.header.config || {};
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
     this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, shapeHair: 0, shapeMethod: 0, only: '',
-      earMode: 0, earKeep: 0.7, earLeast: 0.6, hairFollow: false, hairWeights: { ...HAIR_WEIGHTS }, ...tuningOf(this.config) };
+      earMode: 0, earKeep: 0.7, earLeast: 0.6, hairFollow: false, hairWeights: { ...HAIR_WEIGHTS },
+      earLock: 0, earDepth: 1, earFar: 0, seams: false, seamReach: 60, backDepth: 1, hide: '', ...tuningOf(this.config) };
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
     this.pitchMax = (Number.isFinite(this.config.pitch) ? this.config.pitch : PITCH) * Math.PI / 180;
     for (let layer of this.layers) {
@@ -297,6 +308,7 @@ export class PuppetRenderer {
 
   dispose() {
     this.release();
+    if (this.plainImages) this.images = this.plainImages;
     for (let image of [...this.images, ...this.pictures.maskImages, ...this.sides.map(side => side.image)]) (image as ImageBitmap).close?.();
     this.images = [];
   }
@@ -308,6 +320,7 @@ export class PuppetRenderer {
     let context = canvas.getContext('2d');
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
+    this.padSeams();
     if (this.generation !== gl.generation) this.upload(gl);
 
     let goal = expressionShape(manual, motion?.expressions);
@@ -330,12 +343,15 @@ export class PuppetRenderer {
     this.lastView = view;
     this.earMaps.clear();
     if (this.shaping && 0 < this.study.earMode) {
-      let tuning = { mode: this.study.earMode, keep: this.study.earKeep, least: this.study.earLeast };
+      let tuning = { mode: this.study.earMode, keep: this.study.earKeep, least: this.study.earLeast, lock: this.study.earLock, depth: this.study.earDepth };
+      let reach = Math.max(...this.shapeKeyset.data.yaws.map(Math.abs)) || 1;
       for (let [side, ear] of this.ears) {
         let group = ('ear_' + side) as ShapeGroup;
         if (!this.shapeKeyset.has(group)) continue;
+        // 向かって右を向く(yaw 正)と、向かって右の耳が奥になる
+        let far = this.study.earFar ? Math.min(1, Math.max(0, (side === 'R' ? 1 : -1) * this.shapeKeyset.yaw / reach)) : undefined;
         let moves = ear.roots.map(root => { let move = [0, 0]; this.shapeKeyset.move('face', root[0], root[1], move); return move; });
-        this.earMaps.set(group, earMap(this.shapeKeyset.affineOf(group), ear.roots, moves, ear.outer, ear.size, tuning));
+        this.earMaps.set(group, earMap(this.shapeKeyset.affineOf(group), ear.roots, moves, ear.outer, ear.size, { ...tuning, far: far }));
       }
     }
     this.swing(m, view);
@@ -379,6 +395,7 @@ export class PuppetRenderer {
       }
       if (part.layer.sway === 'common' && !this.study.hairBase) continue;
       if (this.study.only && !this.within(part.layer)) continue;
+      if (this.study.hide && part.layer.name === this.study.hide) continue;
       if (part.layer.hidden) {
         if (mixing && role === 'mouthShape') {
           if (!done.mix) this.drawMouthMix(gl, mode, m, view);
@@ -628,6 +645,7 @@ export class PuppetRenderer {
     let hairing = this.shaping && this.study.hairFollow && HAIR.has(role);
     let follow = (hairing ? this.hairWeight(layer, role, x, y) : headFollow(role, y, this.jaw, bottomOfNeck)) * (layer?.follow ?? 1);
     let surface = this.depthAt(x, y, role, side); // 奥行きは、揺れる前の位置で決める
+    let parallax = this.shaping && role === 'hairBack' ? this.study.backDepth : 1;
     let strand = SWAY[role] && layer?.sway !== 'common' && layer?.sway !== 'none' && this.strands.get(layer);
     let restX = x, restY = y;
     if (strand) {
@@ -648,9 +666,10 @@ export class PuppetRenderer {
     }
     let kind = this.shaping ? this.shapeKind(role, side) : null;
     if (kind) this.shapeMove(kind, x, y, follow, m, out);
-    else this.moveHead(x, y, depth.z * this.relief + depth.bulge * surface, follow, m, out, restX, restY, this.keysFor(role, side, layer),
+    else this.moveHead(x, y, (depth.z * this.relief + depth.bulge * surface) * parallax, follow, m, out, restX, restY, this.keysFor(role, side, layer),
       hairing ? this.hairShift(restX, restY, follow, m, follow)
         : this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m, this.study.shapeHair * follow) : null);
+    if (this.shaping && this.study.seams && layer && !this.stitching && HAIR.has(role)) this.stitch(layer, restX, restY, m, view, out);
     out[1] += breath * this.study.headBreath * 1.2 * u;
   }
 
@@ -691,6 +710,158 @@ export class PuppetRenderer {
     this.turnHead(x, y, this.depthAt(x, y, 'face', ''), m.yaw * follow, m.pitch * follow, generic);
     this.shapeKeyset.move('face', x, y, move);
     return [(x + move[0] * follow - generic[0]) * amount, (y + move[1] * follow - generic[1]) * amount];
+  }
+
+  // ---- 髪の水平な境目(E8.2。研究用) ----
+
+  // 境目の下の毛束は、境目の上で、上のレイヤーと同じ位置に来るようにずらす。境目から seamReach 離れると 0。横は、境目の端から seamReach / 2 で 0
+  private stitch(layer: PuppetLayer, x: number, y: number, m: Parameters, view: PuppetView, out: number[]) {
+    let seams = this.seams().get(layer);
+    if (!seams) return;
+    let reach = this.study.seamReach * this.size.w / 2048, own = [0, 0], upper = [0, 0];
+    this.stitching = true;
+    for (let seam of seams) {
+      if (y < seam.y - 1 || seam.y + reach < y) continue;
+      let side = x < seam.x0 ? seam.x0 - x : x > seam.x1 ? x - seam.x1 : 0;
+      if (reach / 2 <= side) continue;
+      let sx = Math.min(seam.x1, Math.max(seam.x0, x));
+      this.warp(sx, seam.y, layer.role, m, view, own, layer);
+      this.warp(sx, seam.y, seam.upper.role, m, view, upper, seam.upper);
+      let w = (1 - smooth((y - seam.y) / reach)) * (1 - smooth(side / (reach / 2)));
+      out[0] += (upper[0] - own[0]) * w;
+      out[1] += (upper[1] - own[1]) * w;
+    }
+    this.stitching = false;
+  }
+
+  // 境目の下の毛束の絵を、境目の上へ SEAM_PAD px 延ばす(すぐ下の不透明な行の色で、不透明に)。
+  // 上下のレイヤーの切り口がどちらも半透明だと、重ねても不透明にならず、境目に背景の色の線が出るため。study.seams を切ると元の絵に戻す
+  private padSeams() {
+    let want = this.shaping && this.study.seams;
+    if (want === !!this.plainImages) return;
+    if (!want) {
+      this.images = this.plainImages;
+      this.plainImages = null;
+      this.release(); // 文脈に入れた絵を捨て、次で入れ直す
+      return;
+    }
+    let seams = this.seams();
+    this.plainImages = this.images;
+    this.images = this.images.slice();
+    for (let [layer, list] of seams) {
+      let index = this.layers.indexOf(layer), image = this.plainImages[index];
+      let canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      let context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      let data = context.getImageData(0, 0, canvas.width, canvas.height), d = data.data;
+      for (let seam of list) for (let x = Math.round(seam.x0 - layer.x); x < Math.round(seam.x1 - layer.x); x++) {
+        if (x < 0 || canvas.width <= x) continue;
+        let y0 = Math.round(seam.y - layer.y), from = -1;
+        for (let y = y0; y < Math.min(canvas.height, y0 + 6); y++) if (250 <= d[(y * canvas.width + x) * 4 + 3]) { from = y; break; }
+        if (from < 0) continue;
+        for (let y = Math.max(0, y0 - SEAM_PAD); y < from; y++) {
+          let to = (y * canvas.width + x) * 4, at = (from * canvas.width + x) * 4;
+          d[to] = d[at]; d[to + 1] = d[at + 1]; d[to + 2] = d[at + 2]; d[to + 3] = 255;
+        }
+      }
+      context.putImageData(data, 0, 0);
+      this.images[index] = canvas as unknown as ImageBitmap;
+    }
+    this.release();
+  }
+
+  // 髪のレイヤーの、水平にまっすぐ切れた絵の上端(25px 以上。絵が縁から下に始まる)と、その上の毛束のレイヤー。
+  // 上のレイヤーは、縁の 3px 上が不透明な所が縁の幅の 6 割以上あるもの(縁がそろっていればそれを、無ければ後ろ髪以外で、いちばん多く重なるもの)
+  seams(): Map<PuppetLayer, Seam[]> {
+    if (this.seamList) return this.seamList;
+    let hair = this.layers.filter(layer => !layer.hidden && HAIR.has(layer.role));
+    let maps = new Map(hair.map(layer => [layer, pixels(this.images[this.layers.indexOf(layer)])]));
+    let alpha = (layer: PuppetLayer, x: number, y: number) => {
+      let data = maps.get(layer), px = Math.round(x - layer.x), py = Math.round(y - layer.y);
+      return !data || px < 0 || py < 0 || data.width <= px || data.height <= py ? 0 : data.data[(py * data.width + px) * 4 + 3];
+    };
+    this.seamList = new Map();
+    for (let lower of hair) {
+      let data = maps.get(lower);
+      for (let y = 1; data && y < data.height - 1; y++) {
+        let start = -1;
+        for (let x = 0; x <= data.width; x++) {
+          let edge = x < data.width && data.data[((y - 1) * data.width + x) * 4 + 3] < 40 && 220 < data.data[((y + 1) * data.width + x) * 4 + 3];
+          if (edge && start < 0) start = x;
+          if (edge || start < 0) continue;
+          if (25 <= x - start) {
+            let x0 = lower.x + start, x1 = lower.x + x, at = lower.y + y, best: PuppetLayer = null, most = 0.6;
+            for (let upper of hair) {
+              if (upper === lower) continue;
+              let covered = 0, cut = 0;
+              for (let sx = x0; sx < x1; sx++) {
+                if (200 <= alpha(upper, sx, at - 3)) covered++;
+                if (200 <= alpha(upper, sx, at - 3) && alpha(upper, sx, at + 3) < 60) cut++;
+              }
+              let score = covered / (x1 - x0) + (0.5 < cut / (x1 - x0) ? 1 : 0) - (upper.role === 'hairBack' ? 0.5 : 0);
+              if (most <= score) { most = score; best = upper; }
+            }
+            if (best) {
+              let seams = this.seamList.get(lower) ?? [];
+              seams.push({ upper: best, y: at, x0: x0, x1: x1 });
+              this.seamList.set(lower, seams);
+            }
+          }
+          start = -1;
+        }
+      }
+    }
+    return this.seamList;
+  }
+
+  // 境目のいまの位置(下の毛束で動かした両端。研究用の表示)
+  seamsNow(): number[][] {
+    let out: number[][] = [], a = [0, 0], b = [0, 0];
+    if (!this.now || !this.lastView) return out;
+    for (let [layer, seams] of this.seams()) for (let seam of seams) {
+      this.warp(seam.x0, seam.y, layer.role, this.now, this.lastView, a, layer);
+      this.warp(seam.x1, seam.y, layer.role, this.now, this.lastView, b, layer);
+      out.push([a[0], a[1], b[0], b[1]]);
+    }
+    return out;
+  }
+
+  // ---- 穴の検査(E8.2。研究用) ----
+
+  // 中立のとき髪で覆われている所(髪の芯: 周り 6px も髪で、ほぼ不透明)の点を step ごとに、いちばん手前の髪のレイヤーと一緒に覚える。
+  // 動かしたときに、その点が絵の上で透明になっていれば、新しく開いた穴(髪の毛束の間の、もとからの隙間は芯に入らない)
+  holeProbe(canvas: HTMLCanvasElement, step = 4): { total: number, holes: { x: number, y: number }[] } {
+    if (!this.holeSamples) {
+      let hair = this.layers.filter(layer => !layer.hidden && HAIR.has(layer.role));
+      let maps = hair.map(layer => ({ layer: layer, data: pixels(this.images[this.layers.indexOf(layer)]) }));
+      let alpha = (x: number, y: number) => {
+        let top: PuppetLayer = null;
+        for (let { layer, data } of maps) {
+          let px = Math.round(x - layer.x), py = Math.round(y - layer.y);
+          if (!data || px < 0 || py < 0 || data.width <= px || data.height <= py) continue;
+          if (230 <= data.data[(py * data.width + px) * 4 + 3]) top = layer; // 後のレイヤーほど手前
+        }
+        return top;
+      };
+      this.holeSamples = [];
+      let box = union(hair);
+      for (let y = box.y; box && y < box.y + box.h; y += step) for (let x = box.x; x < box.x + box.w; x += step) {
+        let top = alpha(x, y);
+        if (top && [[6, 0], [-6, 0], [0, 6], [0, -6]].every(([dx, dy]) => alpha(x + dx, y + dy))) this.holeSamples.push({ layer: top, x: x, y: y });
+      }
+    }
+    let holes: { x: number, y: number }[] = [], at = [0, 0];
+    if (!this.now || !this.lastView) return { total: this.holeSamples.length, holes: holes };
+    let data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data, f = this.frame;
+    for (let sample of this.holeSamples) {
+      this.warp(sample.x, sample.y, sample.layer.role, this.now, this.lastView, at, sample.layer);
+      let px = Math.round(f.x + at[0] * f.scale), py = Math.round(f.y + at[1] * f.scale);
+      if (px < 0 || py < 0 || canvas.width <= px || canvas.height <= py) continue;
+      if (data[(py * canvas.width + px) * 4 + 3] < 128) holes.push({ x: at[0], y: at[1] });
+    }
+    return { total: this.holeSamples.length, holes: holes };
   }
 
   // 髪の頭への追随(study.hairFollow): 毛束の根元から毛先へ、根元の重みから部位ごとの毛先の重みへ滑らかに移す。

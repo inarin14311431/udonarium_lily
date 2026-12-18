@@ -366,7 +366,10 @@ function start() {
     let files = event.dataTransfer?.files;
     if (files?.length) openFiles(files);
   });
-  $('background').onchange = () => $('stagebox').style.background = ($('background') as HTMLSelectElement).value;
+  $('background').onchange = () => {
+    let picked = ($('background') as HTMLSelectElement).value;
+    $('stagebox').style.background = picked === 'checker' ? 'repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 16px 16px' : picked;
+  };
   // 研究欄で決めた補正と立体の強さも、一緒に入れる
   $('export').onclick = async () => download(replaceHeader(await exportBlob.arrayBuffer(), { ...study.headerPatch, shapes: puppet.header.shapes }), fileName.replace(/\.[^.]+$/, '') + '.p2d');
   $('shot').onclick = () => ($('stage') as HTMLCanvasElement).toBlob(blob => blob && download(blob, 'puppet-lab.png'));

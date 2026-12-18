@@ -75,6 +75,9 @@ const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
 const CONTROLS: [string, [keyof PuppetTuning, string, number][]][] = [
   ['頭部・胴体', [['yawLimit', '左右の範囲(度)', 1], ['pitchLimit', '上下の範囲(度)', 1], ['limitKnee', '抑え始める所(範囲の割合)', 0.05], ['chinShadow', '顎の下に足す影', 0.05],
     ['bodyBreath', '胴体・衣装の呼吸(0 で固定)', 0.1], ['headBreath', '頭の呼吸', 0.1]]],
+  ['体の呼吸(E9。0 で動かさない)', [['breathDepth', '肩・胸が上がる量', 0.1], ['breathSwell', '胸の膨らみ', 0.002], ['chestSway', '胸がついてくる揺れ', 0.05],
+    ['chestSoft', '胸の柔らかさ(Hz。小さいほど遅れる)', 0.05], ['shoulderFollow', '肩が首についてくる割合', 0.05],
+    ['chestX', '胸の中心 横(顔の幅の割合)', 0.01], ['chestY', '胸の中心 高さ(首の下端から)', 0.01], ['chestSize', '胸の範囲の半径', 0.01]]],
   ['瞳', [['gazeAuto', '移動量を目の形から決める', 1], ['gazeX', '視線の強さ 左右', 0.1], ['gazeY', '視線の強さ 上下', 0.1], ['eyeSphere', '眼球の丸みの変形', 0.1],
     ['pupilSize', '瞳孔の大きさ', 0.05], ['pupilExpression', '表情と瞳孔・輝きの連動', 0.1], ['pupilFollow', '瞳孔の追従率', 0.05], ['highlightFollow', 'ハイライトの追従率', 0.05],
     ['highlightX', 'ハイライトの位置 左右', 0.05], ['highlightY', 'ハイライトの位置 上下', 0.05], ['highlightOpacity', 'ハイライトの濃さ', 0.05],

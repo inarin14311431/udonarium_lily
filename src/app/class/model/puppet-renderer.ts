@@ -109,6 +109,7 @@ export class PuppetRenderer {
   private shapeKeyset: ShapeKeys = null; // 多視点の形状キー(研究用)。study.shapes が true のときだけ使う
   private shapeError = '';
   private ears = new Map<string, { roots: number[][], outer: number[], size: number, guessed: boolean }>();
+  private chest = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, full: 0, lagX: 0, lagY: 0, carryX: 0, carryY: 0, tilt: 0, swayX: 0, swayY: 0, ready: false }; // 体の呼吸(E9)の、いまの状態
   private seamList: Map<PuppetLayer, Seam[]> = null; // 髪の水平な境目(study.seams のとき、はじめに作る)
   private stitching = false;
   private plainImages: ImageBitmap[] = null; // 境目の下の毛束を上へ延ばす前の絵(study.seams を切ったら戻す)
@@ -355,6 +356,7 @@ export class PuppetRenderer {
       }
     }
     this.swing(m, view);
+    this.breathe(m, view);
     // 構図: zoom 0 で全体、1 で顔のアップ
     let target = this.frame = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
     gl.begin(canvas.width, canvas.height, target.scale, target.x, target.y);
@@ -606,9 +608,90 @@ export class PuppetRenderer {
     };
   }
 
+  // 呼吸・髪の揺れ・顔の向き・首の傾き。体の呼吸(E9)は、その上に重ねる
+  private warp(x: number, y: number, role: PuppetRole, m: Parameters, view: PuppetView, out: number[], layer: PuppetLayer = null, side: string = layer?.side) {
+    this.warpPart(x, y, role, m, view, out, layer, side);
+    if (this.breathing) this.carry(x, y, (layer?.group ?? defaultGroup(role)) === 'body', out);
+  }
+
+  // ---- 体の呼吸(E9) ----
+
+  private get breathing(): boolean {
+    let s = this.study;
+    return !!(s.breathDepth || s.breathSwell || s.chestSway || s.shoulderFollow);
+  }
+
+  // 胸と腰の位置(顔の幅から決める)。胸は左右の中心と半径、肩は首の下端、腰から下は動かさない
+  get chestGuide(): { centers: number[][], r: number, shoulder: number, waist: number } {
+    let w = this.headBounds.w, cx = this.neck.x + this.neck.w / 2, shoulder = this.neck.y + this.neck.h, s = this.study;
+    let cy = shoulder + s.chestY * w;
+    return { centers: [[cx - s.chestX * w, cy], [cx + s.chestX * w, cy]], r: s.chestSize * w, shoulder: shoulder, waist: shoulder + 2 * w };
+  }
+
+  // 肩から上は 1、腰で 0
+  private lifted(y: number, guide = this.chestGuide): number {
+    return y <= guide.shoulder ? 1 : 1 - smooth((y - guide.shoulder) / Math.max(1, guide.waist - guide.shoulder));
+  }
+
+  // 1コマごとに、呼吸の位置と、胸のばねを進める
+  private breathe(m: Parameters, view: PuppetView) {
+    if (!this.breathing) { this.chest.ready = false; return; }
+    let s = this.study, c = this.chest, u = this.unit, guide = this.chestGuide;
+    let inhale = -Math.sin(view.time * 1.6); // 頭の呼吸(headBreath)と同じ周期・向き。正で吸う(上がる)
+    let yaw = m.yaw * this.yawMax * DEGREE, pitch = m.pitch * this.pitchMax * DEGREE;
+    c.carryX = s.shoulderFollow * yaw * 0.5 * u;
+    c.carryY = -s.breathDepth * u * inhale + s.shoulderFollow * Math.max(0, pitch) * 0.15 * u;
+    c.tilt = s.shoulderFollow * 0.2 * (m.roll || 0);
+    let dt = Number.isFinite(view.delta) ? Math.min(0.1, Math.max(0, view.delta)) : 0.033;
+    // 胸の膨らみは、肩より少し遅れる
+    c.full = c.ready ? c.full + (inhale - c.full) * (1 - Math.exp(-dt / 0.35)) : inhale;
+    // 胸の中心が動く先。ばねで追わせ、遅れと行き過ぎの分を揺れにする
+    let weight = this.lifted(guide.centers[0][1], guide), ax = c.carryX * weight, ay = c.carryY * weight;
+    if (!c.ready) { c.x = c.lagX = ax; c.y = c.lagY = ay; c.vx = c.vy = 0; c.ready = true; }
+    // 呼吸はゆっくりなので、ばねだけでは遅れが見えない。柔らかさに合わせた遅れでも追わせる
+    let follow = 1 - Math.exp(-dt * Math.max(0.3, s.chestSoft) / 0.6);
+    c.lagX += (ax - c.lagX) * follow;
+    c.lagY += (ay - c.lagY) * follow;
+    let omega = 2 * Math.PI * Math.max(0.3, s.chestSoft), damping = 0.3;
+    for (let left = dt; 0 < left; left -= 1 / 120) {
+      let h = Math.min(left, 1 / 120);
+      c.vx += (omega * omega * (ax - c.x) - 2 * damping * omega * c.vx) * h;
+      c.vy += (omega * omega * (ay - c.y) - 2 * damping * omega * c.vy) * h;
+      c.x += c.vx * h;
+      c.y += c.vy * h;
+    }
+    let limit = 12 * u; // ばねが暴れても、胸の大きさを超えて動かさない
+    c.swayX = Math.max(-limit, Math.min(limit, (c.x - ax + c.lagX - ax) * s.chestSway));
+    c.swayY = Math.max(-limit, Math.min(limit, (c.y - ay + c.lagY - ay) * s.chestSway));
+  }
+
+  // 肩と一緒に動く分を足す。体のレイヤーには、胸の膨らみと揺れも足す
+  private carry(x: number, y: number, body: boolean, out: number[]) {
+    let c = this.chest, guide = this.chestGuide, w = this.lifted(y, guide);
+    if (c.tilt) {
+      // 首の傾きに合わせて、肩を腰の中心のまわりにわずかに傾ける
+      let px = this.neck.x + this.neck.w / 2, py = guide.waist, a = c.tilt * w, cos = Math.cos(a), sin = Math.sin(a);
+      let dx = out[0] - px, dy = out[1] - py;
+      out[0] = px + dx * cos - dy * sin;
+      out[1] = py + dx * sin + dy * cos;
+    }
+    out[0] += c.carryX * w;
+    out[1] += c.carryY * w;
+    if (!body) return;
+    let swell = this.study.breathSwell * c.full, near = 0;
+    for (let [cx, cy] of guide.centers) {
+      let d = Math.hypot(x - cx, y - cy), g = 1 - smooth(d / Math.max(1, guide.r));
+      out[0] += (x - cx) * swell * g;
+      out[1] += (y - cy) * swell * g;
+      near = Math.max(near, 1 - smooth(d / Math.max(1, guide.r * 1.25)));
+    }
+    out[0] += c.swayX * near;
+    out[1] += c.swayY * near;
+  }
+
   // 呼吸・髪の揺れ・顔の向き・首の傾き
   // layer があれば、そのレイヤーの可動グループ・奥行き・追随率を使う
-  private warp(x: number, y: number, role: PuppetRole, m: Parameters, view: PuppetView, out: number[], layer: PuppetLayer = null, side: string = layer?.side) {
+  private warpPart(x: number, y: number, role: PuppetRole, m: Parameters, view: PuppetView, out: number[], layer: PuppetLayer = null, side: string = layer?.side) {
     let u = this.unit;
     // 可動グループ: BODY は頭を動かしても動かさず、NECK は上端だけ追い、HEAD は頭と一体。役割とは別に上書きできる
     let group = layer?.group ?? defaultGroup(role);

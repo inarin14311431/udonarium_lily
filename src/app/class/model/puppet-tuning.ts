@@ -13,6 +13,15 @@ export interface PuppetTuning {
   chinShadow: number;      // 顎の下に足す影(0〜1)
   bodyBreath: number;      // 胴体・衣装の呼吸(0 で固定、1 で以前と同じ)
   headBreath: number;      // 頭の呼吸の上下(0〜1)
+  // 体の呼吸(E9)。どれも 0 で動かさない(以前と同じ)。肩から上は肩と一緒に動き、腰へ向けて弱める
+  breathDepth: number;     // 息を吸うと肩・胸が上がる量(顔の幅の 1/265 が 1)
+  breathSwell: number;     // 吸うと胸が膨らむ割合
+  chestSway: number;       // 胸が少し遅れてついてくる揺れの強さ
+  chestSoft: number;       // 胸の揺れの柔らかさ(ばねの振動数。Hz。小さいほどゆっくり遅れる)
+  shoulderFollow: number;  // 首を振る・傾けると、肩がわずかについてくる割合
+  chestX: number;          // 胸の中心の位置(首の中心からの横の距離。顔の幅に対する割合)
+  chestY: number;          // 胸の中心の高さ(首の下端からの距離。顔の幅に対する割合)
+  chestSize: number;       // 胸の揺れる範囲の半径(顔の幅に対する割合)
 
   gazeAuto: number;        // 1: 目の形から視線の移動量を決める。0: 顔の幅だけで決める(以前の方式)
   gazeX: number;           // 移動量に掛ける倍率
@@ -45,6 +54,7 @@ export interface PuppetTuning {
 
 export const TUNING: PuppetTuning = {
   yawLimit: 20, pitchLimit: 10, limitKnee: 0.6, chinShadow: 1, bodyBreath: 0, headBreath: 1,
+  breathDepth: 0, breathSwell: 0, chestSway: 0, chestSoft: 1.2, shoulderFollow: 0, chestX: 0.3, chestY: 0.66, chestSize: 0.32,
   gazeAuto: 1, gazeX: 1, gazeY: 1, eyeSphere: 1, pupilSize: 0, pupilExpression: 1, pupilFollow: 1,
   highlightFollow: 0.8, highlightX: 0, highlightY: 0, highlightOpacity: 1, lidFollow: 1, halfGaze: 1,
   mouthMode: 1, mouthAttack: 0.02, mouthRelease: 0.035, mouthNoise: 0.04, mouthSmile: 1, mouthCorner: 1, mouthWidth: 1, jawFollow: 1,
@@ -55,10 +65,12 @@ export const TUNING: PuppetTuning = {
 export const LEGACY_TUNING: Partial<PuppetTuning> = {
   bodyBreath: 1, gazeAuto: 0, eyeSphere: 0, pupilExpression: 0, pupilFollow: 1.05, highlightFollow: 1.1,
   lidFollow: 0, halfGaze: 0, mouthMode: 0, hairCommon: 0, hairLocal: 1, hairRoot: 0,
+  breathDepth: 0, breathSwell: 0, chestSway: 0, shoulderFollow: 0,
 };
 
 export const TUNING_RANGE: { [key in keyof PuppetTuning]: [number, number] } = {
   yawLimit: [0, 45], pitchLimit: [0, 45], limitKnee: [0, 0.95], chinShadow: [0, 1], bodyBreath: [0, 2], headBreath: [0, 2],
+  breathDepth: [0, 6], breathSwell: [0, 0.08], chestSway: [0, 3], chestSoft: [0.3, 4], shoulderFollow: [0, 1], chestX: [0.1, 0.8], chestY: [0, 1.6], chestSize: [0.1, 0.8],
   gazeAuto: [0, 1], gazeX: [0, 4], gazeY: [0, 4], eyeSphere: [0, 2], pupilSize: [-1, 1], pupilExpression: [0, 2], pupilFollow: [0, 1.5],
   highlightFollow: [0, 1.5], highlightX: [-1, 1], highlightY: [-1, 1], highlightOpacity: [0, 1], lidFollow: [0, 2], halfGaze: [0, 1],
   mouthMode: [0, 4], mouthAttack: [0, 0.3], mouthRelease: [0, 0.3], mouthNoise: [0, 0.2], mouthSmile: [0, 1], mouthCorner: [0, 2], mouthWidth: [0.6, 1.4], jawFollow: [0, 2],

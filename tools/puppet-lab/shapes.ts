@@ -179,6 +179,14 @@ export class ShapeStudy {
 
   // 重ね描きと、いまの状態の表示
   draw(context: CanvasRenderingContext2D) {
+    if (this.renderer && checked('chestshow')) {
+      // 体の呼吸(E9)の胸の範囲と、肩(上の線)・腰(下の線。ここから下は動かさない)
+      let pose = this.renderer.pose, ratio = window.devicePixelRatio || 1, guide = this.renderer.chestGuide;
+      let at = (x: number, y: number): [number, number] => [pose.x + x * pose.scale, pose.y + y * pose.scale];
+      context.strokeStyle = '#ff8800'; context.lineWidth = 1.5 * ratio;
+      for (let [x, y] of guide.centers) { context.beginPath(); context.arc(...at(x, y), guide.r * pose.scale, 0, Math.PI * 2); context.stroke(); }
+      for (let y of [guide.shoulder, guide.waist]) { context.beginPath(); context.moveTo(0, at(0, y)[1]); context.lineTo(context.canvas.width, at(0, y)[1]); context.stroke(); }
+    }
     let keys = this.renderer?.shapeKeys;
     if (!keys) { $('kf1now').textContent = ''; return; }
     let pose = this.renderer.pose, ratio = window.devicePixelRatio || 1, on = this.renderer.study.shapes;

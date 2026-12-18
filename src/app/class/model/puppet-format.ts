@@ -101,6 +101,7 @@ export interface PuppetPaint {
 export interface PuppetBone {
   points?: [number, number][];
   stiff?: number;
+  contact?: number; // 肩に乗る所の揺れにくさ(0 ふつう 〜 1 根元から肩に乗る所まではほとんど曲がらない)。省略時は 0
 }
 
 // 目印の点。どれも PSD のキャンバスの座標(px)

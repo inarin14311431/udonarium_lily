@@ -87,6 +87,54 @@ export function bonePoints(bone: PuppetBone, size: { w: number, h: number }): nu
   return 2 <= out.length ? out : null;
 }
 
+// 根元から毛先へ、髪の真ん中を一続きの道筋でたどる。行ごとに、見えている画素のつながった区間のうち、
+// 一つ上の行の真ん中に重なる(無ければいちばん近い)区間を選び、その真ん中を道筋にする。同じ高さに巻いた髪の別の輪が
+// あっても、平均せずに一本の道筋を追う。道筋はならしてから、count 区間に分けた高さで節を取る。座標は PSD の画素
+export function traceCenter(data: { width: number, height: number, data: ArrayLike<number> }, left: number, topOfImage: number,
+  top: number, bottom: number, count: number): number[][] {
+  const STEP = 2;
+  let rows: number[] = [], heights: number[] = [], last: number = null;
+  for (let y = top; y <= bottom; y += STEP) {
+    let py = Math.round(y - topOfImage), runs: number[][] = [];
+    if (0 <= py && py < data.height) {
+      let start = -1;
+      for (let px = 0; px <= data.width; px += STEP) {
+        let solid = px < data.width && 128 <= data.data[(py * data.width + px) * 4 + 3];
+        if (solid && start < 0) start = px;
+        if (!solid && 0 <= start) { runs.push([start, px - STEP]); start = -1; }
+      }
+    }
+    let pick: number[] = null;
+    if (runs.length && last === null) pick = runs.reduce((a, b) => b[1] - b[0] > a[1] - a[0] ? b : a); // 根元はいちばん広い区間
+    else if (runs.length) {
+      let distance = (run: number[]) => last < run[0] ? run[0] - last : run[1] < last ? last - run[1] : 0;
+      pick = runs.reduce((a, b) => distance(b) < distance(a) || distance(b) === distance(a) && b[1] - b[0] > a[1] - a[0] ? b : a);
+      if (data.width / 4 < distance(pick)) pick = null; // 離れすぎた区間には飛ばない
+    }
+    if (pick) last = (pick[0] + pick[1]) / 2;
+    if (last !== null) { rows.push(last); heights.push(y); }
+  }
+  if (!rows.length) return Array.from({ length: count + 1 }, (_, k) => [Math.round(left + data.width / 2), Math.round(top + (bottom - top) * k / count)]);
+  // ならす(節の間の半分ほどの幅で平均)
+  let half = Math.max(1, Math.round((bottom - top) / (4 * count * STEP))), smooth: number[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    let from = Math.max(0, i - half), to = Math.min(rows.length - 1, i + half), sum = 0;
+    for (let j = from; j <= to; j++) sum += rows[j];
+    smooth.push(sum / (to - from + 1));
+  }
+  let out: number[][] = [];
+  for (let k = 0; k <= count; k++) {
+    let y = top + (bottom - top) * k / count, i = Math.min(rows.length - 1, Math.max(0, Math.round((y - heights[0]) / STEP)));
+    out.push([Math.round(left + smooth[i]), Math.round(y)]);
+  }
+  return out;
+}
+
+export function boneContact(bone: PuppetBone): number {
+  let contact = bone?.contact;
+  return typeof contact === 'number' && Number.isFinite(contact) ? Math.min(1, Math.max(0, contact)) : 0;
+}
+
 export function boneStiff(bone: PuppetBone): number {
   let stiff = bone?.stiff;
   return typeof stiff === 'number' && Number.isFinite(stiff) ? Math.min(1, Math.max(0, stiff)) : 0.5;
@@ -159,7 +207,7 @@ const SEAM_PAD = 3;
 interface Seam { upper: PuppetLayer; y: number; x0: number; x1: number; } // 水平な境目: upper の絵の下端 = このレイヤーの絵の上端(y)、x0〜x1 で重なる
 interface Strand { x: number; y: number; dx: number; dy: number; length: number; phase: number; root: Swing; tip: Swing; chain?: Chain; }
 // 節のある骨(layer.bone)。xs・ys は節の位置(上から下へ)、auto は絵の中心線から決めた位置。th・px・py は、いまの節ごとの曲がり(累積の角度)と位置
-interface Chain { layer: PuppetLayer; xs: number[]; ys: number[]; auto: number[][]; swings: Swing[]; stiff: number; th: number[]; px: number[]; py: number[]; }
+interface Chain { layer: PuppetLayer; xs: number[]; ys: number[]; auto: number[][]; swings: Swing[]; stiff: number; contact: number; th: number[]; px: number[]; py: number[]; }
 interface Swing { angle: number; speed: number; }
 interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; window?: PuppetWindow; }
 // 視点別素材の1枚。states は、補正の有無ごとに用意した網目(upload の後、使うときに作る)
@@ -1672,26 +1720,28 @@ export class PuppetRenderer {
     let points = given || auto;
     if (points.length < 2) return null;
     return {
-      layer: layer, xs: points.map(p => p[0]), ys: points.map(p => p[1]), auto: auto, stiff: boneStiff(layer.bone),
+      layer: layer, xs: points.map(p => p[0]), ys: points.map(p => p[1]), auto: auto, stiff: boneStiff(layer.bone), contact: boneContact(layer.bone),
       swings: points.slice(1).map(() => ({ angle: 0, speed: 0 })), th: points.map(() => 0), px: points.map(p => p[0]), py: points.map(p => p[1]),
     };
   }
 
-  // 高さごとの、見えている画素の横の真ん中(巻いた髪でも、絵の通りに骨が通る)
+  // 肩に乗る所の下端: 首の下端から顔の幅の半分下までは肩に乗っているとみなし、そこから顔の幅の 0.7 倍かけて離れる。[離れ始め, 離れ終わり]
+  get shoulderBand(): number[] {
+    let line = this.neck.y + this.neck.h, w = this.headBounds.w;
+    return [line + 0.5 * w, line + 1.2 * w];
+  }
+
+  // 肩に乗る所より上は 1(根元から肩まで、髪は頭と肩に支えられる)、肩から離れると 0
+  private onShoulder(y: number): number {
+    let [c, d] = this.shoulderBand;
+    return 1 - smooth((y - c) / Math.max(1, d - c));
+  }
+
+  // 根元から毛先へ、一続きの道筋で通した髪の真ん中(巻いた髪でも、絵の通りに骨が通る)
   private centerline(layer: PuppetLayer, top: number, bottom: number, count: number): number[][] {
-    let data = pixels(this.images[this.layers.indexOf(layer)]), band = (bottom - top) / (2 * count), out: number[][] = [];
-    for (let k = 0; k <= count; k++) {
-      let y = top + (bottom - top) * k / count, from = Math.max(top, y - band), to = Math.min(bottom, y + band), sum = 0, total = 0;
-      for (let py = Math.max(0, Math.floor(from - layer.y)); data && py < Math.min(data.height, Math.ceil(to - layer.y)); py += 2) {
-        for (let px = 0; px < data.width; px += 2) {
-          let alpha = data.data[(py * data.width + px) * 4 + 3];
-          if (alpha < 128) continue;
-          sum += px; total++;
-        }
-      }
-      out.push([Math.round(total ? layer.x + sum / total : layer.x + layer.w / 2), Math.round(y)]);
-    }
-    return out;
+    let data = pixels(this.images[this.layers.indexOf(layer)]);
+    return data ? traceCenter(data, layer.x, layer.y, top, bottom, count)
+      : Array.from({ length: count + 1 }, (_, k) => [Math.round(layer.x + layer.w / 2), Math.round(top + (bottom - top) * k / count)]);
   }
 
   // いまの節の曲がりと位置を求める。根元の節から順に、角度を足しながらつないでいく。毛先が離れすぎたら、全体を弱める
@@ -1699,7 +1749,9 @@ export class PuppetRenderer {
     let layer = chain.layer, n = chain.ys.length - 1;
     let amount = (SWAY[layer.role] || 1) * this.study.hairLocal * this.study.hairSway * Math.min(2, Math.max(0, layer.swing ?? 1));
     let th = [0];
-    for (let i = 0; i < n; i++) th.push(th[i] + (chain.swings[i].angle + Math.sin(time * 1.3 + phase + i * 0.7) * 0.006) * amount);
+    // 根元から肩に乗る所までは曲がりにくくする(その下の毛先は、そこから揺れる)
+    for (let i = 0; i < n; i++) th.push(th[i] + (chain.swings[i].angle + Math.sin(time * 1.3 + phase + i * 0.7) * 0.006) * amount
+      * (1 - chain.contact * this.onShoulder((chain.ys[i] + chain.ys[i + 1]) / 2)));
     let place = (scale: number) => {
       chain.px[0] = chain.xs[0]; chain.py[0] = chain.ys[0];
       for (let i = 0; i < n; i++) {

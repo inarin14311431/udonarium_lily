@@ -1,4 +1,4 @@
-import { bonePoints, boneStiff, paintedFollow, HAIR_WEIGHTS, headFollow, labSettingsOf, marksOf } from './puppet-renderer';
+import { boneContact, bonePoints, boneStiff, paintedFollow, traceCenter, HAIR_WEIGHTS, headFollow, labSettingsOf, marksOf } from './puppet-renderer';
 
 describe('puppet-renderer headFollow', () => {
   const pivotY = 800;      // 顎の高さ
@@ -90,5 +90,32 @@ describe('puppet-renderer paintedFollow', () => {
     expect(paintedFollow({ ...layer, paint }, 150, 250, 0.4)).toBeCloseTo(0.5, 5);
     let half = { cols: 1, rows: 1, value: [1, 1, 1, 1], amount: [0.5, 0.5, 0.5, 0.5] };
     expect(paintedFollow({ ...layer, paint: half }, 150, 250, 0.4)).toBeCloseTo(0.7, 5);
+  });
+});
+
+describe('puppet-renderer traceCenter', () => {
+  // 幅 w・高さ h の画像に、行ごとに不透明な区間を置く
+  const image = (w: number, h: number, runs: (y: number) => number[][]) => {
+    let data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let [a, b] of runs(y)) for (let x = a; x <= b; x++) data[(y * w + x) * 4 + 3] = 255;
+    return { width: w, height: h, data };
+  };
+  it('同じ高さに別の輪があっても、平均せずに一本の道筋を追う', () => {
+    // 左の帯(x 10〜20)が上から下まで続き、下半分には右に別の輪(x 80〜90)がある
+    let data = image(100, 100, y => y < 50 ? [[10, 20]] : [[10, 20], [80, 90]]);
+    let points = traceCenter(data, 0, 0, 0, 99, 4);
+    expect(points.length).toBe(5);
+    for (let [x] of points) expect(Math.abs(x - 15)).toBeLessThan(3);
+  });
+  it('斜めに流れる髪は、高さごとにずれていく', () => {
+    let data = image(100, 100, y => [[Math.round(y * 0.6), Math.round(y * 0.6) + 10]]);
+    let points = traceCenter(data, 1000, 2000, 2000, 2099, 2);
+    expect(points[0][1]).toBe(2000);
+    expect(points[2][0] - points[0][0]).toBeGreaterThan(40);
+  });
+  it('肩に乗る所の揺れにくさは 0〜1、省略時は 0', () => {
+    expect(boneContact(undefined)).toBe(0);
+    expect(boneContact({ contact: 2 })).toBe(1);
+    expect(boneContact({ contact: 0.4 })).toBe(0.4);
   });
 });

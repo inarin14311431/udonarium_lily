@@ -65,6 +65,11 @@ export class LayerEditor {
       else delete layer.bone;
     });
     input('lstiff').oninput = () => this.write(layer => { if (layer.bone) layer.bone = { ...layer.bone, stiff: Number(input('lstiff').value) }; });
+    input('lcontact').oninput = () => this.write(layer => {
+      if (!layer.bone) return;
+      layer.bone = { ...layer.bone, contact: Number(input('lcontact').value) };
+      if (!layer.bone.contact) delete layer.bone.contact;
+    });
     $('lboneauto').onclick = () => this.write(layer => { if (layer.bone) { layer.bone = { ...layer.bone }; delete layer.bone.points; } });
     input('lframe').addEventListener('change', () => this.show());
     // 骨の節をつかむ(補正の制御点の編集より先に受け取る)
@@ -136,6 +141,7 @@ export class LayerEditor {
     ($('lbone') as HTMLSelectElement).disabled = !bone;
     $('lbonebox').style.display = layer.bone && bone ? '' : 'none';
     set('lstiff', layer.bone?.stiff ?? 0.5);
+    set('lcontact', layer.bone?.contact ?? 0);
     let head = this.renderer?.landmarks.head;
     $('lbonehint').textContent = !bone ? '骨は「毛束として揺れる」ときだけ使います'
       : layer.bone ? (layer.bone.points ? '節の位置: 動かした' : '節の位置: 自動(髪の真ん中)')
@@ -230,6 +236,7 @@ export class LayerEditor {
       if (typeof item.swing === 'number' && Number.isFinite(item.swing)) layer.swing = clamp(item.swing, 0, 2);
       if (item.bone && typeof item.bone === 'object') {
         let bone: PuppetLayer['bone'] = { stiff: clamp(Number.isFinite(item.bone.stiff) ? item.bone.stiff : 0.5, 0, 1) };
+        if (Number.isFinite(item.bone.contact) && 0 < item.bone.contact) bone.contact = clamp(item.bone.contact, 0, 1);
         if (Array.isArray(item.bone.points)) bone.points = item.bone.points.filter((p: any) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
         layer.bone = bone;
       } else if (item.bone === null) delete layer.bone;
@@ -267,6 +274,15 @@ export class LayerEditor {
     let bone = this.picked.bone && this.renderer.boneOf(this.picked);
     if (!bone) return;
     let to = ([x, y]: number[]): [number, number] => [pose.x + x * pose.scale, pose.y + y * pose.scale];
+    if (this.picked.bone.contact) {
+      // 肩に乗る高さ(効きが 1 の所を濃く)
+      let [c, d] = this.renderer.shoulderBand, x0 = pose.x + this.picked.x * pose.scale, w = this.picked.w * pose.scale;
+      let y = (v: number) => pose.y + v * pose.scale, a = this.picked.y, alpha = 0.22 * this.picked.bone.contact;
+      let fill = context.createLinearGradient(0, y(a), 0, y(d));
+      let stop = (v: number) => Math.min(1, Math.max(0, (v - a) / Math.max(1, d - a)));
+      fill.addColorStop(0, `rgba(255,220,60,${alpha})`); fill.addColorStop(stop(c), `rgba(255,220,60,${alpha})`); fill.addColorStop(1, 'rgba(255,220,60,0)');
+      context.fillStyle = fill; context.fillRect(x0, y(a), w, y(d) - y(a));
+    }
     let path = (points: number[][], dashed: boolean) => {
       context.strokeStyle = BONE_COLOR; context.lineWidth = (dashed ? 1.5 : 3) * ratio;
       context.setLineDash(dashed ? [5 * ratio, 4 * ratio] : []);

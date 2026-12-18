@@ -112,6 +112,7 @@ export class PuppetRenderer {
   private chest = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, full: 0, lagX: 0, lagY: 0, carryX: 0, carryY: 0, tilt: 0, swayX: 0, swayY: 0, ready: false }; // 体の呼吸(E9)の、いまの状態
   private seamList: Map<PuppetLayer, Seam[]> = null; // 髪の水平な境目(study.seams のとき、はじめに作る)
   private stitching = false;
+  private featureCache: { key: string, value: { eyes: { x: number, excess: number[] }[], face: number[], ears: { [side: string]: number[] } } } = null; // 目に合わせる量(study.hairFeature・earNear)
   private earGrids: { side: string, x0: number, y0: number, step: number, w: number, h: number, weight: Float32Array }[] = null; // 耳に重なる重み(study.hairEar)
   private plainImages: ImageBitmap[] = null; // 境目の下の毛束を上へ延ばす前の絵(study.seams を切ったら戻す)
   private holeSamples: { layer: PuppetLayer, x: number, y: number }[] = null; // 中立の髪の芯の点(穴の検査用) // 耳の付け根など(形状キーを入れたときに作る)
@@ -126,11 +127,13 @@ export class PuppetRenderer {
   // earMode・earKeep・earLeast: 耳の写し方(puppet-shape.ts の earMap)。hairFollow: 髪の頭への追随を、毛束の根元〜毛先の重み(hairWeights)で決める
   readonly study: PuppetTuning & { keyforms: boolean, solo: string, views: boolean, limit: boolean, hairBase: boolean, shapes: boolean, shapeHair: number, shapeMethod: number,
     only: '' | 'face' | 'neck' | 'nohair' | 'body', earMode: number, earKeep: number, earLeast: number, hairFollow: boolean, hairWeights: HairWeights,
-    earLock: number, earDepth: number, earFar: number, hairEar: boolean, hairStick: number, seams: boolean, seamReach: number, backDepth: number, hide: string };
+    earLock: number, earDepth: number, earFar: number, hairEar: boolean, hairStick: number, hairFeature: number, earNear: number, seams: boolean, seamReach: number, backDepth: number, hide: string };
   // E8.2(研究用): earLock・earDepth は奥の耳の付け根を留める率・顔の下へ滑らせる量(puppet-shape.ts の EarTuning)。earFar 1 で、奥の耳を向きの角度で決める(左右対称。0 は縮み具合 = E8.1)。
   // seams: 髪のレイヤーを水平に切り分けた境目(上のレイヤーの絵が終わり、下のレイヤーの絵が始まる所)で、下の毛束の変形を上に合わせる。seamReach はその効く距離(PSD の px)。
   // hairEar: 耳に重なる前髪・横髪は、耳の場(付け根を顔に合わせた後の耳の動き)で動かし、追従率も 1 に寄せる。耳と、耳にかかる毛束がずれないように(E9)
   // hairStick: 髪の追随(hairFollow)のとき、髪が顔より手前にある分の視差(奥行き)を消す割合。1 で、追従率 1 の所は顔・耳の場と同じに動き、斜めで頭から離れない(E9)
+  // hairFeature: 形状キーで目が顔の面より大きく動く分を、顔の上の髪にも足す割合。目の所で 1、顔の輪郭で 0。前髪が目から取り残されて、かつらのようにずれないように(E9)
+  // earNear: 手前の耳を、目の動きに寄せる割合。斜めで、目と手前の耳が離れすぎないように(E9)
   // backDepth: 後ろ髪の奥行き(立体の視差)の倍率。hide: 描かないレイヤーの名前(見える画素を数えるため)
   private sides: Side[] = []; // 視点別素材。study.views が true のときだけ使う
   private unit: number;     // 顔の幅を基準にした大きさ(顔の幅 265px のときに 1)
@@ -180,7 +183,7 @@ export class PuppetRenderer {
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
     this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, shapeHair: 0, shapeMethod: 0, only: '',
       earMode: 0, earKeep: 0.7, earLeast: 0.6, hairFollow: false, hairWeights: { ...HAIR_WEIGHTS },
-      earLock: 0, earDepth: 1, earFar: 0, hairEar: false, hairStick: 0, seams: false, seamReach: 60, backDepth: 1, hide: '', ...tuningOf(this.config) };
+      earLock: 0, earDepth: 1, earFar: 0, hairEar: false, hairStick: 0, hairFeature: 0, earNear: 0, seams: false, seamReach: 60, backDepth: 1, hide: '', ...tuningOf(this.config) };
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
     this.pitchMax = (Number.isFinite(this.config.pitch) ? this.config.pitch : PITCH) * Math.PI / 180;
     for (let layer of this.layers) {
@@ -614,7 +617,74 @@ export class PuppetRenderer {
   // 呼吸・髪の揺れ・顔の向き・首の傾き。体の呼吸(E9)は、その上に重ねる
   private warp(x: number, y: number, role: PuppetRole, m: Parameters, view: PuppetView, out: number[], layer: PuppetLayer = null, side: string = layer?.side) {
     this.warpPart(x, y, role, m, view, out, layer, side);
+    if (this.shaping && (this.study.hairFeature || this.study.earNear) && (role === 'ear' || HAIR.has(role) && role !== 'hairBack')) this.followFeatures(x, y, role, side, m, view, layer, out);
     if (this.breathing) this.carry(x, y, (layer?.group ?? defaultGroup(role)) === 'body', out);
+  }
+
+  // ---- 目に合わせる(E9。研究用) ----
+
+  // 形状キーでは、目が顔の面(輪郭の場)より大きく動く。その差を、顔の上の髪と手前の耳にも足す
+  private followFeatures(x: number, y: number, role: PuppetRole, side: string, m: Parameters, view: PuppetView, layer: PuppetLayer, out: number[]) {
+    let f = this.featureMotion(m, view);
+    if (!f) return;
+    if (role === 'ear') {
+      let ear = f.ears[side];
+      if (ear) { out[0] += ear[0]; out[1] += ear[1]; }
+      return;
+    }
+    let shift = [0, 0], amount = this.study.hairFeature;
+    let [left, right] = f.eyes, [x0, x1] = f.face;
+    if (amount && left && right && x0 < x && x < x1) {
+      let a: number[], t: number;
+      if (x <= left.x) { a = left.excess; t = smooth((x - x0) / Math.max(1, left.x - x0)); }
+      else if (right.x <= x) { a = right.excess; t = smooth((x1 - x) / Math.max(1, x1 - right.x)); }
+      else { let k = (x - left.x) / Math.max(1, right.x - left.x); a = [left.excess[0] + (right.excess[0] - left.excess[0]) * k, left.excess[1] + (right.excess[1] - left.excess[1]) * k]; t = 1; }
+      shift = [a[0] * t * amount, a[1] * t * amount];
+    }
+    // 耳に重なる髪は耳と同じだけ
+    let onEar = this.study.hairEar ? this.earWeight(x, y) : null;
+    if (onEar) {
+      let ear = f.ears[onEar.side] ?? [0, 0]; // 奥の耳は足さない(0)。どちらでも耳に寄せるので、向きが変わる所でつながる
+      shift[0] += (ear[0] - shift[0]) * onEar.w;
+      shift[1] += (ear[1] - shift[1]) * onEar.w;
+    }
+    let follow = layer?.follow ?? 1;
+    out[0] += shift[0] * follow;
+    out[1] += shift[1] * follow;
+  }
+
+  // いまの角度で、左右の目が顔の面より余分に動く量(excess)と、手前の耳に足す量。角度ごとに一度だけ求める
+  private featureMotion(m: Parameters, view: PuppetView): { eyes: { x: number, excess: number[] }[], face: number[], ears: { [side: string]: number[] } } {
+    let key = m.yaw + ',' + m.pitch + ',' + m.roll + ',' + this.study.earNear + ',' + this.study.earMode + ',' + this.shaping;
+    if (this.featureCache?.key === key) return this.featureCache.value;
+    let face = this.layers.find(layer => !layer.hidden && layer.role === 'face');
+    let value: { eyes: { x: number, excess: number[] }[], face: number[], ears: { [side: string]: number[] } } = null;
+    if (face) {
+      let eyes = ['L', 'R'].map(side => {
+        let eye = this.layers.find(layer => !layer.hidden && layer.role === 'eyeWhite' && layer.side === side);
+        if (!eye) return null;
+        let cx = eye.x + eye.w / 2, cy = eye.y + eye.h / 2, at = [0, 0], plain = [0, 0];
+        this.warpPart(cx, cy, eye.role, m, view, at, eye);
+        this.warpPart(cx, cy, 'face', m, view, plain, face);
+        return { x: cx, y: cy, excess: [at[0] - plain[0], at[1] - plain[1]] };
+      }).sort((a, b) => (a?.x ?? 0) - (b?.x ?? 0));
+      let ears: { [side: string]: number[] } = {};
+      for (let side of ['L', 'R']) {
+        let ear = this.layers.find(layer => !layer.hidden && layer.role === 'ear' && layer.side === side);
+        let eye = this.layers.find(layer => !layer.hidden && layer.role === 'eyeWhite' && layer.side === side);
+        if (!ear || !eye || !this.study.earNear) continue;
+        let ex = eye.x + eye.w / 2, ey = eye.y + eye.h / 2, rx = ear.x + ear.w / 2, ry = ear.y + ear.h / 2;
+        let eyeAt = [0, 0], earAt = [0, 0];
+        this.warpPart(ex, ey, eye.role, m, view, eyeAt, eye);
+        this.warpPart(rx, ry, 'ear', m, view, earAt, ear);
+        // 横だけ。目が耳から離れていく側(手前の耳)だけ(向きが変わる所で 0 を通るので、つながる)
+        let dx = (eyeAt[0] - ex) - (earAt[0] - rx);
+        if ((rx < ex) === (0 < dx)) ears[side] = [dx * this.study.earNear, 0];
+      }
+      value = { eyes: eyes[0] && eyes[1] ? eyes : [null, null], face: [face.x, face.x + face.w], ears: ears };
+    }
+    this.featureCache = { key: key, value: value };
+    return value;
   }
 
   // ---- 体の呼吸(E9) ----

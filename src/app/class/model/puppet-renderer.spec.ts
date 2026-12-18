@@ -1,4 +1,4 @@
-import { headFollow } from './puppet-renderer';
+import { HAIR_WEIGHTS, headFollow, labSettingsOf } from './puppet-renderer';
 
 describe('puppet-renderer headFollow', () => {
   const pivotY = 800;      // 顎の高さ
@@ -26,5 +26,23 @@ describe('puppet-renderer headFollow', () => {
   it('体は頭の動きに追随しない', () => {
     expect(headFollow('body', pivotY - 100, pivotY, neckBottomY)).toBe(0);
     expect(headFollow('body', neckBottomY + 200, pivotY, neckBottomY)).toBe(0);
+  });
+});
+
+describe('puppet-renderer labSettingsOf', () => {
+  it('無ければ何も変えない', () => {
+    expect(labSettingsOf(undefined)).toEqual({});
+    expect(labSettingsOf(null)).toEqual({});
+  });
+
+  it('知っている項目だけを、範囲に収めて読む', () => {
+    let out = labSettingsOf({ shapes: true, earMode: 2.7, hairStick: 3, earLeast: 0, seams: 'yes', solo: 'face', hairWeights: { side: 0.5, front: 9 } } as any);
+    expect(out['shapes']).toBeTrue();
+    expect(out['earMode']).toBe(3);
+    expect(out['hairStick']).toBe(1);
+    expect(out['earLeast']).toBe(0.2);
+    expect('seams' in out).toBeFalse();
+    expect('solo' in out).toBeFalse();
+    expect(out['hairWeights']).toEqual({ ...HAIR_WEIGHTS, side: 0.5, front: 1 });
   });
 });

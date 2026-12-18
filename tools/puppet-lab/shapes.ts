@@ -1,7 +1,7 @@
 // 試験ページの「多視点形状(KF1)」欄。形状キーの JSON の照合と適用、9方向・走査、制御点と検査用の三角形の重ね描き。
-// 計算は src/app/class/model/puppet-shape.ts。研究用なので、ユドナリウム本体には入れない。
+// 計算は src/app/class/model/puppet-shape.ts。この欄の設定は「.p2d を書き出す」で config.lab に入り、ユドナリウム本体でも同じ動きになる。
 import { FaceMotion } from '../../src/app/class/model/face-motion';
-import { Puppet } from '../../src/app/class/model/puppet-format';
+import { Puppet, PuppetLabSettings } from '../../src/app/class/model/puppet-format';
 import { HAIR_WEIGHTS, PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { parseShapeKeys } from '../../src/app/class/model/puppet-shape';
 
@@ -13,6 +13,14 @@ const TUNING: [string, string][] = [['earMode', 'kf1ear'], ['earKeep', 'kf1earke
   ['root', 'kf1wroot'], ['front', 'kf1wfront'], ['side', 'kf1wside'], ['back', 'kf1wback'], ['shoulder', 'kf1wshoulder'],
   ['earDepth', 'kf1eardepth'], ['earLock', 'kf1earlock'], ['backDepth', 'kf1backdepth'], ['seamReach', 'kf1seamreach'], ['hairStick', 'kf1hairstick'], ['hairFeature', 'kf1hairfeature'], ['earNear', 'kf1earnear']];
 const FLAGS: [string, string][] = [['hairFollow', 'kf1follow'], ['earFar', 'kf1earfar'], ['seams', 'kf1seams'], ['hairEar', 'kf1hairear']];
+
+// おすすめ設定(カンナ R4 で、9 つの角度とも折れが出ず、髪と耳が頭から離れにくかった値)と、すべて切ったときの値(試験ページの初期値)
+const RECOMMENDED: any = { format: 'p2d-shape-tuning', version: 1, hairFollow: true, earFar: true, seams: true, hairEar: true,
+  earMode: 3, earKeep: 0.7, earLeast: 0.75, root: 1, front: 0.95, side: 0.8, back: 0.45, shoulder: 0.1,
+  earDepth: 1.5, earLock: 0, backDepth: 0.6, seamReach: 60, hairStick: 0.6, hairFeature: 0.85, earNear: 0.5 };
+const PLAIN: any = { format: 'p2d-shape-tuning', version: 1, hairFollow: false, earFar: false, seams: false, hairEar: false,
+  earMode: 0, earKeep: 0.7, earLeast: 0.6, root: 1, front: 0.95, side: 0.8, back: 0.45, shoulder: 0.1,
+  earDepth: 1, earLock: 0, backDepth: 1, seamReach: 60, hairStick: 0, hairFeature: 0, earNear: 0 };
 
 // 耳と髪の調整の JSON か
 export function isShapeTuning(source: any): boolean { return source?.format === 'p2d-shape-tuning'; }
@@ -57,6 +65,13 @@ export class ShapeStudy {
     for (let [, id] of TUNING) $(id).oninput = $(id).onchange = () => this.changed(id);
     for (let [, id] of FLAGS) $(id).onchange = () => this.host.refresh();
     $('kf1hide').onchange = () => this.host.refresh();
+    $('recommend').onclick = () => this.recommend();
+    $('plain').onclick = () => {
+      ($('kf1mode') as HTMLSelectElement).value = '0';
+      this.setControls(PLAIN, 0);
+      this.host.message('すべて切りました(標準の動き)');
+      this.host.refresh();
+    };
     $('kf1save').onclick = () => this.host.download(new Blob([JSON.stringify(this.tuning(), null, 2)], { type: 'application/json' }), 'kf1-tuning.json');
     $('kf1load').onclick = () => $('kf1loadfile').click();
     ($('kf1loadfile') as HTMLInputElement).onchange = async () => {
@@ -81,9 +96,36 @@ export class ShapeStudy {
     return out;
   }
 
-  // 保存した調整を読む。読めない項目は今のまま
-  loadTuning(source: any) {
-    if (!isShapeTuning(source) || source.version !== 1) { this.host.message('耳と髪の調整の JSON ではありません(format: p2d-shape-tuning、version 1)'); return; }
+  // おすすめ設定にする。形状キーが無いと、髪と耳の設定は効かない
+  recommend() {
+    if (!this.renderer) { this.host.message('先に PSD か .p2d を開いてください'); return; }
+    this.setControls(RECOMMENDED, 0);
+    if (this.renderer.shapeKeys) {
+      ($('kf1mode') as HTMLSelectElement).value = '1';
+      this.host.message('おすすめ設定にしました。気になる角度があれば「確認」タブの「角度の格子を作る」で見てください');
+    } else this.host.message('おすすめ設定にしましたが、形状キーが無いので、頭の向きは標準の動きのままです(髪と耳の設定は、形状キーがあるときに効きます)');
+    this.host.refresh();
+  }
+
+  // .p2d に入れる設定(描く範囲・描かないレイヤーは研究用なので入れない)
+  labSettings(): PuppetLabSettings {
+    let now = this.switches;
+    return {
+      shapes: now.shapes, shapeHair: now.shapeHair, earMode: now.earMode, earKeep: now.earKeep, earLeast: now.earLeast, earLock: now.earLock,
+      earDepth: now.earDepth, earFar: now.earFar, earNear: now.earNear, hairFollow: now.hairFollow, hairWeights: { ...now.hairWeights },
+      hairEar: now.hairEar, hairStick: now.hairStick, hairFeature: now.hairFeature, seams: now.seams, seamReach: now.seamReach, backDepth: now.backDepth,
+    };
+  }
+
+  // .p2d に入っていた設定を、つまみに出す
+  private loadLab(lab: PuppetLabSettings) {
+    let weights: any = lab.hairWeights || {};
+    this.setControls({ ...lab, earFar: !!lab.earFar, root: weights.root, front: weights.front, side: weights.side, back: weights.back, shoulder: weights.shoulder }, lab.shapeHair);
+    if (typeof lab.shapes === 'boolean') ($('kf1mode') as HTMLSelectElement).value = lab.shapes ? '1' : '0';
+  }
+
+  // つまみに値を出す。数でない項目・無い項目は今のまま
+  private setControls(source: any, shapeHair: number) {
     for (let [name, id] of TUNING) {
       let input = $(id) as HTMLInputElement, item = source[name];
       if (typeof item !== 'number' || !Number.isFinite(item)) continue;
@@ -92,6 +134,13 @@ export class ShapeStudy {
       if (output) output.textContent = input.value;
     }
     for (let [name, id] of FLAGS) if (typeof source[name] === 'boolean') ($(id) as HTMLInputElement).checked = source[name];
+    if (typeof shapeHair === 'number' && Number.isFinite(shapeHair)) { ($('kf1hair') as HTMLInputElement).value = String(shapeHair); $('kf1hairvalue').textContent = String(shapeHair); }
+  }
+
+  // 保存した調整を読む。読めない項目は今のまま
+  loadTuning(source: any) {
+    if (!isShapeTuning(source) || source.version !== 1) { this.host.message('耳と髪の調整の JSON ではありません(format: p2d-shape-tuning、version 1)'); return; }
+    this.setControls(source, null);
     this.host.message('耳と髪の調整を読み込みました');
     this.host.refresh();
   }
@@ -133,6 +182,9 @@ export class ShapeStudy {
     else if (this.source) this.apply(this.source, psd, manifest);
     else this.notes = '';
     if (renderer.shapeKeys && ($('kf1mode') as HTMLSelectElement).value !== '1' && !puppet.header.shapes) ($('kf1mode') as HTMLSelectElement).value = '1';
+    // .p2d に設定が入っていれば、それを出す(ユドナリウムでの動きと同じにする)
+    let lab = puppet.header.config?.lab;
+    if (lab) { this.loadLab(lab); this.notes += (this.notes ? ' / ' : '') + '.p2d に入っていた頭の向きの設定を使います'; }
     this.show();
     this.host.refresh();
   }

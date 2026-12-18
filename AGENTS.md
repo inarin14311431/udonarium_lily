@@ -71,13 +71,15 @@ AI(Claude Code など)が編集するときの前提・構成・約束ごとを�
 | `puppet-keyform.ts` | キャラクター固有の角度別の補正(キーフォーム)。標準の変形の後に足す。データが無ければ標準のまま。書き方は `tools/puppet-lab/KEYFORMS.md` |
 | `puppet-view.ts` | 視点別の描画素材(横向き用に描いた顔・鼻)の読み込みと、途中の角度の対応・混ぜ方の計算。**研究用**で、`renderer.study.views` が true のときだけ使う(本体では使わない)。目・口の差分とは別に `header.views` に持つ |
 | `puppet-variant.ts` | 描き込み済みの差分(`mouth__closed`、`eye_L__half` など)を、口と目の開きから選ぶ。口は、次の連続補間が使えないとき(`mouth__closed` が無い、`mouthMode` が 0)だけこちら |
-| `puppet-shape.ts` | 多視点の形状キー(KF1。キャラクター固有の、左右3×上下3の角度での制御点の位置)の読み込み・照合と、途中の角度の形の計算。**研究用**で、`renderer.study.shapes` が true のときだけ、顔・耳・首の向きの変形を汎用の頭の立体の代わりにこれで行う(髪・帽子は従来のまま。`shapeHair` で根元を顔に合わせる)。角度は囲む4キーの双線形、点の間は区分線形(既定)か薄板スプライン。目・眉・口・鼻は局所の枠の1次変換。PSD の SHA-256・キャンバスが合わないデータは拒否して従来の変形に戻す。`header.shapes` に入れると .p2d にも入る(本体の既定では使わない)。E8.1: 耳の写し方 `earMap`(`study.earMode` 0 現行・1 付け根を顔に固定・2 ＋形を保つ・3 ＋奥の耳は縮めずに顔の下へ。付け根は role が attachment の点、無ければ描画器が PSD の顔と耳の重なりから推定)と、髪の追従(`study.hairFollow`。毛束の根元〜毛先で `hairWeights` の重みに移し、顎〜首の下端で肩の重みへ下げる。根元補正も同じ重みで掛け、汎用の頭の回転と二重にしない)。E8.2(研究用・既定は切): 耳の付け根の参考値 `guides`(provenance の `r4_ear_attachment_guides_psd_px`。制御点ではなく、いまの位置は顔の場で決める)、奥の耳を向きの角度で決める `earFar`・顔の下へ滑らせる量 `earDepth`・付け根を留める率 `earLock`、水平に切り分けた毛束の境目合わせ `seams`(下の毛束を上のレイヤーに合わせ、切り口を数 px 不透明に延ばす)、後ろ髪の視差の倍率 `backDepth`、描かないレイヤー `hide`、穴の検査 `holeProbe` |
+| `puppet-shape.ts` | 多視点の形状キー(KF1。キャラクター固有の、左右3×上下3の角度での制御点の位置)の読み込み・照合と、途中の角度の形の計算。**研究用**で、`renderer.study.shapes` が true のときだけ、顔・耳・首の向きの変形を汎用の頭の立体の代わりにこれで行う(髪・帽子は従来のまま。`shapeHair` で根元を顔に合わせる)。角度は囲む4キーの双線形、点の間は区分線形(既定)か薄板スプライン。目・眉・口・鼻は局所の枠の1次変換。PSD の SHA-256・キャンバスが合わないデータは拒否して従来の変形に戻す。`header.shapes` に入れると .p2d にも入る。本体で使うのは、.p2d の `config.lab`(試験ページの「.p2d を書き出す」が入れる、形状キー・髪・耳の設定。`labSettingsOf` で範囲に収めて study へ)で `shapes` が true のときだけ。`config.lab` が無ければ従来の変形のまま。E8.1: 耳の写し方 `earMap`(`study.earMode` 0 現行・1 付け根を顔に固定・2 ＋形を保つ・3 ＋奥の耳は縮めずに顔の下へ。付け根は role が attachment の点、無ければ描画器が PSD の顔と耳の重なりから推定)と、髪の追従(`study.hairFollow`。毛束の根元〜毛先で `hairWeights` の重みに移し、顎〜首の下端で肩の重みへ下げる。根元補正も同じ重みで掛け、汎用の頭の回転と二重にしない)。E8.2(研究用・既定は切): 耳の付け根の参考値 `guides`(provenance の `r4_ear_attachment_guides_psd_px`。制御点ではなく、いまの位置は顔の場で決める)、奥の耳を向きの角度で決める `earFar`・顔の下へ滑らせる量 `earDepth`・付け根を留める率 `earLock`、水平に切り分けた毛束の境目合わせ `seams`(下の毛束を上のレイヤーに合わせ、切り口を数 px 不透明に延ばす)、後ろ髪の視差の倍率 `backDepth`、描かないレイヤー `hide`、穴の検査 `holeProbe` |
 | `puppet-mouth.ts` | 口の差分を、切り替えずに連続でつなぐ計算。差分の絵から、口角・輪郭・歯・舌の境目を列ごとに読み取り、中間の形を作る。奥(口内・舌・下の歯)と手前(上の歯)の2枚の網目に分け、絵を形に合わせてから最大4枚を混ぜる(`puppet-gl.ts` の `drawBlend`)。**見本そのものの形では、絵を動かさない**(差分の絵の品質を保つ)ことを spec で確かめている。読み違えは manifest の `mouth` で直す |
 | `puppet-manifest.ts` | PSD に添える manifest.json(任意)の読み込み。`replace_ids`・`group`(head/neck/body)・`depth`・`follow`・`root_anchor`(毛束の根元)・`sway`(strand/common/none)・`config` |
 
 PSD のレイヤー名の規約(例): `白目_向かって左`、`上まつ毛_向かって右`、`口_上唇ライン`、`前髪`、`顔ベース`。名前から役割を判定するので、新しい部位を足すなら `roleOf` と `DEPTH` の両方を直す。
 
-**試験ページ**: `tools/puppet-lab/`(`node tools/puppet-lab/build.mjs` で `out/index.html` ができる)。本体と同じエンジンで PSD / .p2d を読み、元絵との見比べ・点検・レイヤー一覧・スライダー操作ができる。エンジンを直したら、いくつかの PSD でここで確かめる。
+**試験ページ**: `tools/puppet-lab/`(`node tools/puppet-lab/build.mjs` で `out/index.html` ができる)。本体と同じエンジンで PSD / .p2d を読み、点検・レイヤー一覧・スライダー操作ができる。エンジンを直したら、いくつかの PSD でここで確かめる。
+詳しくない人も使うので、項目名はふだんの言葉にし、何が変わるかの一言を添える。よく使う設定は「おすすめ設定にする」で入り、細かいつまみは「詳しい設定」に畳む。
+レイヤーごとの調整(`PuppetLayer` の `follow`・`depth`・`sway`・`swing`)と頭の向きの設定(`config.lab`)は、「.p2d を書き出す」で .p2d に入り、本体の描画も同じになる。
 
 #### PSD の作り方(2Dの顔の元絵を作る・頼むときの規則)
 

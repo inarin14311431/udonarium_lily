@@ -6,204 +6,306 @@
 <title>2Dの顔 試験ページ(ユドナリウムリリィ)</title>
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; font: 13px/1.5 system-ui, "Yu Gothic UI", sans-serif; background: #1e2227; color: #e6e6e6; display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: 100vh; }
-  main { display: flex; flex-direction: column; min-width: 0; padding: 10px; gap: 8px; }
-  aside { overflow-y: auto; padding: 10px; background: #272c33; border-left: 1px solid #3a414a; }
-  h1 { font-size: 15px; margin: 0; }
+  body { margin: 0; font: 13px/1.5 system-ui, "Yu Gothic UI", sans-serif; background: #1e2227; color: #e6e6e6; display: grid; grid-template-columns: minmax(0, 1fr) 430px; height: 100vh; overflow: hidden; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px; gap: 6px; position: relative; }
+  aside { display: flex; flex-direction: column; min-height: 0; background: #272c33; border-left: 1px solid #3a414a; }
+  h1 { font-size: 15px; margin: 0 6px 0 0; }
   h2 { font-size: 13px; margin: 14px 0 4px; color: #9fc4ff; }
+  h3 { font-size: 13px; margin: 10px 0 2px; color: #cfe0ff; }
   .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   button, select, .file { background: #3a424d; color: inherit; border: 1px solid #55606d; border-radius: 4px; padding: 4px 10px; cursor: pointer; font: inherit; }
   button:hover:not(:disabled), .file:hover { background: #46505d; }
   button:disabled { opacity: .45; cursor: default; }
   button.on { background: #2f6fd1; border-color: #5a9bff; }
-  #views { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-height: 0; }
+  button.main { background: #2f6fd1; border-color: #5a9bff; font-weight: bold; }
+  #views { flex: 1; display: grid; min-height: 0; }
   .view { position: relative; min-height: 0; border: 1px solid #3a414a; border-radius: 4px; overflow: hidden; background: #fff; }
   .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #flat { object-fit: contain; }
-  summary { cursor: pointer; color: #9fc4ff; margin-top: 4px; }
-  #compares { display: none; flex: 1; grid-template-columns: repeat(3, 1fr); gap: 8px; min-height: 0; }
+  #flat { display: none; }
+  summary { cursor: pointer; color: #9fc4ff; margin-top: 6px; }
+  #compares { display: none; flex: 0 0 34%; grid-template-columns: repeat(3, 1fr); gap: 6px; min-height: 0; }
   .comparing #compares { display: grid; }
-  .comparing #views { flex: .6; }
   #overlay { pointer-events: none; touch-action: none; }
   .number { width: 70px; background: #1e2227; color: inherit; border: 1px solid #55606d; border-radius: 4px; padding: 2px 4px; }
   #solo, #target { max-width: 200px; }
-  .row { min-width: 0; }
-  .row select { width: 100%; min-width: 0; }
-  .box { border: 1px solid #3a414a; border-radius: 4px; padding: 6px; margin-top: 6px; }
+  .box { border: 1px solid #3a414a; border-radius: 4px; padding: 8px; margin-top: 6px; }
   .view .cap { position: absolute; left: 6px; top: 4px; z-index: 1; font-size: 11px; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 3px; color: #fff; }
   #status { color: #ffd479; min-height: 1.4em; }
-  .row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 6px; align-items: center; }
+  .row { display: grid; grid-template-columns: 170px 1fr 44px; gap: 6px; align-items: center; min-width: 0; }
   .row input { width: 100%; }
+  .row select { width: 100%; min-width: 0; }
   .row output { text-align: right; font-variant-numeric: tabular-nums; color: #aab; }
   #expressions, #gestures { display: flex; flex-wrap: wrap; gap: 4px; }
   #expressions button { padding: 2px 7px; font-size: 12px; }
   table { border-collapse: collapse; width: 100%; font-size: 12px; }
   th, td { border-bottom: 1px solid #3a414a; padding: 2px 4px; text-align: left; vertical-align: top; word-break: break-all; }
   tr.unknown td { color: #ffb36b; }
+  #layers tr[data-name] { cursor: pointer; }
+  #layers tr.picked td { background: #2f4a73; }
   #notes { margin: 0; padding-left: 18px; color: #ffd479; }
   #notes .ok { color: #8fe08f; list-style: none; margin-left: -18px; }
   .hint { color: #98a2ad; font-size: 12px; }
-  .drop { border: 2px dashed #55606d; border-radius: 6px; padding: 8px; text-align: center; color: #98a2ad; }
-  @media (max-width: 900px) { body { grid-template-columns: 1fr; height: auto; } #views { flex: none; height: 70vh; } }
+  .help { color: #b8c2cc; font-size: 12px; margin: 0 0 6px; }
+  .drop { border: 2px dashed #55606d; border-radius: 6px; padding: 10px; text-align: center; color: #98a2ad; }
+  ol.steps { margin: 4px 0; padding-left: 20px; }
+  ol.steps li { margin: 3px 0; }
+  /* 右の欄のタブ */
+  #tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid #3a414a; }
+  #tabs button { border-radius: 4px 4px 0 0; border-bottom: none; padding: 5px 9px; }
+  #tabs button.on { background: #1e2227; border-color: #5a9bff; }
+  #panes { flex: 1; overflow-y: auto; padding: 10px; }
+  .pane { display: none; }
+  .pane.on { display: block; }
+  /* 角度の格子 */
+  #gridbox { display: none; position: absolute; inset: 8px; z-index: 5; background: #1e2227; border: 1px solid #5a9bff; border-radius: 6px; flex-direction: column; padding: 8px; gap: 6px; }
+  #gridbox.on { display: flex; }
+  #gridwrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  #gridcanvas { max-width: 100%; max-height: 100%; object-fit: contain; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; height: auto; overflow: auto; } #views { flex: none; height: 70vh; } }
 </style>
 </head>
 <body>
 <main>
   <div class="bar">
     <h1>2Dの顔 試験ページ</h1>
-    <label class="file">PSD / .p2d を選ぶ<input id="pick" type="file" accept=".psd,.p2d,.json" multiple hidden></label>
+    <label class="file">PSD / .p2d を開く<input id="pick" type="file" accept=".psd,.p2d,.json" multiple hidden></label>
     <button id="last">前回のファイルを開く</button>
-    <button id="export" disabled title="いまの設定で .p2d を保存します(研究欄の補正と立体の強さも入ります)。素材投稿の「2Dの顔」にそのまま使えます">.p2d を書き出す</button>
+    <button id="flatopen" disabled title="エンジンを通さずに、レイヤーをそのまま重ねた絵を、別のウィンドウで開きます">元絵を別ウィンドウで開く</button>
+    <button id="export" disabled title="いまの設定(おすすめ設定・レイヤーの調整・補正など)を入れて .p2d を保存します。素材投稿の「2Dの顔」にそのまま使えます">.p2d を書き出す</button>
     <button id="shot">いまの絵をPNGで保存</button>
     <span id="fps" class="hint"></span>
   </div>
-  <div id="title" class="hint">ファイルをここへドロップするか、「PSD / .p2d を選ぶ」を押してください</div>
+  <div id="title" class="hint">ファイルをここへドロップするか、「PSD / .p2d を開く」を押してください</div>
   <div id="status"></div>
   <div id="views">
-    <div class="view"><span class="cap">元絵(レイヤーをそのまま重ねたもの)</span><canvas id="flat"></canvas></div>
     <div class="view" id="stagebox"><span class="cap">エンジンの絵(ユドナリウムと同じ描画)</span><canvas id="stage"></canvas><canvas id="overlay"></canvas></div>
   </div>
+  <canvas id="flat"></canvas>
   <div id="compares">
     <div class="view"><span class="cap" id="comparename0"></span><canvas id="compare0"></canvas></div>
     <div class="view"><span class="cap" id="comparename1"></span><canvas id="compare1"></canvas></div>
     <div class="view"><span class="cap" id="comparename2"></span><canvas id="compare2"></canvas></div>
   </div>
+  <div id="gridbox">
+    <div class="bar"><b>角度の格子</b><span id="gridinfo" class="hint"></span><span style="flex:1"></span><button id="gridagain">もう一度作る</button><button id="gridsave">PNGで保存</button><button id="gridclose">閉じる</button></div>
+    <div id="gridwrap"><canvas id="gridcanvas"></canvas></div>
+  </div>
 </main>
 <aside>
-  <div class="drop">PSD か .p2d をページにドロップ<br>manifest.json も一緒に選ぶと、置き換え先や可動グループを指定できます。キーフォーム・視点別素材・調整値の JSON も読めます<br>PSD はこのブラウザの中だけで変換します(送信しません)<div id="manifest" class="hint"></div></div>
-
-  <h2>見た目</h2>
-  <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
-  <label class="row"><span>背景</span><select id="background"><option value="">白</option><option value="#222">黒</option><option value="#8fa6c4">青灰</option><option value="#00b140">緑</option><option value="#ff00ff">マゼンタ</option><option value="checker">市松</option></select><span></span></label>
-  <label><input id="chestshow" type="checkbox"> 体の呼吸の胸の範囲(橙の円)と、肩・腰の線を表示</label>
-  <label><input id="idle" type="checkbox" checked> 待機の揺れ(まばたき・わずかな首振り)</label><br>
-  <label><input id="follow" type="checkbox"> 右の絵の上でマウスを追う(首と目線)</label><br>
-  <label title="口の差分を持つ PSD で、口の開き 0 の閉口ではなく、原画の口(開口笑顔)を描く"><input id="reference" type="checkbox"> 原画の口で描く(差分を使わない)</label>
-
-  <h2>動かす</h2>
-  <div id="sliders"></div>
-  <div class="bar" style="margin-top:6px"><div id="gestures"></div><button id="reset">全部もとに戻す</button></div>
-
-  <h2>多視点形状(KF1)</h2>
-  <div class="box">
-    <div id="kf1status" class="hint">形状キーなし。PSD・manifest.json・形状キーの JSON(schema が 〜-kf1/1)を一緒に選んでください</div>
-    <label class="row"><span>頭の向きの変形</span><select id="kf1mode"><option value="0">現行(E7。汎用の立体)</option><option value="1">KF1(形状キーで顔・耳・首)</option></select><span></span></label>
-    <label class="row"><span>髪の根元を顔に合わせる</span><input id="kf1hair" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1hairvalue">0</output></label>
-    <label class="row"><span>描く範囲</span><select id="kf1only"><option value="">すべて</option><option value="face">顔だけ(髪・帽子・首・体を消す)</option><option value="neck">首だけ</option><option value="nohair">髪を消す</option><option value="body">衣装・体だけ</option></select><span></span></label>
-    <div class="bar" id="kf1dirs" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;max-width:260px"></div>
-    <label class="row"><span>走査</span><select id="kf1scan"><option value="">しない</option><option value="grid">左右と上下を別の周期で</option><option value="roll">首の傾きも足す</option></select><span></span></label>
-    <label><input id="kf1points" type="checkbox"> 制御点(○ 元の位置、● いまの位置。赤 顔、紫 耳、橙 首)</label><br>
-    <label><input id="kf1tris" type="checkbox"> 検査用の三角形(裏返りは赤)</label>
-    <h3 style="margin:8px 0 2px;font-size:13px">耳(E8.1)</h3>
-    <label class="row"><span>耳の写し方</span><select id="kf1ear"><option value="0">A 現行 KF1(耳の3点)</option><option value="1">B 付け根を顔に固定</option><option value="2">C B＋形を保つ</option><option value="3">D C＋奥の耳は顔の下へ</option></select><span></span></label>
-    <label class="row"><span>形を保つ強さ</span><input id="kf1earkeep" type="range" min="0" max="1" step="0.05" value="0.7"><output id="kf1earkeepvalue">0.7</output></label>
-    <label class="row"><span>縮小の下限(面積比)</span><input id="kf1earleast" type="range" min="0.2" max="1" step="0.05" value="0.6"><output id="kf1earleastvalue">0.6</output></label>
-    <label><input id="kf1roots" type="checkbox"> 耳の付け根(◆。白抜きは PSD の重なりからの推定)</label>
-    <h3 style="margin:8px 0 2px;font-size:13px">奥の耳(E8.2。D のとき)</h3>
-    <label><input id="kf1earfar" type="checkbox"> 奥の耳を向きの角度で決める(左右対称。切ると縮み具合で決める = E8.1)</label>
-    <label class="row"><span>顔の下へ滑らせる量</span><input id="kf1eardepth" type="range" min="0" max="2.5" step="0.05" value="1"><output id="kf1eardepthvalue">1</output></label>
-    <label class="row"><span>奥の耳の付け根を留める率</span><input id="kf1earlock" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1earlockvalue">0</output></label>
-    <h3 style="margin:8px 0 2px;font-size:13px">髪の追従(E8.1)</h3>
-    <label><input id="kf1follow" type="checkbox"> 毛束の根元〜毛先で追従率を変える(根元補正は追従率の分だけ)</label>
-    <label class="row"><span>根元・頭頂</span><input id="kf1wroot" type="range" min="0" max="1" step="0.05" value="1"><output id="kf1wrootvalue">1</output></label>
-    <label class="row"><span>前髪の毛先</span><input id="kf1wfront" type="range" min="0" max="1" step="0.05" value="0.95"><output id="kf1wfrontvalue">0.95</output></label>
-    <label class="row"><span>横髪の毛先</span><input id="kf1wside" type="range" min="0" max="1" step="0.05" value="0.8"><output id="kf1wsidevalue">0.8</output></label>
-    <label class="row"><span>後ろ髪の毛先</span><input id="kf1wback" type="range" min="0" max="1" step="0.05" value="0.45"><output id="kf1wbackvalue">0.45</output></label>
-    <label class="row"><span>肩に接する髪</span><input id="kf1wshoulder" type="range" min="0" max="1" step="0.05" value="0.1"><output id="kf1wshouldervalue">0.1</output></label>
-    <label><input id="kf1hairear" type="checkbox"> 耳に重なる前髪・横髪は耳と一緒に動かす(E9)</label>
-    <label class="row"><span>髪の視差を消す割合(斜めで頭から離れない)</span><input id="kf1hairstick" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1hairstickvalue">0</output></label>
-    <label class="row"><span>前髪を目に合わせる(かつらのようにずれない)</span><input id="kf1hairfeature" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1hairfeaturevalue">0</output></label>
-    <label class="row"><span>手前の耳を目に寄せる</span><input id="kf1earnear" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1earnearvalue">0</output></label>
-    <label><input id="kf1weights" type="checkbox"> 追従率を色で表示(赤 100% 〜 青 0%)</label>
-    <h3 style="margin:8px 0 2px;font-size:13px">髪の境目・後ろ髪・穴(E8.2)</h3>
-    <label><input id="kf1seams" type="checkbox"> 水平に切り分けた境目で、下の毛束を上に合わせる(切り口も不透明に延ばす)</label>
-    <label class="row"><span>境目を合わせる距離(px)</span><input id="kf1seamreach" type="range" min="10" max="160" step="5" value="60"><output id="kf1seamreachvalue">60</output></label>
-    <label><input id="kf1seamshow" type="checkbox"> 見つけた境目を表示(紫の線)</label>
-    <label class="row"><span>後ろ髪の奥行き(視差)</span><input id="kf1backdepth" type="range" min="0" max="1.5" step="0.05" value="1"><output id="kf1backdepthvalue">1</output></label>
-    <label class="row"><span>描かないレイヤー</span><select id="kf1hide"><option value="">(すべて描く)</option></select><span></span></label>
-    <label><input id="kf1holes" type="checkbox"> 新しく開いた穴を表示(中立で髪に覆われた芯の点が、透けていたら赤)</label>
-    <div class="bar"><button id="kf1save">設定を JSON で保存</button><button id="kf1load">設定の JSON を読む</button><input id="kf1loadfile" type="file" accept=".json" hidden></div>
-    <div id="kf1now" class="hint"></div>
-    <div class="hint">9方向のボタンと走査は、指定の角度ちょうどにするため「可動範囲を制限する」を外します。網目の裏返りは、下の「網目の検査」で見られます。制御点の表示は首の傾きを含みません</div>
+  <div id="tabs">
+    <button data-tab="start" class="on">はじめに</button>
+    <button data-tab="move">動かす</button>
+    <button data-tab="head">頭の向き</button>
+    <button data-tab="layer">レイヤー</button>
+    <button data-tab="check">確認</button>
+    <button data-tab="mouth">口</button>
+    <button data-tab="expert">上級</button>
   </div>
+  <div id="panes">
 
-  <h2>口の研究</h2>
-  <div class="box">
+  <!-- はじめに -->
+  <section class="pane on" data-pane="start">
+    <div class="drop">PSD か .p2d を、このページにドロップ<br>manifest.json や形状キーの JSON も、一緒に選ぶかドロップしてください<br>PSD はこのブラウザの中だけで変換します(どこにも送りません)<div id="manifest" class="hint"></div></div>
+    <h2>使い方</h2>
+    <ol class="steps">
+      <li><b>開く</b>: PSD(と manifest.json・形状キーの JSON)を開きます</li>
+      <li><b>おすすめ設定</b>: 「頭の向き」タブの「おすすめ設定にする」を押します</li>
+      <li><b>動かして見る</b>: 「動かす」タブのつまみや、「確認」タブの「角度の格子を作る」で、気になる角度を探します</li>
+      <li><b>直す</b>: 気になる髪や耳は「レイヤー」タブで、そのレイヤーだけ動き方を変えます</li>
+      <li><b>書き出す</b>: 上の「.p2d を書き出す」。ユドナリウムに投稿すると、ここで決めた動きになります</li>
+    </ol>
+    <div class="help">絵そのもの(隠れていた部分の描き足し、毛束の重なり)は直せません。気づいたことは PSD を作る側へ伝えてください</div>
+    <h2>点検</h2>
+    <ul id="notes"><li class="hint" style="list-style:none;margin-left:-18px">ファイルを開くと、足りないレイヤーなどをここに出します</li></ul>
+  </section>
+
+  <!-- 動かす -->
+  <section class="pane" data-pane="move">
+    <h2>見た目</h2>
+    <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
+    <label class="row"><span>背景</span><select id="background"><option value="">白</option><option value="#222">黒</option><option value="#8fa6c4">青灰</option><option value="#00b140">緑</option><option value="#ff00ff">マゼンタ(すき間が目立つ)</option><option value="checker">市松(透明が分かる)</option></select><span></span></label>
+    <label><input id="idle" type="checkbox" checked> 待機の動き(まばたき・わずかな首振り)</label><br>
+    <label><input id="follow" type="checkbox"> 絵の上でマウスを追う(首と目線)</label><br>
+    <label><input id="wander" type="checkbox"> 視線と首を、ずっと動かし続ける</label>
+    <h2>首・目・口</h2>
+    <div id="sliders"></div>
+    <div class="bar" style="margin-top:6px"><div id="gestures"></div><button id="reset">全部もとに戻す</button></div>
+    <h2>表情</h2>
+    <div class="help">ボタンで表情を足します。もう一度押すと外れます</div>
+    <label class="row"><span>強さ</span><input id="strength" type="range" min="0" max="100" value="100"><span></span></label>
+    <div id="expressions"></div>
+  </section>
+
+  <!-- 頭の向き(形状キー・髪・耳) -->
+  <section class="pane" data-pane="head">
+    <div class="help">首を横や上下に向けたときの、顔・髪・耳の動き方です。まず「おすすめ設定にする」を押し、気になるところだけ下の詳しい設定で変えてください</div>
+    <div id="kf1status" class="hint">形状キーなし。PSD・manifest.json・形状キーの JSON(schema が 〜-kf1/1)を一緒に選んでください</div>
+    <div class="bar" style="margin:8px 0"><button id="recommend" class="main">おすすめ設定にする</button><button id="plain">すべて切る(標準の動き)</button></div>
+    <label class="row"><span>頭の向きの動かし方</span><select id="kf1mode"><option value="0">標準(立体として回す)</option><option value="1">形状キー(PSD 側で作った各角度の形)</option></select><span></span></label>
+    <div class="hint">形状キーがあると、顔・耳・首は、PSD 側で作った角度ごとの形で動きます</div>
+    <h3>9 方向に向ける</h3>
+    <div class="bar" id="kf1dirs" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;max-width:260px"></div>
+    <label class="row" style="margin-top:4px"><span>自動で首を振り続ける</span><select id="kf1scan"><option value="">しない</option><option value="grid">左右と上下</option><option value="roll">首の傾きも</option></select><span></span></label>
+
+    <details>
+      <summary>詳しい設定: 髪</summary>
+      <label><input id="kf1follow" type="checkbox"> 毛先ほど頭から遅れて動かす(根元は頭と一緒)</label>
+      <label class="row" title="毛束の根元の付いていき方"><span>根元・頭頂</span><input id="kf1wroot" type="range" min="0" max="1" step="0.05" value="1"><output id="kf1wrootvalue">1</output></label>
+      <label class="row"><span>前髪の毛先</span><input id="kf1wfront" type="range" min="0" max="1" step="0.05" value="0.95"><output id="kf1wfrontvalue">0.95</output></label>
+      <label class="row"><span>横髪の毛先</span><input id="kf1wside" type="range" min="0" max="1" step="0.05" value="0.8"><output id="kf1wsidevalue">0.8</output></label>
+      <label class="row"><span>後ろ髪の毛先</span><input id="kf1wback" type="range" min="0" max="1" step="0.05" value="0.45"><output id="kf1wbackvalue">0.45</output></label>
+      <label class="row"><span>肩に触れる髪</span><input id="kf1wshoulder" type="range" min="0" max="1" step="0.05" value="0.1"><output id="kf1wshouldervalue">0.1</output></label>
+      <div class="hint">1 は頭とぴったり一緒、0 は動かない。小さいほど、ふわっと遅れて見えます</div>
+      <label class="row"><span>髪の根元を顔に合わせる</span><input id="kf1hair" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1hairvalue">0</output></label>
+      <div class="hint">上の「毛先ほど遅れて動かす」を切っているときに使う、古い方法です</div>
+      <label class="row"><span>斜めで髪が浮かないようにする</span><input id="kf1hairstick" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1hairstickvalue">0</output></label>
+      <div class="hint">大きいほど、斜め上を向いたときに髪が頭から離れにくくなります。上げすぎると前髪の立体感が減ります</div>
+      <label class="row"><span>前髪を目に合わせる</span><input id="kf1hairfeature" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1hairfeaturevalue">0</output></label>
+      <div class="hint">横を向いたとき、前髪がかつらのように横へずれるのを防ぎます</div>
+      <label class="row"><span>後ろ髪の奥行き</span><input id="kf1backdepth" type="range" min="0" max="1.5" step="0.05" value="1"><output id="kf1backdepthvalue">1</output></label>
+      <div class="hint">小さいほど、横を向いたときに後ろ髪が顔の横からはみ出しにくくなります</div>
+      <label><input id="kf1seams" type="checkbox"> 上下に切り分けた髪のつなぎ目を合わせる</label>
+      <label class="row"><span>つなぎ目を合わせる範囲(px)</span><input id="kf1seamreach" type="range" min="10" max="160" step="5" value="60"><output id="kf1seamreachvalue">60</output></label>
+    </details>
+
+    <details>
+      <summary>詳しい設定: 耳</summary>
+      <label class="row"><span>耳の動かし方</span><select id="kf1ear"><option value="0">A 形状キーのまま</option><option value="1">B 付け根を顔に固定</option><option value="2">C B＋耳の形を保つ</option><option value="3">D C＋奥の耳は顔の下へ隠す(おすすめ)</option></select><span></span></label>
+      <label class="row"><span>耳の形を保つ強さ</span><input id="kf1earkeep" type="range" min="0" max="1" step="0.05" value="0.7"><output id="kf1earkeepvalue">0.7</output></label>
+      <label class="row"><span>耳が縮む限度</span><input id="kf1earleast" type="range" min="0.2" max="1" step="0.05" value="0.6"><output id="kf1earleastvalue">0.6</output></label>
+      <label><input id="kf1earfar" type="checkbox"> 奥の耳の隠れ方を、向きの角度で決める(左右で同じになる)</label>
+      <label class="row"><span>奥の耳を顔の下へ入れる量</span><input id="kf1eardepth" type="range" min="0" max="2.5" step="0.05" value="1"><output id="kf1eardepthvalue">1</output></label>
+      <label class="row"><span>奥の耳の付け根を留める</span><input id="kf1earlock" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1earlockvalue">0</output></label>
+      <label><input id="kf1hairear" type="checkbox"> 耳にかかる髪を、耳と一緒に動かす</label>
+      <label class="row"><span>手前の耳を目に寄せる</span><input id="kf1earnear" type="range" min="0" max="1" step="0.05" value="0"><output id="kf1earnearvalue">0</output></label>
+      <div class="hint">横を向いたとき、手前の耳が目から離れすぎるのを抑えます。上げすぎると網目が折れます(0.5 くらいまで)</div>
+    </details>
+
+    <details>
+      <summary>研究用: 描く範囲・設定ファイル</summary>
+      <label class="row"><span>描く範囲</span><select id="kf1only"><option value="">すべて</option><option value="face">顔だけ</option><option value="neck">首だけ</option><option value="nohair">髪を消す</option><option value="body">衣装・体だけ</option></select><span></span></label>
+      <label class="row"><span>描かないレイヤー</span><select id="kf1hide"><option value="">(すべて描く)</option></select><span></span></label>
+      <div class="bar" style="margin-top:4px"><button id="kf1save">この欄の設定を JSON で保存</button><button id="kf1load">JSON を読む</button><input id="kf1loadfile" type="file" accept=".json" hidden></div>
+      <div class="hint">この欄の設定は、「.p2d を書き出す」と .p2d に入り、ユドナリウムでも同じ動きになります</div>
+    </details>
+    <div id="kf1now" class="hint" style="margin-top:8px"></div>
+  </section>
+
+  <!-- レイヤー -->
+  <section class="pane" data-pane="layer">
+    <div class="help">一つのレイヤーだけ、動き方を変えます。下の一覧から選ぶと、絵の上に水色の枠で示します</div>
+    <label class="row"><span>レイヤー</span><select id="layersel"><option value="">(選んでいません)</option></select><span></span></label>
+    <div id="layerbox" class="box" style="display:none">
+      <div id="layerabout" class="hint"></div>
+      <label class="row"><span>頭への付いていき方</span><input id="lfollow" type="range" min="0" max="1" step="0.05" value="1"><output id="lfollowvalue">1</output></label>
+      <div class="hint">1 は頭とぴったり一緒、0 は首を振っても動きません</div>
+      <label><input id="ldepthon" type="checkbox"> 奥行きを、このレイヤーだけ変える</label>
+      <label class="row"><span>奥行き(手前＋・奥−)</span><input id="lz" type="range" min="-1" max="1" step="0.02" value="0"><output id="lzvalue">0</output></label>
+      <label class="row"><span>丸み(顔の面に沿う量)</span><input id="lbulge" type="range" min="0" max="1.5" step="0.05" value="1"><output id="lbulgevalue">1</output></label>
+      <div class="hint">奥行きは、横を向いたときにどれだけずれるか。手前ほど大きく動き、奥ほど小さく動きます</div>
+      <div id="lswaybox">
+        <label class="row"><span>揺れ方</span><select id="lsway"><option value="strand">毛束として揺れる</option><option value="common">前髪全体と一緒に動く(下地)</option><option value="none">揺れない</option></select><span></span></label>
+        <label class="row"><span>揺れの強さ</span><input id="lswing" type="range" min="0" max="2" step="0.05" value="1"><output id="lswingvalue">1</output></label>
+      </div>
+      <div class="bar" style="margin-top:6px"><button id="lsolo">このレイヤーだけ表示</button><button id="lreset">このレイヤーを開いたときに戻す</button></div>
+    </div>
+    <label style="display:block;margin-top:6px"><input id="lframe" type="checkbox" checked> 選んだレイヤーを枠で示す</label>
+    <div class="bar" style="margin-top:6px"><button id="lsave">レイヤーの調整を JSON で保存</button><button id="lload">JSON を読む</button><input id="lloadfile" type="file" accept=".json" hidden><button id="lresetall">すべて開いたときに戻す</button></div>
+    <div class="hint">変えた値は「.p2d を書き出す」と .p2d に入り、ユドナリウムでも同じ動きになります</div>
+    <h2>レイヤーの一覧(手前が上)</h2>
+    <div class="hint">行を押すと選べます。オレンジは、名前から役割を判定できなかったレイヤーです(ほとんど動きません)</div>
+    <table id="layers"></table>
+  </section>
+
+  <!-- 確認 -->
+  <section class="pane" data-pane="check">
+    <h2>角度の格子</h2>
+    <div class="help">9 つの角度(左右 ±20°・上下 ±10°)の絵を並べ、網目が折れて裏返った所の数も出します。いまの設定と表情で作ります</div>
+    <button id="gridmake" class="main">角度の格子を作る</button>
+    <h2>網目の検査</h2>
+    <div class="help">網目が折れると、絵が裏返ったり、ちぎれたように見えます</div>
+    <button id="scan">45 通りの角度をまとめて検査</button>
+    <div id="scanresult" class="hint"></div>
+    <label><input id="showfold" type="checkbox"> 裏返った所を赤で示す</label><br>
+    <label><input id="showmesh" type="checkbox"> 網目を表示(顔。「1枚だけ表示」のときはそのレイヤー)</label>
+    <div id="foldinfo" class="hint"></div>
+    <h2>重ねて表示</h2>
+    <label><input id="kf1weights" type="checkbox"> 髪の付いていき方を色で(赤 = 頭と一緒 〜 青 = 動かない)</label><br>
+    <label><input id="kf1roots" type="checkbox"> 耳の付け根(◆)</label><br>
+    <label><input id="kf1seamshow" type="checkbox"> 見つけた髪のつなぎ目(紫の線)</label><br>
+    <label><input id="kf1holes" type="checkbox"> 新しく開いた穴(髪の下が透けた所を赤で)</label><br>
+    <label><input id="chestshow" type="checkbox"> 体の呼吸で動く胸の範囲(橙)と、肩・腰の線</label><br>
+    <label><input id="kf1points" type="checkbox"> 形状キーの制御点(○ 元の位置、● いまの位置)</label><br>
+    <label><input id="kf1tris" type="checkbox"> 形状キーの検査用の三角形(裏返りは赤)</label>
+    <h2>並べて比べる</h2>
+    <label><input id="compare" type="checkbox"> 3 つの状態を、同じ動きで並べる</label>
+    <select id="comparemode"><option value="kf1">KF1: 現行・形状キー・髪合わせ</option><option value="kf1b">KF1: E8・改修(耳C)・改修(耳D)</option><option value="kf1ear">KF1 の耳: B・C・D</option><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
+  </section>
+
+  <!-- 口 -->
+  <section class="pane" data-pane="mouth">
     <label class="row"><span>つなぎ方</span><select id="mouthmode">
       <option value="1">描いた差分を連続でつなぐ(形＋絵)</option><option value="0">差分を1枚ずつ切り替える(E6)</option><option value="2">曲線と部品(差分を使わない)</option>
       <option value="3">比較用: 重ねて薄めるだけ</option><option value="4">比較用: 形だけつなぐ(絵は混ぜない)</option></select><span></span></label>
-    <label class="row"><span>開口率(%)</span><input id="mouthopen" type="range" min="0" max="100" step="1" value="0"><output id="mouthopenvalue">0</output></label>
+    <label class="row"><span>開き(%)</span><input id="mouthopen" type="range" min="0" max="100" step="1" value="0"><output id="mouthopenvalue">0</output></label>
     <label class="row"><span>形(不満〜通常〜笑顔)</span><input id="mouthform" type="range" min="-1" max="1" step="0.05" value="0"><output id="mouthformvalue">0</output></label>
-    <label class="row"><span>母音</span><select id="mouthvowel"><option value="aa">あ(開きの順の差分)</option><option value="ih">い</option><option value="ou">う</option><option value="ee">え</option><option value="oh">お</option></select><span></span></label>
+    <label class="row"><span>母音</span><select id="mouthvowel"><option value="aa">あ</option><option value="ih">い</option><option value="ou">う</option><option value="ee">え</option><option value="oh">お</option></select><span></span></label>
     <label class="row"><span>自動で動かす</span><select id="mouthauto"><option value="">しない</option><option value="loop">開閉をゆっくり繰り返す</option><option value="fast">速く開閉する(発話くらい)</option><option value="vowels">あいうえおを続ける</option><option value="talk">話しているように動かす</option></select><span></span></label>
     <label class="row"><span>動きの速さ</span><input id="mouthpace" type="range" min="0.2" max="2" step="0.05" value="1"><output id="mouthpacevalue">1</output></label>
+    <label><input id="reference" type="checkbox"> 原画の口で描く(差分を使わない)</label><br>
     <label><input id="mouthmask" type="checkbox"> 口の中の見える範囲に色を付ける</label><br>
     <label><input id="mouthlines" type="checkbox"> 輪郭・歯・舌の線と、口角・牙の点</label><br>
     <label><input id="mouthmesh" type="checkbox"> 口の網目</label>
     <div id="mouthinfo" class="hint"></div>
     <div id="mouthkeys" class="hint"></div>
-    <div class="hint">口の幅・顎・追いつく速さは、下の「動きの調整値」の「口」にあります。JSON の書き出し・読み込みにも、ここのつなぎ方と一緒に入ります。笑顔で黙っているときは原画の口になるので、閉じた口の笑顔を見るときは「笑顔で黙ったら原画の口」を 0 にしてください</div>
-  </div>
+    <div class="hint">口の幅・顎・追いつく速さは、「上級」タブの「動きの調整値」の「口」にあります。笑顔で黙っているときは原画の口になるので、閉じた口の笑顔を見るときは「笑顔で黙ったら原画の口」を 0 にしてください</div>
+  </section>
 
-  <h2>表情</h2>
-  <label class="row"><span>強さ</span><input id="strength" type="range" min="0" max="100" value="100"><span></span></label>
-  <div id="expressions"></div>
-
-  <h2>研究: 角度別の補正(キーフォーム)と網目の検査</h2>
-  <div id="angleinfo" class="hint"></div>
-  <div class="bar" style="margin-top:4px">
-    <button data-yaw="-1" data-pitch="0">左 最大</button><button data-yaw="0" data-pitch="0">正面</button><button data-yaw="1" data-pitch="0">右 最大</button>
-    <button data-yaw="0" data-pitch="-1">上 最大</button><button data-yaw="0" data-pitch="1">下 最大</button>
-  </div>
-  <label class="row"><span>立体の強さ</span><input id="relief" type="range" min="0" max="2" step="0.05" value="1"><output id="reliefvalue">1.00</output></label>
-  <button id="reliefreset">立体の強さを元に戻す</button>
-  <label class="row" style="margin-top:4px"><span>1枚だけ表示</span><select id="solo"></select><span></span></label>
-  <label><input id="showmesh" type="checkbox"> 網目を表示(顔。1枚だけ表示のときはそのレイヤー)</label><br>
-  <label><input id="showfold" type="checkbox"> 裏返った三角形を赤で表示</label>
-  <div id="foldinfo" class="hint"></div>
-  <button id="scan">45 通りの角度をまとめて検査</button>
-  <div id="scanresult" class="hint"></div>
-  <div class="box">
-    <label><input id="useviews" type="checkbox" disabled> 視点別素材を使う(横向き用に描いた顔・鼻)</label><br>
-    <div id="viewinfo" class="hint">素材なし</div>
-  </div>
-  <div class="box">
-    <label><input id="uselimit" type="checkbox" checked> 可動範囲を制限する(端に近づくほど、ゆっくり止まる)</label>
-    <div class="hint">点の編集中は、範囲の制限を外します</div>
-    <div id="tuning"></div>
-    <div id="gazeinfo" class="hint"></div>
-    <label><input id="hairbase" type="checkbox" checked> 前髪の下地レイヤーを表示</label>
-    <div id="baseinfo" class="hint"></div>
-    <label><input id="wander" type="checkbox"> 視線と首を、別々の向きに動かし続ける(連続動作の確認)</label>
-    <div class="bar" style="margin-top:4px"><button id="tunereset">開いたときの値に戻す</button><button id="tunelegacy">E5 までの動きにする</button><button id="tunesave">調整値の JSON を書き出す</button></div>
-    <div class="hint">JSON は、ページへドロップすると読み込みます。「.p2d を書き出す」と、変えた項目がキャラクターの設定に入ります</div>
-  </div>
-  <div class="box">
-    <label><input id="compare" type="checkbox"> 3つの状態を、同じ動きで並べて比べる</label>
-    <select id="comparemode"><option value="kf1">KF1: 現行・形状キー・髪合わせ</option><option value="kf1b">KF1: E8・改修(耳C)・改修(耳D)</option><option value="kf1ear">KF1 の耳: B・C・D</option><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
-  </div>
-  <div class="box">
-    <label><input id="usekeys" type="checkbox" checked> 補正を使う(外すと標準の変形だけ)</label><br>
-    <label><input id="editkeys" type="checkbox"> 制御点を表示して編集(揺れは止まります)</label>
-    <div id="keyinfo" class="hint">補正なし(標準の変形だけ)</div>
+  <!-- 上級 -->
+  <section class="pane" data-pane="expert">
+    <div class="help">ふだんは使わない、細かい調整です</div>
+    <h2>立体の強さ・1枚だけ表示</h2>
+    <div id="angleinfo" class="hint"></div>
     <div class="bar" style="margin-top:4px">
-      <button id="template" title="開いているキャラクターの顔・目・口・髪の位置に、補正 0 の点を置きます">標準の点を置く</button>
-      <button id="clearform">この角度の補正を消す</button><button id="savekeys">JSON を書き出す</button>
+      <button data-yaw="-1" data-pitch="0">左 最大</button><button data-yaw="0" data-pitch="0">正面</button><button data-yaw="1" data-pitch="0">右 最大</button>
+      <button data-yaw="0" data-pitch="-1">上 最大</button><button data-yaw="0" data-pitch="1">下 最大</button>
     </div>
-    <div id="pointname" style="margin-top:4px">点を選んでいません</div>
-    <div class="bar">変位 x <input id="dx" class="number" type="number" step="1"> y <input id="dy" class="number" type="number" step="1"><button id="deletepoint">点を消す</button></div>
-    <div class="bar" style="margin-top:4px">相手 <select id="target"></select><button id="addpoint">点を足す</button></div>
-    <div class="hint">正面以外で点をドラッグすると、その角度の補正になります。正面では、点の置き場所が動きます。線の根元が、標準の変形での位置です</div>
+    <label class="row"><span>立体の強さ</span><input id="relief" type="range" min="0" max="2" step="0.05" value="1"><output id="reliefvalue">1.00</output></label>
+    <button id="reliefreset">立体の強さを元に戻す</button>
+    <label class="row" style="margin-top:4px"><span>1枚だけ表示</span><select id="solo"></select><span></span></label>
+    <div class="box">
+      <label><input id="useviews" type="checkbox" disabled> 視点別素材を使う(横向き用に描いた顔・鼻)</label><br>
+      <div id="viewinfo" class="hint">素材なし</div>
+    </div>
+    <h2>動きの調整値</h2>
+    <div class="box">
+      <label><input id="uselimit" type="checkbox" checked> 可動範囲を制限する(端に近づくほど、ゆっくり止まる)</label>
+      <div class="hint">点の編集中は、範囲の制限を外します</div>
+      <div id="tuning"></div>
+      <div id="gazeinfo" class="hint"></div>
+      <label><input id="hairbase" type="checkbox" checked> 前髪の下地レイヤーを表示</label>
+      <div id="baseinfo" class="hint"></div>
+      <div class="bar" style="margin-top:4px"><button id="tunereset">開いたときの値に戻す</button><button id="tunelegacy">E5 までの動きにする</button><button id="tunesave">調整値の JSON を書き出す</button></div>
+      <div class="hint">JSON は、ページへドロップすると読み込みます。「.p2d を書き出す」と、変えた項目がキャラクターの設定に入ります</div>
+    </div>
+    <h2>角度別の補正(キーフォーム)</h2>
+    <div class="box">
+      <label><input id="usekeys" type="checkbox" checked> 補正を使う(外すと標準の変形だけ)</label><br>
+      <label><input id="editkeys" type="checkbox"> 制御点を表示して編集(揺れは止まります)</label>
+      <div id="keyinfo" class="hint">補正なし(標準の変形だけ)</div>
+      <div class="bar" style="margin-top:4px">
+        <button id="template" title="開いているキャラクターの顔・目・口・髪の位置に、補正 0 の点を置きます">標準の点を置く</button>
+        <button id="clearform">この角度の補正を消す</button><button id="savekeys">JSON を書き出す</button>
+      </div>
+      <div id="pointname" style="margin-top:4px">点を選んでいません</div>
+      <div class="bar">変位 x <input id="dx" class="number" type="number" step="1"> y <input id="dy" class="number" type="number" step="1"><button id="deletepoint">点を消す</button></div>
+      <div class="bar" style="margin-top:4px">相手 <select id="target"></select><button id="addpoint">点を足す</button></div>
+      <div class="hint">正面以外で点をドラッグすると、その角度の補正になります。正面では、点の置き場所が動きます。線の根元が、標準の変形での位置です</div>
+    </div>
+    <div class="bar" style="margin-top:6px"><label class="file">この角度の参考絵を重ねる<input id="refpick" type="file" accept="image/*" hidden></label></div>
+    <label class="row"><span>参考絵の濃さ</span><input id="refalpha" type="range" min="0" max="100" value="45"><span></span></label>
+  </section>
   </div>
-  <div class="bar" style="margin-top:6px"><label class="file">この角度の参考絵を重ねる<input id="refpick" type="file" accept="image/*" hidden></label></div>
-  <label class="row"><span>参考絵の濃さ</span><input id="refalpha" type="range" min="0" max="100" value="45"><span></span></label>
-
-  <h2>点検</h2>
-  <ul id="notes"><li class="hint" style="list-style:none;margin-left:-18px">ファイルを開くと、足りないレイヤーなどをここに出します</li></ul>
-
-  <h2>レイヤー(手前が上)</h2>
-  <div class="hint">オレンジは、名前から役割を判定できなかったレイヤーです(ほとんど動きません)</div>
-  <table id="layers"></table>
 </aside>
 <script src="lab.js"></script>
 </body>

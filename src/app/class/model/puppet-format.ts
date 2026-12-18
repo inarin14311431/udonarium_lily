@@ -62,6 +62,7 @@ export interface PuppetLayer {
   follow?: number;        // 頭の動きへの追随率の上書き(0〜1)
   mouth?: MouthHint;      // 口の差分の形の指定(puppet-mouth.ts)。省略した項目は、絵から読み取る
   sway?: PuppetSway;      // 髪の揺れ方。strand: 毛束として揺れる / common: 前髪全体の動きだけに付く(下地) / none: 揺れない。省略時は strand
+  swing?: number;         // 毛束の揺れの強さの倍率(0〜2)。省略時は 1
 }
 
 // レイヤーマスク。画像の透明度がマスクの濃さ。範囲の外は outside(0 か 1)
@@ -79,6 +80,15 @@ export interface PuppetConfig {
   depth?: { [role: string]: { z: number, bulge: number } };
   mouth?: { closed?: number, slight?: number, wide?: number, vowel?: number }; // 口差分を切り替える開きのしきい値
   eye?: { closed?: number, half?: number, smile?: number, halfOpen?: number }; // 目の差分(閉じ・半目・笑い目)を切り替えるしきい値。halfOpen は、まぶただけを描いた半目の絵の、目の開き(0〜1)
+  lab?: PuppetLabSettings; // 試験ページで決めた、形状キー・髪・耳の変形の設定。無ければ従来の変形
+}
+
+// 試験ページで決めた変形の設定(意味は puppet-renderer.ts の study)。読むときに範囲へ収める(labSettingsOf)
+export interface PuppetLabSettings {
+  shapes?: boolean; shapeHair?: number;
+  earMode?: number; earKeep?: number; earLeast?: number; earLock?: number; earDepth?: number; earFar?: number; earNear?: number;
+  hairFollow?: boolean; hairWeights?: { root?: number, front?: number, side?: number, back?: number, shoulder?: number };
+  hairEar?: boolean; hairStick?: number; hairFeature?: number; seams?: boolean; seamReach?: number; backDepth?: number;
 }
 
 export interface PuppetHeader {
@@ -217,7 +227,7 @@ export async function encodePuppet(header: Omit<PuppetHeader, 'format' | 'versio
 }
 
 // 画像はそのままで、ヘッダーの設定だけを差し替えた .p2d を作る
-export function replaceHeader(data: ArrayBuffer, patch: Partial<Pick<PuppetHeader, 'config' | 'keyforms' | 'shapes'>>): Blob {
+export function replaceHeader(data: ArrayBuffer, patch: Partial<Pick<PuppetHeader, 'config' | 'keyforms' | 'shapes' | 'layers'>>): Blob {
   let { header, imageStart } = readPuppetHeader(data);
   let json = new TextEncoder().encode(JSON.stringify({ ...header, ...patch }));
   let head = new Uint8Array(8);

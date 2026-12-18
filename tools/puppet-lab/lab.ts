@@ -13,6 +13,7 @@ import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { visiblePicture } from '../../src/app/class/model/puppet-window';
 import { isShapeKeys, isShapeTuning, sha256, ShapeStudy } from './shapes';
 import { Study } from './study';
+import { isLayerTuning, LayerEditor, makeGrid } from './editor';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -50,6 +51,7 @@ let fileName = '';
 let exportBlob: Blob = null; // 開いているものの .p2d
 let study: Study = null;
 let shapes: ShapeStudy = null;
+let editor: LayerEditor = null;
 let psdHash = '', manifestHash = ''; // 開いた PSD と、添えた manifest.json のファイルの SHA-256(形状キーの照合に使う)
 let manifest: PuppetManifest = null; // 添えた manifest.json
 let viewSpec: ViewMaterialData = null; // 添えた視点別素材の JSON(manifest の中のものより優先する)
@@ -153,6 +155,9 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
     $('status').textContent = '';
     study.open(renderer, next, keyforms);
     shapes.opened(renderer, next, psdHash, manifestHash);
+    editor.open(renderer, next);
+    ($('flatopen') as HTMLButtonElement).disabled = false;
+    closeGrid();
     remember(name, data);
   } catch (e) {
     console.error(e);
@@ -164,13 +169,14 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
 async function openFiles(files: FileList | File[]) {
   let list = Array.from(files);
   let main = list.find(file => /\.(psd|p2d)$/i.test(file.name));
-  let keyforms: any = null, added = false, viewsAdded = false, tuning: any = null, shapeSource: any = null;
+  let keyforms: any = null, added = false, viewsAdded = false, tuning: any = null, shapeSource: any = null, layerTuning: any = null;
   for (let json of list.filter(file => /\.json$/i.test(file.name))) {
     try {
       let source = JSON.parse(await json.text());
       if (isTuning(source)) { tuning = source; continue; }
       if (isShapeKeys(source)) { shapeSource = source; continue; }
       if (isShapeTuning(source)) { shapes.loadTuning(source); continue; }
+      if (isLayerTuning(source)) { layerTuning = source; continue; }
       if (isViewMaterials(source)) {
         let read = parseViewMaterials(source);
         viewSpec = read.data;
@@ -199,6 +205,7 @@ async function openFiles(files: FileList | File[]) {
   else if (keyforms && renderer) study.load(keyforms);
   else if (keyforms) $('status').textContent = 'キーフォームは、先に PSD か .p2d を開いてから読み込んでください';
   if (tuning) study.loadTuning(tuning);
+  if (layerTuning) editor.load(layerTuning);
   if (shapeSource && !main && !added && !viewsAdded && renderer) shapes.apply(shapeSource, psdHash, manifestHash);
 }
 
@@ -233,7 +240,7 @@ function showLayers(next: Puppet, converterNotes: string[]) {
   let layers = next.header.layers;
   let notes = [...new Set([...converterNotes, ...check(layers)])];
   $('notes').innerHTML = notes.length ? notes.map(note => `<li>${escape(note)}</li>`).join('') : '<li class="ok">点検で気づいた点はありません</li>';
-  let rows = layers.map((layer, index) => `<tr class="${layer.role === 'body' ? 'unknown' : ''}">
+  let rows = layers.map((layer, index) => `<tr class="${layer.role === 'body' ? 'unknown' : ''}" data-name="${escape(layer.name)}">
     <td>${layers.length - index}</td><td>${escape(layer.name)}${layer.hidden ? ' <i>(差分)</i>' : ''}</td><td>${ROLE_LABEL[layer.role] || layer.role}</td><td>${GROUP_LABEL[layer.group || defaultGroup(layer.role)]}</td><td>${layer.side === 'L' ? '左' : layer.side === 'R' ? '右' : ''}</td>
     <td>${layer.blend === 'normal' ? '' : layer.blend}${layer.opacity < 1 ? ' ' + Math.round(layer.opacity * 100) + '%' : ''}</td><td>${layer.w}×${layer.h}</td></tr>`);
   // 手前のものを上に並べる(PSD のレイヤーパネルと同じ向き)
@@ -260,6 +267,24 @@ function drawFlat(next: Puppet) {
   });
   context.globalAlpha = 1; context.globalCompositeOperation = 'source-over';
 }
+
+// 元絵を別のウィンドウで開く(エンジンの絵を大きく使うため、ページには置かない)
+function openFlat() {
+  if (!puppet) return;
+  // 押した直後に開く(画像を作った後だと、ポップアップとして止められる)
+  let view = window.open('', 'puppet-lab-flat', 'width=720,height=900');
+  if (!view) { $('status').textContent = 'ウィンドウを開けませんでした(ブラウザのポップアップを許可してください)'; return; }
+  ($('flat') as HTMLCanvasElement).toBlob(blob => {
+    if (!blob || view.closed) return;
+    let url = URL.createObjectURL(blob);
+    view.document.title = '元絵(レイヤーをそのまま重ねたもの)';
+    view.document.body.style.cssText = 'margin:0;background:repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 16px 16px;display:flex;align-items:center;justify-content:center;height:100vh';
+    view.document.body.replaceChildren(Object.assign(view.document.createElement('img'), { src: url, style: 'max-width:100%;max-height:100vh' }));
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  });
+}
+
+function closeGrid() { $('gridbox').classList.remove('on'); }
 
 // ---- 描画 ----
 let last = performance.now();
@@ -346,7 +371,15 @@ function start() {
     download: download,
     refresh: () => { study.extra = shapes.switches; study.refresh(); },
   });
-  study.overlay = context => shapes.draw(context);
+  editor = new LayerEditor({
+    message: text => $('status').textContent = text,
+    download: download,
+    fileName: () => fileName.replace(/\.[^.]+$/, '') || 'puppet',
+    roleLabel: role => ROLE_LABEL[role] || role,
+    solo: name => { ($('solo') as HTMLSelectElement).value = name; $('solo').onchange(null); },
+    soloNow: () => ($('solo') as HTMLSelectElement).value,
+  });
+  study.overlay = context => { shapes.draw(context); editor.draw(context); };
   study.extra = shapes.switches;
   let stage = $('stage');
   stage.onpointermove = event => {
@@ -370,8 +403,39 @@ function start() {
     let picked = ($('background') as HTMLSelectElement).value;
     $('stagebox').style.background = picked === 'checker' ? 'repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 16px 16px' : picked;
   };
-  // 研究欄で決めた補正と立体の強さも、一緒に入れる
-  $('export').onclick = async () => download(replaceHeader(await exportBlob.arrayBuffer(), { ...study.headerPatch, shapes: puppet.header.shapes }), fileName.replace(/\.[^.]+$/, '') + '.p2d');
+  // 研究欄で決めた補正と立体の強さ、頭の向きの設定(おすすめ設定など)、レイヤーの調整も、一緒に入れる
+  $('export').onclick = async () => {
+    let patch = study.headerPatch, config = { ...(patch.config || puppet.header.config || {}), lab: shapes.labSettings() };
+    download(replaceHeader(await exportBlob.arrayBuffer(), { ...patch, config: config, shapes: puppet.header.shapes, layers: puppet.header.layers }), fileName.replace(/\.[^.]+$/, '') + '.p2d');
+    $('status').textContent = '.p2d を書き出しました。頭の向きの設定とレイヤーの調整も入っています';
+  };
+  $('flatopen').onclick = openFlat;
+  // 右の欄のタブ
+  let tabs = [...document.querySelectorAll<HTMLButtonElement>('#tabs button')];
+  let showTab = (name: string) => {
+    for (let button of tabs) button.classList.toggle('on', button.dataset.tab === name);
+    document.querySelectorAll<HTMLElement>('.pane').forEach(pane => pane.classList.toggle('on', pane.dataset.pane === name));
+    try { localStorage.setItem('puppet-lab-tab', name); } catch (e) { }
+  };
+  for (let button of tabs) button.onclick = () => showTab(button.dataset.tab);
+  try { let kept = localStorage.getItem('puppet-lab-tab'); if (kept && tabs.some(button => button.dataset.tab === kept)) showTab(kept); } catch (e) { }
+  // 角度の格子
+  let buildGrid = () => {
+    if (!renderer) { $('status').textContent = '先に PSD か .p2d を開いてください'; return; }
+    $('gridinfo').textContent = '作っています…';
+    $('gridbox').classList.add('on');
+    setTimeout(() => {
+      let result = makeGrid(puppet, renderer, study.keyforms, study.driveMouth({ expressions: {} } as FaceMotion, manual, 0),
+        Number(($('zoom') as HTMLInputElement).value) / 100, ($('background') as HTMLSelectElement).value);
+      let target = $('gridcanvas') as HTMLCanvasElement;
+      target.width = result.canvas.width; target.height = result.canvas.height;
+      target.getContext('2d').drawImage(result.canvas, 0, 0);
+      $('gridinfo').textContent = result.total ? `折れて裏返った所が ${result.total} か所: ${result.bad.join('、')}。設定を少し弱めると直ることがあります` : '9 つの角度とも、網目の折れはありません';
+    }, 30);
+  };
+  $('gridmake').onclick = $('gridagain').onclick = buildGrid;
+  $('gridclose').onclick = closeGrid;
+  $('gridsave').onclick = () => ($('gridcanvas') as HTMLCanvasElement).toBlob(blob => blob && download(blob, (fileName.replace(/\.[^.]+$/, '') || 'puppet') + '-grid.png'));
   $('shot').onclick = () => ($('stage') as HTMLCanvasElement).toBlob(blob => blob && download(blob, 'puppet-lab.png'));
   $('last').onclick = async () => {
     let item = await recall();

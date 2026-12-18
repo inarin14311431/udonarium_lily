@@ -8,7 +8,7 @@
 // 手動で選んだ表情は、口角・眉の角度・目の細めと三日月・頬の赤みとして重ねる(puppet-expression.ts)。
 import { FaceMotion } from './face-motion';
 import { emptyShape, expressionShape, ExpressionShape } from './puppet-expression';
-import { defaultGroup, Puppet, PuppetConfig, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
+import { defaultGroup, Puppet, PuppetConfig, PuppetLabSettings, PuppetLayer, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel } from './puppet-eye';
 import { faceDepth, HeadShape, makeHead, skullDepth, softLimit, turn } from './puppet-head';
@@ -54,6 +54,32 @@ const HAIR = new Set<PuppetRole>(['hairFront', 'hairSide', 'hairBack', 'hairHigh
 // 髪の、形状キーの頭への追随率(研究用。E8.1 の試験値)。root: 頭頂・毛束の根元、front・side・back: 前髪・横髪・後ろ髪の毛先、shoulder: 肩に接する髪
 export interface HairWeights { root: number; front: number; side: number; back: number; shoulder: number; }
 export const HAIR_WEIGHTS: HairWeights = { root: 1, front: 0.95, side: 0.8, back: 0.45, shoulder: 0.1 };
+
+// .p2d の config.lab(試験ページで決めた変形の設定)を、描画器の study の値にする。知らない項目と、範囲の外・型の違う値は使わない
+const LAB_NUMBERS: { [key: string]: [number, number] } = {
+  shapeHair: [0, 1], earMode: [0, 3], earKeep: [0, 1], earLeast: [0.2, 1], earLock: [0, 1], earDepth: [0, 2.5], earFar: [0, 1], earNear: [0, 1],
+  hairStick: [0, 1], hairFeature: [0, 1], seamReach: [10, 160], backDepth: [0, 1.5],
+};
+const LAB_FLAGS = ['shapes', 'hairFollow', 'hairEar', 'seams'];
+export function labSettingsOf(source: PuppetLabSettings): { [key: string]: any } {
+  let out: { [key: string]: any } = {};
+  if (!source || typeof source !== 'object') return out;
+  for (let [key, [min, max]] of Object.entries(LAB_NUMBERS)) {
+    let value = (source as any)[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = Math.min(max, Math.max(min, key === 'earMode' ? Math.round(value) : value));
+  }
+  for (let key of LAB_FLAGS) if (typeof (source as any)[key] === 'boolean') out[key] = (source as any)[key];
+  let weights = source.hairWeights;
+  if (weights && typeof weights === 'object') {
+    let merged: any = { ...HAIR_WEIGHTS };
+    for (let key of Object.keys(HAIR_WEIGHTS)) {
+      let value = (weights as any)[key];
+      if (typeof value === 'number' && Number.isFinite(value)) merged[key] = Math.min(1, Math.max(0, value));
+    }
+    out.hairWeights = merged;
+  }
+  return out;
+}
 
 const YAW = 28;   // 首を横に向ける最大の角度(度)。PuppetConfig.yaw で差し替えられる
 const PITCH = 14; // 上下(度)。PuppetConfig.pitch
@@ -183,7 +209,7 @@ export class PuppetRenderer {
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
     this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, shapeHair: 0, shapeMethod: 0, only: '',
       earMode: 0, earKeep: 0.7, earLeast: 0.6, hairFollow: false, hairWeights: { ...HAIR_WEIGHTS },
-      earLock: 0, earDepth: 1, earFar: 0, hairEar: false, hairStick: 0, hairFeature: 0, earNear: 0, seams: false, seamReach: 60, backDepth: 1, hide: '', ...tuningOf(this.config) };
+      earLock: 0, earDepth: 1, earFar: 0, hairEar: false, hairStick: 0, hairFeature: 0, earNear: 0, seams: false, seamReach: 60, backDepth: 1, hide: '', ...tuningOf(this.config), ...labSettingsOf(this.config.lab) };
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
     this.pitchMax = (Number.isFinite(this.config.pitch) ? this.config.pitch : PITCH) * Math.PI / 180;
     for (let layer of this.layers) {
@@ -818,7 +844,7 @@ export class PuppetRenderer {
       let wind = Math.sin(view.time * 1.3 + strand.phase) * 0.012;
       // 毛束ごとの動き。根元側(hairRoot まで)は動かさず、隣の毛束から離れないようにする
       let from = this.study.hairRoot, free = from ? smooth((t - from) / Math.max(0.1, 1 - from)) : 1;
-      let bend = SWAY[role] * (strand.root.angle * t * t + (strand.tip.angle + wind) * t * t * t) * strand.length * free * this.study.hairLocal * this.study.hairSway;
+      let bend = SWAY[role] * (strand.root.angle * t * t + (strand.tip.angle + wind) * t * t * t) * strand.length * free * this.study.hairLocal * this.study.hairSway * Math.min(2, Math.max(0, layer?.swing ?? 1));
       x += bend * strand.dy;
       y -= bend * strand.dx;
     }

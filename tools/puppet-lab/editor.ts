@@ -7,6 +7,7 @@ import { Puppet, PuppetLayer, PuppetSway } from '../../src/app/class/model/puppe
 import { KeyformData } from '../../src/app/class/model/puppet-keyform';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { updateOverlayPointer } from './pointer';
+import { checkPaint, WeightPainter } from './paint';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = (id: string) => $(id) as HTMLInputElement;
@@ -15,8 +16,8 @@ const input = (id: string) => $(id) as HTMLInputElement;
 const SWAYING = new Set(['hairBack', 'hairSide', 'hairFront', 'hairHighlight', 'hairShadow']);
 
 // 書き換える項目
-type Movement = Pick<PuppetLayer, 'follow' | 'depth' | 'sway' | 'swing' | 'bone'>;
-const KEYS: (keyof Movement)[] = ['follow', 'depth', 'sway', 'swing', 'bone'];
+type Movement = Pick<PuppetLayer, 'follow' | 'depth' | 'sway' | 'swing' | 'bone' | 'paint'>;
+const KEYS: (keyof Movement)[] = ['follow', 'depth', 'sway', 'swing', 'bone', 'paint'];
 const BONE_COLOR = '#ff4fd8';
 
 export function isLayerTuning(source: any): boolean { return source?.format === 'p2d-layer-tuning'; }
@@ -28,6 +29,7 @@ export interface EditorHost {
   roleLabel(role: string): string;
   solo(name: string): void; // '' で解除
   soloNow(): string;
+  front(): void; // 絵を正面で止める
 }
 
 export class LayerEditor {
@@ -36,8 +38,10 @@ export class LayerEditor {
   private original = new Map<string, Movement>(); // 開いたときの値
   private picked: PuppetLayer = null;
   private joint = -1; // つかんでいる骨の節
+  private painter: WeightPainter;
 
   constructor(private host: EditorHost) {
+    this.painter = new WeightPainter({ picked: () => this.picked, renderer: () => this.renderer, changed: () => this.show(), front: () => this.host.front() });
     $('layersel').onchange = () => this.pick(($('layersel') as HTMLSelectElement).value);
     $('layers').onclick = event => {
       let row = (event.target as HTMLElement).closest('tr[data-name]') as HTMLElement;
@@ -114,7 +118,7 @@ export class LayerEditor {
     $('layerbox').style.display = layer ? '' : 'none';
     document.body.classList.toggle('boneedit', !!layer?.bone && input('lframe').checked);
     updateOverlayPointer();
-    if (!layer) return;
+    if (!layer) { this.painter.update(); return; }
     let depth = layer.depth || (this.renderer as any)?.depthTable?.[layer.role] || { z: 0, bulge: 1 };
     let changed = KEYS.some(key => JSON.stringify(layer[key]) !== JSON.stringify(this.original.get(layer.name)?.[key]));
     $('layerabout').textContent = `${this.host.roleLabel(layer.role)}${layer.side ? '(' + (layer.side === 'L' ? '向かって左' : '向かって右') + ')' : ''}・${layer.w}×${layer.h}${changed ? '・変更あり' : ''}`;
@@ -136,6 +140,7 @@ export class LayerEditor {
     $('lbonehint').textContent = !bone ? '骨は「毛束として揺れる」ときだけ使います'
       : layer.bone ? (layer.bone.points ? '節の位置: 動かした' : '節の位置: 自動(髪の真ん中)')
       : head && head.h * 1.6 < layer.h ? '長い髪です。「節のある骨」にすると、毛先が遅れてしなるように動きます' : '';
+    this.painter.update();
     $('lsolo').textContent = this.host.soloNow() === layer.name ? '全部のレイヤーを表示に戻す' : 'このレイヤーだけ表示';
   }
 
@@ -228,6 +233,8 @@ export class LayerEditor {
         if (Array.isArray(item.bone.points)) bone.points = item.bone.points.filter((p: any) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
         layer.bone = bone;
       } else if (item.bone === null) delete layer.bone;
+      if (item.paint === null) delete layer.paint;
+      else if (item.paint) { let paint = checkPaint(item.paint); if (paint && paint.cols && layer.w) layer.paint = paint; }
       if (SWAYING.has(layer.role)) this.renderer?.refreshStrand(layer);
       used++;
     }
@@ -237,6 +244,7 @@ export class LayerEditor {
 
   // 選んだレイヤーの、いまの網目の外周を水色の線で示す
   draw(context: CanvasRenderingContext2D) {
+    this.painter.draw(context);
     if (!this.picked || !this.renderer || !input('lframe').checked) return;
     let found = this.renderer.meshes.find(item => item.layer === this.picked);
     if (!found?.mesh) return;

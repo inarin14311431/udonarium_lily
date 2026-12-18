@@ -223,6 +223,19 @@
           <div class="bar" style="margin-top:4px"><button id="lboneauto">節を自動の位置に戻す</button></div>
         </div>
       </div>
+      <h3 style="margin:10px 0 2px;font-size:13px">頭と一緒に動く量を塗る</h3>
+      <div class="hint">網目の点の色が、首を動かしたときに頭と一緒に動く量です(赤=頭と一緒・青=体に残る)。「この辺りだけ肩に残したい」などを、筆で塗って直せます</div>
+      <label><input id="pshow" type="checkbox"> 網目と動く量を表示する</label><br>
+      <label><input id="pon" type="checkbox"> 筆で塗る(絵を正面で止めます)</label>
+      <div id="pbox" style="display:none">
+        <label class="row"><span>塗る量</span><input id="pvalue" type="range" min="0" max="1" step="0.05" value="0"><output id="pvaluevalue">0</output></label>
+        <div class="hint">1 = 頭と一緒に動く・0 = 体に残る(首を振っても動かない)</div>
+        <label class="row"><span>筆の大きさ</span><input id="psize" type="range" min="20" max="400" step="10" value="120"><output id="psizevalue">120</output></label>
+        <label class="row"><span>筆の濃さ</span><input id="pstrength" type="range" min="0.1" max="1" step="0.05" value="0.5"><output id="pstrengthvalue">0.5</output></label>
+        <label><input id="perase" type="checkbox"> 消しゴム(塗った所を自動に戻す)</label>
+        <div class="bar" style="margin-top:4px"><button id="pundo">一つ戻す</button><button id="pclear">このレイヤーの塗りを全部消す</button></div>
+        <div id="phint" class="hint"></div>
+      </div>
       <div class="bar" style="margin-top:6px"><button id="lsolo">このレイヤーだけ表示</button><button id="lreset">このレイヤーを開いたときに戻す</button></div>
     </div>
     <label style="display:block;margin-top:6px"><input id="lframe" type="checkbox" checked> 選んだレイヤーを枠で示す</label>

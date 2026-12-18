@@ -66,6 +66,19 @@ const manual: { [name: string]: number } = {};
 const available = puppetExpressions();
 const poseBlend = new PoseBlend();
 let gesture: { id: string, startedAt: number } = null;
+
+// 首と目線を正面にし、動き続けるものを止める。表情はそのまま(目印・塗りの編集用)
+function frontView() {
+  for (let [id, , , , start] of SLIDERS.filter(([id]) => /^(head|eye)/.test(id))) {
+    values[id] = start;
+    let input = $('s-' + id) as HTMLInputElement;
+    input.value = String(start);
+    input.nextElementSibling.textContent = String(start);
+  }
+  for (let id of ['idle', 'follow', 'wander']) ($(id) as HTMLInputElement).checked = false;
+  gesture = null;
+  $('status').textContent = '正面で止めました。「動かす」タブの「待機の動き」で、また動かせます';
+}
 let pointer = { x: 0, y: 0, inside: false };
 
 const SLIDERS: [string, string, number, number, number][] = [
@@ -408,6 +421,7 @@ function start() {
     roleLabel: role => ROLE_LABEL[role] || role,
     solo: name => { ($('solo') as HTMLSelectElement).value = name; $('solo').onchange(null); },
     soloNow: () => ($('solo') as HTMLSelectElement).value,
+    front: frontView,
   });
   marks = new MarkEditor({
     message: text => $('status').textContent = text,
@@ -416,18 +430,7 @@ function start() {
     patchTuning: values => study.patchTuning(values),
     tuningNow: () => study.tuningNow,
     tuningFirst: () => study.tuningFirst,
-    front: () => {
-      // 首と目線を正面にし、動き続けるものを止める。表情はそのまま
-      for (let [id, , , , start] of SLIDERS.filter(([id]) => /^(head|eye)/.test(id))) {
-        values[id] = start;
-        let input = $('s-' + id) as HTMLInputElement;
-        input.value = String(start);
-        input.nextElementSibling.textContent = String(start);
-      }
-      for (let id of ['idle', 'follow', 'wander']) ($(id) as HTMLInputElement).checked = false;
-      gesture = null;
-      $('status').textContent = '正面で止めました。「動かす」タブの「待機の動き」で、また動かせます';
-    },
+    front: frontView,
   });
   study.overlay = context => { shapes.draw(context); editor.draw(context); marks.draw(context); };
   study.extra = shapes.switches;

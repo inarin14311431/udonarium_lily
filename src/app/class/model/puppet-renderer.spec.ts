@@ -1,4 +1,4 @@
-import { bonePoints, boneStiff, HAIR_WEIGHTS, headFollow, labSettingsOf, marksOf } from './puppet-renderer';
+import { bonePoints, boneStiff, paintedFollow, HAIR_WEIGHTS, headFollow, labSettingsOf, marksOf } from './puppet-renderer';
 
 describe('puppet-renderer headFollow', () => {
   const pivotY = 800;      // 顎の高さ
@@ -73,5 +73,22 @@ describe('puppet-renderer bonePoints', () => {
     expect(boneStiff(undefined)).toBe(0.5);
     expect(boneStiff({ stiff: 3 })).toBe(1);
     expect(boneStiff({ stiff: -1 })).toBe(0);
+  });
+});
+
+describe('puppet-renderer paintedFollow', () => {
+  const layer: any = { x: 100, y: 200, w: 100, h: 100 };
+  it('塗りが無い・枠の外・形が壊れていれば、自動の量のまま', () => {
+    expect(paintedFollow({ ...layer }, 150, 250, 0.4)).toBe(0.4);
+    let paint = { cols: 1, rows: 1, value: [0, 0, 0, 0], amount: [1, 1, 1, 1] };
+    expect(paintedFollow({ ...layer, paint }, 50, 250, 0.4)).toBe(0.4);
+    expect(paintedFollow({ ...layer, paint: { ...paint, value: [0] } }, 150, 250, 0.4)).toBe(0.4);
+  });
+  it('塗った量を効きの割合で混ぜ、格子の間は直線で補う', () => {
+    let paint = { cols: 1, rows: 1, value: [0, 1, 0, 1], amount: [1, 1, 1, 1] };
+    expect(paintedFollow({ ...layer, paint }, 100, 200, 0.4)).toBe(0);
+    expect(paintedFollow({ ...layer, paint }, 150, 250, 0.4)).toBeCloseTo(0.5, 5);
+    let half = { cols: 1, rows: 1, value: [1, 1, 1, 1], amount: [0.5, 0.5, 0.5, 0.5] };
+    expect(paintedFollow({ ...layer, paint: half }, 150, 250, 0.4)).toBeCloseTo(0.7, 5);
   });
 });

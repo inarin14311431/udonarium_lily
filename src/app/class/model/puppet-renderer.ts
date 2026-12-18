@@ -59,6 +59,24 @@ export const HAIR_WEIGHTS: HairWeights = { root: 1, front: 0.95, side: 0.8, back
 export const BONE_JOINTS = 4, BONE_REACH = 0.18;
 
 // 骨の節の指定を、数で、上から下へ並んだものだけにする(2 点未満なら null = 自動)
+// 塗った量を、自動で決めた量に混ぜる(塗りが無い・枠の外・塗りの形が壊れていれば auto のまま)
+export function paintedFollow(layer: PuppetLayer, x: number, y: number, auto: number): number {
+  let paint = layer?.paint;
+  if (!paint || !(0 < layer.w) || !(0 < layer.h)) return auto;
+  let { cols, rows, value, amount } = paint, count = (cols + 1) * (rows + 1);
+  if (!(0 < cols) || !(0 < rows) || value?.length !== count || amount?.length !== count) return auto;
+  let u = (x - layer.x) / layer.w * cols, v = (y - layer.y) / layer.h * rows;
+  if (u < 0 || v < 0 || cols < u || rows < v) return auto;
+  let i = Math.min(cols - 1, Math.floor(u)), j = Math.min(rows - 1, Math.floor(v)), fu = u - i, fv = v - j;
+  let at = (list: number[]) => {
+    let k = j * (cols + 1) + i;
+    let top = list[k] + (list[k + 1] - list[k]) * fu, bottom = list[k + cols + 1] + (list[k + cols + 2] - list[k + cols + 1]) * fu;
+    return top + (bottom - top) * fv;
+  };
+  let mix = Math.min(1, Math.max(0, at(amount)));
+  return mix ? auto + (Math.min(1, Math.max(0, at(value))) - auto) * mix : auto;
+}
+
 export function bonePoints(bone: PuppetBone, size: { w: number, h: number }): number[][] {
   let list = Array.isArray(bone?.points) ? bone.points : null;
   if (!list) return null;
@@ -876,6 +894,17 @@ export class PuppetRenderer {
 
   // 呼吸・髪の揺れ・顔の向き・首の傾き
   // layer があれば、そのレイヤーの可動グループ・奥行き・追随率を使う
+  // 試験ページの塗りの表示用: この点が頭と一緒に動く量(塗りの前の自動の量と、いまの量。レイヤーの追従率は掛けない)
+  followOf(layer: PuppetLayer, x: number, y: number): [number, number] {
+    let role = layer.role, group = layer.group ?? defaultGroup(role);
+    if (group === 'body') return [0, 0];
+    if (group === 'neck') role = 'neck';
+    else if (role === 'body' || role === 'neck') role = 'hat';
+    let bottomOfNeck = this.neck.y + this.neck.h;
+    let auto = this.shaping && this.study.hairFollow && HAIR.has(role) ? this.hairWeight(layer, role, x, y) : headFollow(role, y, this.jaw, bottomOfNeck);
+    return [auto, paintedFollow(layer, x, y, auto)];
+  }
+
   private warpPart(x: number, y: number, role: PuppetRole, m: Parameters, view: PuppetView, out: number[], layer: PuppetLayer = null, side: string = layer?.side) {
     let u = this.unit;
     // 可動グループ: BODY は頭を動かしても動かさず、NECK は上端だけ追い、HEAD は頭と一体。役割とは別に上書きできる
@@ -899,7 +928,7 @@ export class PuppetRenderer {
     }
     if (role === 'neck') {
       // 首の上端は頭の付け根なので、顎ほど横へずれない。頭と一緒に動いた位置と、体に残った位置を、高さで混ぜて曲げる
-      let blend = headFollow('neck', y, this.jaw, bottomOfNeck) * (layer?.follow ?? 1);
+      let blend = paintedFollow(layer, x, y, headFollow('neck', y, this.jaw, bottomOfNeck)) * (layer?.follow ?? 1);
       this.moveHead(x, y, depth.z * this.relief, 1, m, out);
       let dx = out[0] - x;
       // 上下は顎と同じだけ動かす(付け根のままだと、上を向いたときに顎と首の間が空く)
@@ -911,7 +940,7 @@ export class PuppetRenderer {
     }
     // 顎より下は、頭の動きへの追随を弱める。肩にかかる後ろ髪・横髪や耳・顎まわりを下ほど控えめにして、首周りが一緒に動く感じを減らす
     let hairing = this.shaping && this.study.hairFollow && HAIR.has(role);
-    let follow = (hairing ? this.hairWeight(layer, role, x, y) : headFollow(role, y, this.jaw, bottomOfNeck)) * (layer?.follow ?? 1);
+    let follow = paintedFollow(layer, x, y, hairing ? this.hairWeight(layer, role, x, y) : headFollow(role, y, this.jaw, bottomOfNeck)) * (layer?.follow ?? 1);
     let onEar = this.shaping && this.study.hairEar && (hairing || this.study.shapeHair) && HAIR.has(role) && role !== 'hairBack' ? this.earWeight(x, y) : null;
     if (onEar) follow += (1 - follow) * onEar.w;
     let surface = this.depthAt(x, y, role, side); // 奥行きは、揺れる前の位置で決める
@@ -976,7 +1005,7 @@ export class PuppetRenderer {
     let bottom = this.neck.y + this.neck.h, low = this.shapeKeyset.neckBase * this.shapeKeyset.scale, move = [0, 0];
     this.shapeKeyset.move('neck', x, y, move);
     let keep = y <= low ? 1 : 1 - smooth((y - low) / Math.max(1, bottom - low));
-    let blend = headFollow('neck', y, this.jaw, bottom) * (layer?.follow ?? 1);
+    let blend = paintedFollow(layer, x, y, headFollow('neck', y, this.jaw, bottom)) * (layer?.follow ?? 1);
     this.roll(x + move[0] * keep, y + move[1] * keep, m.roll * blend, out);
   }
 
@@ -1221,7 +1250,7 @@ export class PuppetRenderer {
       }
       for (let [x, y] of list) {
         this.warp(x, y, layer.role, this.now, this.lastView, at, layer);
-        out.push({ x: at[0], y: at[1], w: this.hairWeight(layer, layer.role, x, y) * (layer.follow ?? 1) });
+        out.push({ x: at[0], y: at[1], w: paintedFollow(layer, x, y, this.hairWeight(layer, layer.role, x, y)) * (layer.follow ?? 1) });
       }
     }
     return out;

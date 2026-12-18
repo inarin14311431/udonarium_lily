@@ -11,8 +11,8 @@ const value = (id: string) => Number(($(id) as HTMLInputElement).value);
 // 耳と髪の調整(E8.1・E8.2)。設定の JSON の項目と、つまみの id。E8.2 の項目が無い JSON(E8.1 で保存)は、その項目を今のままにする
 const TUNING: [string, string][] = [['earMode', 'kf1ear'], ['earKeep', 'kf1earkeep'], ['earLeast', 'kf1earleast'],
   ['root', 'kf1wroot'], ['front', 'kf1wfront'], ['side', 'kf1wside'], ['back', 'kf1wback'], ['shoulder', 'kf1wshoulder'],
-  ['earDepth', 'kf1eardepth'], ['earLock', 'kf1earlock'], ['backDepth', 'kf1backdepth'], ['seamReach', 'kf1seamreach']];
-const FLAGS: [string, string][] = [['hairFollow', 'kf1follow'], ['earFar', 'kf1earfar'], ['seams', 'kf1seams']];
+  ['earDepth', 'kf1eardepth'], ['earLock', 'kf1earlock'], ['backDepth', 'kf1backdepth'], ['seamReach', 'kf1seamreach'], ['hairStick', 'kf1hairstick']];
+const FLAGS: [string, string][] = [['hairFollow', 'kf1follow'], ['earFar', 'kf1earfar'], ['seams', 'kf1seams'], ['hairEar', 'kf1hairear']];
 
 // 耳と髪の調整の JSON か
 export function isShapeTuning(source: any): boolean { return source?.format === 'p2d-shape-tuning'; }
@@ -104,7 +104,7 @@ export class ShapeStudy {
       only: ($('kf1only') as HTMLSelectElement).value as PuppetRenderer['study']['only'],
       earMode: value('kf1ear'), earKeep: value('kf1earkeep'), earLeast: value('kf1earleast'), hairFollow: checked('kf1follow'),
       earFar: checked('kf1earfar') ? 1 : 0, earDepth: value('kf1eardepth'), earLock: value('kf1earlock'),
-      backDepth: value('kf1backdepth'), seams: checked('kf1seams'), seamReach: value('kf1seamreach'), hide: ($('kf1hide') as HTMLSelectElement).value,
+      backDepth: value('kf1backdepth'), hairEar: checked('kf1hairear'), hairStick: value('kf1hairstick'), seams: checked('kf1seams'), seamReach: value('kf1seamreach'), hide: ($('kf1hide') as HTMLSelectElement).value,
       hairWeights: { ...HAIR_WEIGHTS, root: value('kf1wroot'), front: value('kf1wfront'), side: value('kf1wside'), back: value('kf1wback'), shoulder: value('kf1wshoulder') },
     };
   }

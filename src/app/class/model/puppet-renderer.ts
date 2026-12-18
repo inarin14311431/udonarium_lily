@@ -112,6 +112,7 @@ export class PuppetRenderer {
   private chest = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, full: 0, lagX: 0, lagY: 0, carryX: 0, carryY: 0, tilt: 0, swayX: 0, swayY: 0, ready: false }; // 体の呼吸(E9)の、いまの状態
   private seamList: Map<PuppetLayer, Seam[]> = null; // 髪の水平な境目(study.seams のとき、はじめに作る)
   private stitching = false;
+  private earGrids: { side: string, x0: number, y0: number, step: number, w: number, h: number, weight: Float32Array }[] = null; // 耳に重なる重み(study.hairEar)
   private plainImages: ImageBitmap[] = null; // 境目の下の毛束を上へ延ばす前の絵(study.seams を切ったら戻す)
   private holeSamples: { layer: PuppetLayer, x: number, y: number }[] = null; // 中立の髪の芯の点(穴の検査用) // 耳の付け根など(形状キーを入れたときに作る)
   private earMaps = new Map<string, EarMap>(); // いまの角度での耳の写し方(study.earMode が 1 以上のとき)
@@ -125,9 +126,11 @@ export class PuppetRenderer {
   // earMode・earKeep・earLeast: 耳の写し方(puppet-shape.ts の earMap)。hairFollow: 髪の頭への追随を、毛束の根元〜毛先の重み(hairWeights)で決める
   readonly study: PuppetTuning & { keyforms: boolean, solo: string, views: boolean, limit: boolean, hairBase: boolean, shapes: boolean, shapeHair: number, shapeMethod: number,
     only: '' | 'face' | 'neck' | 'nohair' | 'body', earMode: number, earKeep: number, earLeast: number, hairFollow: boolean, hairWeights: HairWeights,
-    earLock: number, earDepth: number, earFar: number, seams: boolean, seamReach: number, backDepth: number, hide: string };
+    earLock: number, earDepth: number, earFar: number, hairEar: boolean, hairStick: number, seams: boolean, seamReach: number, backDepth: number, hide: string };
   // E8.2(研究用): earLock・earDepth は奥の耳の付け根を留める率・顔の下へ滑らせる量(puppet-shape.ts の EarTuning)。earFar 1 で、奥の耳を向きの角度で決める(左右対称。0 は縮み具合 = E8.1)。
   // seams: 髪のレイヤーを水平に切り分けた境目(上のレイヤーの絵が終わり、下のレイヤーの絵が始まる所)で、下の毛束の変形を上に合わせる。seamReach はその効く距離(PSD の px)。
+  // hairEar: 耳に重なる前髪・横髪は、耳の場(付け根を顔に合わせた後の耳の動き)で動かし、追従率も 1 に寄せる。耳と、耳にかかる毛束がずれないように(E9)
+  // hairStick: 髪の追随(hairFollow)のとき、髪が顔より手前にある分の視差(奥行き)を消す割合。1 で、追従率 1 の所は顔・耳の場と同じに動き、斜めで頭から離れない(E9)
   // backDepth: 後ろ髪の奥行き(立体の視差)の倍率。hide: 描かないレイヤーの名前(見える画素を数えるため)
   private sides: Side[] = []; // 視点別素材。study.views が true のときだけ使う
   private unit: number;     // 顔の幅を基準にした大きさ(顔の幅 265px のときに 1)
@@ -177,7 +180,7 @@ export class PuppetRenderer {
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
     this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, shapeHair: 0, shapeMethod: 0, only: '',
       earMode: 0, earKeep: 0.7, earLeast: 0.6, hairFollow: false, hairWeights: { ...HAIR_WEIGHTS },
-      earLock: 0, earDepth: 1, earFar: 0, seams: false, seamReach: 60, backDepth: 1, hide: '', ...tuningOf(this.config) };
+      earLock: 0, earDepth: 1, earFar: 0, hairEar: false, hairStick: 0, seams: false, seamReach: 60, backDepth: 1, hide: '', ...tuningOf(this.config) };
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
     this.pitchMax = (Number.isFinite(this.config.pitch) ? this.config.pitch : PITCH) * Math.PI / 180;
     for (let layer of this.layers) {
@@ -733,6 +736,8 @@ export class PuppetRenderer {
     // 顎より下は、頭の動きへの追随を弱める。肩にかかる後ろ髪・横髪や耳・顎まわりを下ほど控えめにして、首周りが一緒に動く感じを減らす
     let hairing = this.shaping && this.study.hairFollow && HAIR.has(role);
     let follow = (hairing ? this.hairWeight(layer, role, x, y) : headFollow(role, y, this.jaw, bottomOfNeck)) * (layer?.follow ?? 1);
+    let onEar = this.shaping && this.study.hairEar && (hairing || this.study.shapeHair) && HAIR.has(role) && role !== 'hairBack' ? this.earWeight(x, y) : null;
+    if (onEar) follow += (1 - follow) * onEar.w;
     let surface = this.depthAt(x, y, role, side); // 奥行きは、揺れる前の位置で決める
     let parallax = this.shaping && role === 'hairBack' ? this.study.backDepth : 1;
     let strand = SWAY[role] && layer?.sway !== 'common' && layer?.sway !== 'none' && this.strands.get(layer);
@@ -755,9 +760,12 @@ export class PuppetRenderer {
     }
     let kind = this.shaping ? this.shapeKind(role, side) : null;
     if (kind) this.shapeMove(kind, x, y, follow, m, out);
-    else this.moveHead(x, y, (depth.z * this.relief + depth.bulge * surface) * parallax, follow, m, out, restX, restY, this.keysFor(role, side, layer),
-      hairing ? this.hairShift(restX, restY, follow, m, follow)
-        : this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m, this.study.shapeHair * follow) : null);
+    else {
+      let z = (depth.z * this.relief + depth.bulge * surface) * parallax;
+      this.moveHead(x, y, z, follow, m, out, restX, restY, this.keysFor(role, side, layer),
+        hairing ? this.hairShift(restX, restY, follow, m, follow, onEar, z)
+          : this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m, this.study.shapeHair * follow, onEar, z) : null);
+    }
     if (this.shaping && this.study.seams && layer && !this.stitching && HAIR.has(role)) this.stitch(layer, restX, restY, m, view, out);
     out[1] += breath * this.headBob * 1.2 * u;
   }
@@ -794,11 +802,62 @@ export class PuppetRenderer {
   }
 
   // 髪の根元を形状キーの顔に合わせる分: 正面の位置で、顔の面が形状キーで動く量と、汎用の立体で動く量の差(amount 倍)
-  private hairShift(x: number, y: number, follow: number, m: Parameters, amount: number): number[] {
-    let generic = [0, 0], move = [0, 0];
-    this.turnHead(x, y, this.depthAt(x, y, 'face', ''), m.yaw * follow, m.pitch * follow, generic);
+  // ear があれば、耳に重なる分(ear.w)だけ、顔の場の代わりに耳の動きを使う
+  // z は髪の奥行き。study.hairStick の分、髪が顔より手前にある視差も打ち消す
+  private hairShift(x: number, y: number, follow: number, m: Parameters, amount: number, ear: { side: string, w: number } = null, z: number = null): number[] {
+    let generic = [0, 0], move = [0, 0], surface = this.depthAt(x, y, 'face', '');
+    if (z !== null && this.study.hairStick) surface += (z - surface) * this.study.hairStick;
+    this.turnHead(x, y, surface, m.yaw * follow, m.pitch * follow, generic);
     this.shapeKeyset.move('face', x, y, move);
+    if (ear && this.shapeKeyset.has(('ear_' + ear.side) as ShapeGroup)) {
+      let along = [0, 0], map = this.earMaps.get('ear_' + ear.side);
+      if (map) earMove(map, x, y, along);
+      else this.shapeKeyset.move(('ear_' + ear.side) as ShapeGroup, x, y, along);
+      move[0] += (along[0] - move[0]) * ear.w;
+      move[1] += (along[1] - move[1]) * ear.w;
+    }
     return [(x + move[0] * follow - generic[0]) * amount, (y + move[1] * follow - generic[1]) * amount];
+  }
+
+  // 耳の不透明な所は 1、外へ耳の大きさの 3 割で 0 になる重み(左右の耳のうち大きい方)。はじめに粗い格子で作っておく
+  private earWeight(x: number, y: number): { side: string, w: number } {
+    if (!this.earGrids) {
+      this.earGrids = [];
+      for (let side of ['L', 'R']) {
+        let ears = this.layers.filter(layer => !layer.hidden && layer.role === 'ear' && layer.side === side);
+        let box = union(ears);
+        if (!box) continue;
+        let step = Math.max(2, Math.round(this.unit * 2)), reach = Math.max(box.w, box.h) * 0.3;
+        let pad = Math.ceil(reach / step), w = Math.ceil(box.w / step) + pad * 2, h = Math.ceil(box.h / step) + pad * 2;
+        let x0 = box.x - pad * step, y0 = box.y - pad * step, solid = new Float32Array(w * h);
+        for (let layer of ears) {
+          let data = pixels(this.images[this.layers.indexOf(layer)]);
+          for (let gy = 0; data && gy < h; gy++) for (let gx = 0; gx < w; gx++) {
+            let px = Math.round(x0 + gx * step - layer.x), py = Math.round(y0 + gy * step - layer.y);
+            if (0 <= px && 0 <= py && px < data.width && py < data.height && 128 <= data.data[(py * data.width + px) * 4 + 3]) solid[gy * w + gx] = 1;
+          }
+        }
+        // 耳までの距離(格子の 8 方向の近似)から重みにする
+        let far = new Float32Array(w * h).map((_, i) => solid[i] ? 0 : 1e9);
+        for (let pass = 0; pass < 2; pass++) for (let k = 0; k < w * h; k++) {
+          let i = pass ? w * h - 1 - k : k, gx = i % w, gy = (i - gx) / w, d = pass ? 1 : -1;
+          for (let [dx, dy, c] of [[d, 0, 1], [0, d, 1], [d, d, 1.414], [-d, d, 1.414]]) {
+            let nx = gx + dx, ny = gy + dy;
+            if (0 <= nx && nx < w && 0 <= ny && ny < h) far[i] = Math.min(far[i], far[ny * w + nx] + c);
+          }
+        }
+        let weight = far.map(d => 1 - smooth(d * step / reach));
+        this.earGrids.push({ side: side, x0: x0, y0: y0, step: step, w: w, h: h, weight: weight });
+      }
+    }
+    let best: { side: string, w: number } = null;
+    for (let grid of this.earGrids) {
+      let gx = Math.round((x - grid.x0) / grid.step), gy = Math.round((y - grid.y0) / grid.step);
+      if (gx < 0 || gy < 0 || grid.w <= gx || grid.h <= gy) continue;
+      let w = grid.weight[gy * grid.w + gx];
+      if (0 < w && (!best || best.w < w)) best = { side: grid.side, w: w };
+    }
+    return best;
   }
 
   // ---- 髪の水平な境目(E8.2。研究用) ----

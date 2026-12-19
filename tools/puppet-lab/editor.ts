@@ -70,6 +70,12 @@ export class LayerEditor {
       layer.bone = { ...layer.bone, contact: Number(input('lcontact').value) };
       if (!layer.bone.contact) delete layer.bone.contact;
     });
+    $('ljoints').onchange = () => this.write(layer => {
+      if (!layer.bone) return;
+      let joints = Number(($('ljoints') as HTMLSelectElement).value);
+      layer.bone = { ...layer.bone, joints: joints };
+      if (!joints) delete layer.bone.joints;
+    });
     $('lboneauto').onclick = () => this.write(layer => { if (layer.bone) { layer.bone = { ...layer.bone }; delete layer.bone.points; } });
     input('lframe').addEventListener('change', () => this.show());
     // 骨の節をつかむ(補正の制御点の編集より先に受け取る)
@@ -142,9 +148,12 @@ export class LayerEditor {
     $('lbonebox').style.display = layer.bone && bone ? '' : 'none';
     set('lstiff', layer.bone?.stiff ?? 0.5);
     set('lcontact', layer.bone?.contact ?? 0);
+    let joints = $('ljoints') as HTMLSelectElement, count = String(layer.bone?.joints || '');
+    if (![...joints.options].some(option => option.value === count)) joints.append(new Option(count, count));
+    joints.value = count;
     let head = this.renderer?.landmarks.head;
     $('lbonehint').textContent = !bone ? '骨は「毛束として揺れる」ときだけ使います'
-      : layer.bone ? (layer.bone.points ? '節の位置: 動かした' : '節の位置: 自動(髪の真ん中)')
+      : layer.bone ? (layer.bone.points ? '節の位置: 動かした' + (layer.bone.points.length === (layer.bone.joints || 4) + 1 ? '' : `(節の数は ${layer.bone.points.length - 1} のままです。変えるときは「節を自動の位置に戻す」を押してください)`) : '節の位置: 自動(髪の真ん中)')
       : head && head.h * 1.6 < layer.h ? '長い髪です。「節のある骨」にすると、毛先が遅れてしなるように動きます' : '';
     this.painter.update();
     $('lsolo').textContent = this.host.soloNow() === layer.name ? '全部のレイヤーを表示に戻す' : 'このレイヤーだけ表示';
@@ -237,6 +246,7 @@ export class LayerEditor {
       if (item.bone && typeof item.bone === 'object') {
         let bone: PuppetLayer['bone'] = { stiff: clamp(Number.isFinite(item.bone.stiff) ? item.bone.stiff : 0.5, 0, 1) };
         if (Number.isFinite(item.bone.contact) && 0 < item.bone.contact) bone.contact = clamp(item.bone.contact, 0, 1);
+        if (Number.isFinite(item.bone.joints) && item.bone.joints) bone.joints = clamp(Math.round(item.bone.joints), 3, 12);
         if (Array.isArray(item.bone.points)) bone.points = item.bone.points.filter((p: any) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
         layer.bone = bone;
       } else if (item.bone === null) delete layer.bone;

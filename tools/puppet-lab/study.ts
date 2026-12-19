@@ -8,6 +8,7 @@ import { COLUMNS } from '../../src/app/class/model/puppet-mouth';
 import { cleanTuning, LEGACY_TUNING, PuppetTuning, TUNING, TUNING_RANGE, tuningOf } from '../../src/app/class/model/puppet-tuning';
 import { PuppetRenderer, PuppetView } from '../../src/app/class/model/puppet-renderer';
 import { FaceMotion } from '../../src/app/class/model/face-motion';
+import { modeStudy } from './e10';
 import { updateOverlayPointer } from './pointer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -20,6 +21,11 @@ const colorOf = (target: string) => COLORS[Object.keys(COLORS).find(kind => targ
 type Switches = Partial<PuppetRenderer['study']>;
 const { hairCommon, hairLocal, hairRoot, bodyBreath } = LEGACY_TUNING;
 const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
+  e10: [
+    { label: 'A 標準', study: modeStudy('A') },
+    { label: 'B 形状キー', study: modeStudy('B') },
+    { label: 'C 形状キー＋奥行き', study: modeStudy('C') },
+  ],
   kf1: [
     { label: '現行 E7(汎用の立体)', study: { shapes: false } },
     { label: 'KF1 形状キー(髪は現行)', study: { shapes: true, shapeHair: 0 } },
@@ -464,8 +470,16 @@ export class Study {
       let width = Math.max(1, Math.round(box.width * ratio)), height = Math.max(1, Math.round(box.height * ratio));
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
       renderer.draw(canvas, motion, view, manual);
+      let { asked, used, reason } = renderer.deformation, mode = COMPARE[($('comparemode') as HTMLSelectElement).value][index];
+      if ('hybrid' in mode.study) { // 頼んだ動かし方が使えず、別の動かし方になっているときは、見出しに出す
+        let text = mode.label + (asked === used ? '' : `(使えないので ${used} で表示: ${reason})`);
+        if ($('comparename' + index).textContent !== text) $('comparename' + index).textContent = text;
+      }
     });
   }
+
+  // 固有の奥行きを、並べて比べる描画器にも渡す
+  setDepth(source: any) { for (let item of this.compared) item.setDepthProfile(source); }
 
   closeCompare() {
     for (let item of this.compared) item.release();

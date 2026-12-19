@@ -180,6 +180,20 @@ interface Field {
   length: number; // 距離の単位
 }
 
+// 形状キーの土台(E10。puppet-depth.ts)。土台があれば、点ごとのキーは「目標 − 土台で動かした位置」(残差)として混ぜ、土台の変形に足す。
+// 顔の面は、どの点でもその場所の奥行きで土台を計算する。耳・首・局所の枠は、制御点の上だけで土台を計算し、間はこれまでどおり補う。
+// 正面では土台も残差も 0 なので、絵は動かない
+export interface ShapeBasis {
+  pose(yaw: number, pitch: number): void; // 度(データの向き)
+  depth(x: number, y: number): number;    // 顔の面の奥行き
+  pointDepth(index: number): number;      // 制御点の奥行き
+  move(x: number, y: number, z: number, out: number[]): void; // pose の角度での、土台の変位
+}
+export interface ShapeOptions {
+  basis?: ShapeBasis;
+  omit?: (yaw: number, pitch: number) => boolean; // 使わないキー(比較の試験用)。左右だけ・上下だけのキーの和で埋める
+}
+
 // 局所の枠を持つ部品と、使う featureFrames の名前・無いときの点
 const FRAMES: { [kind: string]: [string, string[]] } = {
   eyeL: ['eye_L', ['eye_L_center']], eyeR: ['eye_R', ['eye_R_center']], browL: ['brow', ['brow_L_center']], browR: ['brow', ['brow_R_center']],
@@ -194,10 +208,12 @@ export class ShapeKeys {
   weights: { key: number, weight: number }[] = [];
   method = 0; // 0 区分線形、1 薄板スプライン
   readonly neckBase: number; // 首の固定の点のうち、いちばん下の高さ(canvas の座標)。ここより下は動かさない
+  private table: Float64Array[] = []; // キーごとの、点の変位(土台があれば、土台との差)
   yaw = 0; pitch = 0; // いまの角度(データの向き。範囲の内に止めた値)
 
   // scale: 絵の実際の大きさ ÷ canvas
-  constructor(readonly data: ShapeKeyData, readonly scale: number) {
+  constructor(readonly data: ShapeKeyData, readonly scale: number, readonly options: ShapeOptions = {}) {
+    this.table = this.makeTable();
     let size = Math.max(...data.points.map(point => point.source[0])) - Math.min(...data.points.map(point => point.source[0]));
     for (let group of GROUPS) {
       let index = data.points.map((point, i) => point.group === group ? i : -1).filter(i => 0 <= i);
@@ -212,8 +228,8 @@ export class ShapeKeys {
         index: index, xs: xs, ys: ys, coefficients: [], now: new Float64Array(index.length * 2 + 6), length: Math.max(1, size * scale),
         triangles: triangles, edges: hull(triangles), moves: new Float64Array(index.length * 2), affine: [0, 0, 0, 0, 0, 0],
       };
-      for (let key of data.keys) {
-        let moves = index.map(i => [(key.targets[i][0] - data.points[i].source[0]) * scale, (key.targets[i][1] - data.points[i].source[1]) * scale]);
+      for (let table of this.table) {
+        let moves = index.map(i => [table[i * 2], table[i * 2 + 1]]);
         field.coefficients.push(solveSpline(xs, ys, field.length, moves));
       }
       this.fields.set(group, field);
@@ -227,6 +243,28 @@ export class ShapeKeys {
     let fixed = data.points.filter(point => point.group === 'neck' && point.fixed);
     this.neckBase = fixed.length ? Math.max(...fixed.map(point => point.source[1])) : Infinity;
     this.pose(0, 0);
+  }
+
+  // キーごとの、点の変位。固定の点は土台でも動かさない
+  private makeTable(): Float64Array[] {
+    let { data, scale } = this, { basis, omit } = this.options, at = [0, 0];
+    let table = data.keys.map(key => {
+      basis?.pose(key.yaw, key.pitch);
+      let out = new Float64Array(data.points.length * 2);
+      data.points.forEach((point, i) => {
+        at[0] = at[1] = 0;
+        if (basis && !point.fixed) basis.move(point.source[0] * scale, point.source[1] * scale, basis.pointDepth(i), at);
+        out[i * 2] = (key.targets[i][0] - point.source[0]) * scale - at[0];
+        out[i * 2 + 1] = (key.targets[i][1] - point.source[1]) * scale - at[1];
+      });
+      return out;
+    });
+    if (omit) data.keys.forEach((key, k) => {
+      if (!key.yaw || !key.pitch || !omit(key.yaw, key.pitch)) return;
+      let side = table[data.keys.findIndex(other => other.yaw === key.yaw && !other.pitch)], up = table[data.keys.findIndex(other => !other.yaw && other.pitch === key.pitch)];
+      table[k] = side.map((value, i) => value + up[i]);
+    });
+    return table;
   }
 
   has(group: ShapeGroup): boolean { return this.fields.has(group); }
@@ -270,12 +308,28 @@ export class ShapeKeys {
     this.yaw = Math.min(yaws[yaws.length - 1], Math.max(yaws[0], yaw || 0));
     this.pitch = Math.min(pitches[pitches.length - 1], Math.max(pitches[0], pitch || 0));
     this.weights = shapeWeights(this.data, this.yaw, this.pitch);
-    for (let field of this.fields.values()) {
+    // 点ごとの変位。土台があれば、いまの角度での土台の変位に、混ぜた残差を足す
+    let basis = this.options.basis, at = [0, 0];
+    basis?.pose(this.yaw, this.pitch);
+    this.moves.fill(0);
+    this.data.points.forEach((point, i) => {
+      for (let { key, weight } of this.weights) {
+        this.moves[i * 2] += this.table[key][i * 2] * weight;
+        this.moves[i * 2 + 1] += this.table[key][i * 2 + 1] * weight;
+      }
+    });
+    for (let [group, field] of this.fields) {
       field.moves.fill(0);
       field.index.forEach((point, i) => {
         for (let { key, weight } of this.weights) {
-          field.moves[i * 2] += (this.data.keys[key].targets[point][0] - this.data.points[point].source[0]) * this.scale * weight;
-          field.moves[i * 2 + 1] += (this.data.keys[key].targets[point][1] - this.data.points[point].source[1]) * this.scale * weight;
+          field.moves[i * 2] += this.table[key][point * 2] * weight;
+          field.moves[i * 2 + 1] += this.table[key][point * 2 + 1] * weight;
+        }
+        // 耳・首は、点の上で土台を足してから補う(固定の点は動かない)。顔の面は、move で点ごとに足す
+        if (basis && group !== 'face' && !this.data.points[point].fixed) {
+          basis.move(field.xs[i], field.ys[i], basis.pointDepth(point), at);
+          field.moves[i * 2] += at[0];
+          field.moves[i * 2 + 1] += at[1];
         }
       });
       if (!field.triangles.length) field.affine = fitAffine(field);
@@ -286,12 +340,11 @@ export class ShapeKeys {
         for (let i = 0; i < source.length; i++) field.now[i] += source[i] * weight;
       }
     }
-    this.moves.fill(0);
-    this.data.points.forEach((point, i) => {
-      for (let { key, weight } of this.weights) {
-        this.moves[i * 2] += (this.data.keys[key].targets[i][0] - point.source[0]) * this.scale * weight;
-        this.moves[i * 2 + 1] += (this.data.keys[key].targets[i][1] - point.source[1]) * this.scale * weight;
-      }
+    if (basis) this.data.points.forEach((point, i) => {
+      if (point.fixed) return;
+      basis.move(point.source[0] * this.scale, point.source[1] * this.scale, basis.pointDepth(i), at);
+      this.moves[i * 2] += at[0];
+      this.moves[i * 2 + 1] += at[1];
     });
     this.frames.clear();
     let face = this.fields.get('face');
@@ -332,6 +385,16 @@ export class ShapeKeys {
     let field = this.fields.get(group);
     out[0] = out[1] = 0;
     if (!field) return;
+    let basis = this.options.basis;
+    if (basis) {
+      linear(field, x, y, out);
+      if (group !== 'face') return;
+      let dx = out[0], dy = out[1];
+      basis.move(x, y, basis.depth(x, y), out);
+      out[0] += dx;
+      out[1] += dy;
+      return;
+    }
     if (this.method === 0) { linear(field, x, y, out); return; }
     let w = field.now, n = field.xs.length, dx = 0, dy = 0;
     for (let i = 0; i < n; i++) {

@@ -11,6 +11,7 @@ import { emptyShape, expressionShape, ExpressionShape } from './puppet-expressio
 import { defaultGroup, Puppet, PuppetConfig, PuppetBone, PuppetLabSettings, PuppetLayer, PuppetMarks, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel } from './puppet-eye';
+import { DepthBasis, DepthEstimate, DepthSpace, estimateDepth, parseDepthProfile, PuppetDepthProfile } from './puppet-depth';
 import { faceDepth, HeadShape, makeHead, skullDepth, softLimit, turn } from './puppet-head';
 import { KeyformData, Keyforms, KeyPoint, parseKeyforms } from './puppet-keyform';
 import { earMap, EarMap, earMove, parseShapeKeys, ShapeCheck, ShapeGroup, ShapeKeys } from './puppet-shape';
@@ -130,6 +131,30 @@ export function traceCenter(data: { width: number, height: number, data: ArrayLi
   return out;
 }
 
+// 自動の骨の区間の数。指定が無ければ 0(既定の BONE_JOINTS 区間で、以前と同じ計算)
+export function boneJoints(bone: PuppetBone): number {
+  let joints = bone?.joints;
+  return typeof joints === 'number' && Number.isFinite(joints) ? Math.min(12, Math.max(3, Math.round(joints))) : 0;
+}
+
+// 節の数を変えても、毛先までの曲がりの合計・遅れ・揺れの収まり方が、既定の 4 区間とほぼ同じになるようにする倍率。
+// 1 節の曲がりはおよそ 4/n 倍、1 節ごとの遅れ(減衰 ÷ ばね)は 4/n 倍。節が多いと、節ごとの行き過ぎが重なって毛先が大きく振れるので、
+// 減衰を強め((n/4)^1.5)、残る分(最大 2 割。首を左右に振って止める動きで測った値)は曲がりを減らして合わせる
+export function jointScale(joints: number): { bend: number, spring: number, damping: number } {
+  let k = joints ? joints / BONE_JOINTS : 1;
+  return { bend: 1 / k / (1.2 - 0.2 / (k * k * k)), spring: Math.pow(k, 2.5), damping: Math.pow(k, 1.5) };
+}
+
+// 節のある骨の振り子を dt 秒進める。joints を指定した骨だけ、1/120 秒以下に刻む(コマ数が変わっても同じ揺れになり、節を増やしても発散しない)
+export function stepChain(swings: Swing[], goal: number, stiff: number, pace: number, dt: number, joints = 0) {
+  let n = swings.length, firm = 0.6 + 0.8 * stiff, scale = jointScale(joints), count = joints ? Math.max(1, Math.ceil(dt * 120 - 1e-6)) : 1, h = dt / count;
+  for (let k = 0; k < count; k++) swings.forEach((item, i) => {
+    let to = i === 0 ? goal : swings[i - 1].angle, follow = i === 0 ? 1 : scale.spring, calm = i === 0 ? 1 : scale.damping;
+    item.speed += ((to - item.angle) * (40 * pace * (1 - 0.7 * i / n) * firm) * follow - item.speed * (5 * Math.sqrt(pace) * (0.8 + 0.4 * stiff)) * calm) * h;
+    item.angle += item.speed * h;
+  });
+}
+
 export function boneContact(bone: PuppetBone): number {
   let contact = bone?.contact;
   return typeof contact === 'number' && Number.isFinite(contact) ? Math.min(1, Math.max(0, contact)) : 0;
@@ -164,7 +189,7 @@ const LAB_NUMBERS: { [key: string]: [number, number] } = {
   shapeHair: [0, 1], earMode: [0, 3], earKeep: [0, 1], earLeast: [0.2, 1], earLock: [0, 1], earDepth: [0, 2.5], earFar: [0, 1], earNear: [0, 1],
   hairStick: [0, 1], hairFeature: [0, 1], seamReach: [10, 160], backDepth: [0, 1.5],
 };
-const LAB_FLAGS = ['shapes', 'hairFollow', 'hairEar', 'seams'];
+const LAB_FLAGS = ['shapes', 'hybrid', 'hairFollow', 'hairEar', 'seams'];
 export function labSettingsOf(source: PuppetLabSettings): { [key: string]: any } {
   let out: { [key: string]: any } = {};
   if (!source || typeof source !== 'object') return out;
@@ -207,8 +232,8 @@ const SEAM_PAD = 3;
 interface Seam { upper: PuppetLayer; y: number; x0: number; x1: number; } // 水平な境目: upper の絵の下端 = このレイヤーの絵の上端(y)、x0〜x1 で重なる
 interface Strand { x: number; y: number; dx: number; dy: number; length: number; phase: number; root: Swing; tip: Swing; chain?: Chain; }
 // 節のある骨(layer.bone)。xs・ys は節の位置(上から下へ)、auto は絵の中心線から決めた位置。th・px・py は、いまの節ごとの曲がり(累積の角度)と位置
-interface Chain { layer: PuppetLayer; xs: number[]; ys: number[]; auto: number[][]; swings: Swing[]; stiff: number; contact: number; th: number[]; px: number[]; py: number[]; }
-interface Swing { angle: number; speed: number; }
+interface Chain { layer: PuppetLayer; xs: number[]; ys: number[]; auto: number[][]; swings: Swing[]; stiff: number; contact: number; joints: number; th: number[]; px: number[]; py: number[]; }
+export interface Swing { angle: number; speed: number; }
 interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; window?: PuppetWindow; }
 // 視点別素材の1枚。states は、補正の有無ごとに用意した網目(upload の後、使うときに作る)
 interface Side { material: PuppetViewMaterial; image: ImageBitmap; edges: Contour; texture: WebGLTexture; states: Map<boolean, SideState>; }
@@ -238,7 +263,10 @@ export class PuppetRenderer {
   private keyforms: Keyforms = null; // キャラクター固有の角度別の補正
   private keyCache = new Map<string, string[]>();
   private weightSamples = new Map<PuppetLayer, number[][]>();
-  private shapeKeyset: ShapeKeys = null; // 多視点の形状キー(研究用)。study.shapes が true のときだけ使う
+  private plainKeys: ShapeKeys = null; // 多視点の形状キー(研究用)。study.shapes が true のときだけ使う
+  private hybridKeys: ShapeKeys = null; // 固有の奥行きを土台にした形状キー(E10)。study.hybrid が true のときだけ使う
+  private depthData: PuppetDepthProfile = null;
+  private depthError = '固有の奥行きのデータがありません';
   private shapeError = '';
   private ears = new Map<string, { roots: number[][], outer: number[], size: number, guessed: boolean, auto: number[][] }>();
   private auto: { jaw: number, neck: Box, pivot: { x: number, y: number }, head: Box } = null; // 目印の点の、自動で決めた位置(config.marks で上書きする前)
@@ -258,7 +286,7 @@ export class PuppetRenderer {
   // 動きの調整値(puppet-tuning.ts)と、研究用(試験ページ)の切り替え。solo は1枚だけ描くレイヤーの名前、hairBase は前髪の下地を描くか
   // shapes: 顔・耳・首の向きを形状キーで変形する。shapeHair: 髪の根元を、形状キーの顔に合わせる強さ(0〜1)。only: 研究用に描く範囲
   // earMode・earKeep・earLeast: 耳の写し方(puppet-shape.ts の earMap)。hairFollow: 髪の頭への追随を、毛束の根元〜毛先の重み(hairWeights)で決める
-  readonly study: PuppetTuning & { keyforms: boolean, solo: string, views: boolean, limit: boolean, hairBase: boolean, shapes: boolean, shapeHair: number, shapeMethod: number,
+  readonly study: PuppetTuning & { keyforms: boolean, solo: string, views: boolean, limit: boolean, hairBase: boolean, shapes: boolean, hybrid: boolean, shapeHair: number, shapeMethod: number,
     only: '' | 'face' | 'neck' | 'nohair' | 'body', earMode: number, earKeep: number, earLeast: number, hairFollow: boolean, hairWeights: HairWeights,
     earLock: number, earDepth: number, earFar: number, hairEar: boolean, hairStick: number, hairFeature: number, earNear: number, seams: boolean, seamReach: number, backDepth: number, hide: string };
   // E8.2(研究用): earLock・earDepth は奥の耳の付け根を留める率・顔の下へ滑らせる量(puppet-shape.ts の EarTuning)。earFar 1 で、奥の耳を向きの角度で決める(左右対称。0 は縮み具合 = E8.1)。
@@ -317,7 +345,7 @@ export class PuppetRenderer {
     this.config = puppet.header.config || {};
     if (this.config.marks) this.config = { ...this.config, marks: marksOf(this.config.marks, { w: puppet.header.width, h: puppet.header.height }) };
     this.depthTable = { ...DEPTH, ...(this.config.depth || {}) };
-    this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, shapeHair: 0, shapeMethod: 0, only: '',
+    this.study = { keyforms: true, solo: null, views: false, limit: true, hairBase: true, shapes: false, hybrid: false, shapeHair: 0, shapeMethod: 0, only: '',
       earMode: 0, earKeep: 0.7, earLeast: 0.6, hairFollow: false, hairWeights: { ...HAIR_WEIGHTS },
       earLock: 0, earDepth: 1, earFar: 0, hairEar: false, hairStick: 0, hairFeature: 0, earNear: 0, seams: false, seamReach: 60, backDepth: 1, hide: '', ...tuningOf(this.config), ...labSettingsOf(this.config.lab) };
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
@@ -354,6 +382,7 @@ export class PuppetRenderer {
     this.makePatches();
     if (puppet.header.keyforms) this.setKeyforms(puppet.header.keyforms);
     if (puppet.header.shapes) this.setShapeKeys(puppet.header.shapes);
+    if (puppet.header.depth) this.setDepthProfile(puppet.header.depth);
     this.sides = (puppet.header.views || []).map((material, index) =>
       ({ material: material, image: puppet.views[index], edges: null, texture: null, states: new Map() }));
   }
@@ -369,6 +398,7 @@ export class PuppetRenderer {
     this.shapeHead(relief);
     this.makePatches();
     if (this.keyforms) this.setKeyforms(this.keyforms.data);
+    this.setDepthProfile(this.depthData); // 推定したときと立体の強さが違えば、使わない(戻せばまた使う)
   }
 
   // 角度別の補正を入れ替える。null で無くす。戻り値は注意書き
@@ -386,14 +416,58 @@ export class PuppetRenderer {
 
   // 多視点の形状キーを入れ替える。null で無くす。check を省くと、絵の大きさだけを照合する。戻り値は注意書きと、拒否した理由
   setShapeKeys(source: any, check: ShapeCheck = { width: this.size.w, height: this.size.h }): { warnings: string[], error: string } {
-    this.shapeKeyset = null;
+    this.plainKeys = null;
+    this.setDepthProfile(null);
     this.shapeError = '';
     if (!source) return { warnings: [], error: null };
     let { data, warnings, error } = parseShapeKeys(source, check);
     if (!data) { this.shapeError = error; return { warnings: warnings, error: error }; }
-    this.shapeKeyset = new ShapeKeys(data, this.size.w / data.canvas[0]);
+    this.plainKeys = new ShapeKeys(data, this.size.w / data.canvas[0]);
     this.makeEars();
     return { warnings: warnings, error: null };
+  }
+
+  // ---- キャラクター固有の奥行き(E10。研究用。仕組みは puppet-depth.ts) ----
+
+  private get shapeKeyset(): ShapeKeys { return this.study.hybrid && this.hybridKeys || this.plainKeys; }
+  private get hybrid(): boolean { return this.study.shapes && this.study.hybrid && !!this.hybridKeys; }
+
+  // 推定・残差・描画が同じ式になるよう、いまの頭の立体と回し方を渡す
+  private get depthSpace(): DepthSpace {
+    return { head: this.face, relief: this.relief, yawMax: this.yawMax * DEGREE, pitchMax: this.pitchMax * DEGREE, drift: 8 * this.unit, scale: this.plainKeys?.scale ?? 1 };
+  }
+
+  // いまの形状キーから、固有の奥行きを推定する(使うには setDepthProfile へ渡す)。skip は、推定に使わない角度(比較の試験用)
+  estimateDepth(skip?: (yaw: number, pitch: number) => boolean): DepthEstimate {
+    return this.plainKeys ? estimateDepth(this.plainKeys.data, this.depthSpace, skip) : null;
+  }
+
+  // 固有の奥行きを入れ替える。null で無くす。合わなければ使わず、理由を返す(study.hybrid でも、形状キーだけの変形に戻る)。
+  // omit は、使わないキー(比較の試験用)
+  setDepthProfile(source: any, omit?: (yaw: number, pitch: number) => boolean): string {
+    this.hybridKeys = null;
+    this.featureCache = null;
+    this.depthData = source || null;
+    if (!source) return this.depthError = '固有の奥行きのデータがありません';
+    let { data, error } = parseDepthProfile(source, this.plainKeys?.data, this.depthSpace);
+    if (!data) return this.depthError = error;
+    this.hybridKeys = new ShapeKeys(this.plainKeys.data, this.plainKeys.scale, { basis: new DepthBasis(data, this.plainKeys.data, this.depthSpace), omit: omit });
+    return this.depthError = '';
+  }
+
+  get depthProfile(): PuppetDepthProfile { return this.hybridKeys ? this.depthData : null; }
+
+  // 頭の向きの動かし方: 選んだもの(asked)と、実際に使っているもの(used)。A 汎用の立体、B 形状キー、C 固有の奥行き＋残差。違うときは理由が入る
+  get deformation(): { asked: 'A' | 'B' | 'C', used: 'A' | 'B' | 'C', reason: string } {
+    let asked = !this.study.shapes ? 'A' as const : this.study.hybrid ? 'C' as const : 'B' as const;
+    let used = this.hybrid ? 'C' as const : this.shaping ? 'B' as const : 'A' as const;
+    return { asked: asked, used: used, reason: asked === used ? '' : !this.plainKeys ? this.shapeError || '形状キーのデータがありません' : this.depthError };
+  }
+
+  // 固有の奥行きの、顔の面(試験ページの表示用)。x・y は絵の座標
+  surfaceDepth(x: number, y: number): { own: number, generic: number } {
+    let basis = this.hybridKeys?.options.basis;
+    return { own: basis ? basis.depth(x, y) : NaN, generic: faceDepth(this.face, x, y) };
   }
 
   // ---- 目印の点(config.marks) ----
@@ -515,6 +589,16 @@ export class PuppetRenderer {
       softLimit((angle || 0) / full * max, this.study.limit ? limit : max, max, this.study.limitKnee) / max || 0;
     m.yaw = limited(motion?.headYaw, 30, this.yawMax * DEGREE, this.study.yawLimit);
     m.pitch = limited(motion?.headPitch, 20, this.pitchMax * DEGREE, this.study.pitchLimit);
+    if (this.hybrid) {
+      // キーのある範囲で止める。顔だけが端で止まり、髪や汎用の立体だけが先へ回ることのないようにする。範囲を広く設定していても、ゆるやかに近づける
+      let { yaws, pitches } = this.hybridKeys.data, reach = (list: number[]) => Math.min(-list[0], list[list.length - 1]);
+      let hold = (now: number, angle: number, full: number, max: number, limit: number, range: number) => {
+        let soft = this.study.limit && range < limit ? limited(angle, full, max, range) : now;
+        return Math.min(range / max, Math.max(-range / max, soft));
+      };
+      m.yaw = hold(m.yaw, motion?.headYaw, 30, this.yawMax * DEGREE, this.study.yawLimit, reach(yaws));
+      m.pitch = hold(m.pitch, motion?.headPitch, 20, this.pitchMax * DEGREE, this.study.pitchLimit, reach(pitches));
+    }
     this.keyforms?.pose(m.yaw * this.yawMax * DEGREE, m.pitch * this.pitchMax * DEGREE);
     // 形状キーは pitch 正が上向き(エンジンは下向き)
     if (this.shapeKeyset) this.shapeKeyset.method = this.study.shapeMethod;
@@ -827,7 +911,7 @@ export class PuppetRenderer {
 
   // いまの角度で、左右の目が顔の面より余分に動く量(excess)と、手前の耳に足す量。角度ごとに一度だけ求める
   private featureMotion(m: Parameters, view: PuppetView): { eyes: { x: number, excess: number[] }[], face: number[], ears: { [side: string]: number[] } } {
-    let key = m.yaw + ',' + m.pitch + ',' + m.roll + ',' + this.study.earNear + ',' + this.study.earMode + ',' + this.shaping;
+    let key = m.yaw + ',' + m.pitch + ',' + m.roll + ',' + this.study.earNear + ',' + this.study.earMode + ',' + this.shaping + this.hybrid;
     if (this.featureCache?.key === key) return this.featureCache.value;
     let face = this.layers.find(layer => !layer.hidden && layer.role === 'face');
     let value: { eyes: { x: number, excess: number[] }[], face: number[], ears: { [side: string]: number[] } } = null;
@@ -1199,6 +1283,8 @@ export class PuppetRenderer {
             let x0 = lower.x + start, x1 = lower.x + x, at = lower.y + y, best: PuppetLayer = null, most = 0.6;
             for (let upper of hair) {
               if (upper === lower) continue;
+              // 後ろ髪の上端は、前の髪の下に隠れているだけで、切り分けた境目ではない(合わせると、動きの違う前の髪に引かれて折れる)
+              if (lower.role === 'hairBack' && upper.role !== 'hairBack') continue;
               let covered = 0, cut = 0;
               for (let sx = x0; sx < x1; sx++) {
                 if (200 <= alpha(upper, sx, at - 3)) covered++;
@@ -1326,7 +1412,8 @@ export class PuppetRenderer {
   private moveHead(x: number, y: number, z: number, follow: number, m: Parameters, out: number[],
     restX = x, restY = y, keys: string[] = null, shift: number[] = null) {
     this.turnHead(x, y, z, m.yaw * follow, m.pitch * follow, out);
-    if (keys && this.keyforms && this.study.keyforms) for (let key of keys) this.keyforms.add(key, restX, restY, follow, out);
+    // 固有の奥行きを使うときは、汎用の立体を基準に作った補正を重ねない
+    if (keys && this.keyforms && this.study.keyforms && !this.hybrid) for (let key of keys) this.keyforms.add(key, restX, restY, follow, out);
     if (shift) { out[0] += shift[0]; out[1] += shift[1]; }
     this.roll(out[0], out[1], m.roll * follow, out);
   }
@@ -1653,11 +1740,7 @@ export class PuppetRenderer {
       let chain = strand.chain;
       if (chain) {
         // 節のある骨: 根元の節が頭の動きを追い、下の節は一つ上の節を遅れて追う(しなる)。毛先ほど柔らかい
-        let n = chain.swings.length, firm = 0.6 + 0.8 * chain.stiff;
-        chain.swings.forEach((item, i) => {
-          let goal = i === 0 ? rest : chain.swings[i - 1].angle;
-          step(item, goal, 40 * pace * (1 - 0.7 * i / n) * firm, 5 * Math.sqrt(pace) * (0.8 + 0.4 * chain.stiff));
-        });
+        stepChain(chain.swings, rest, chain.stiff, pace, dt, chain.joints);
         this.poseChain(chain, strand.phase, view.time || 0);
         continue;
       }
@@ -1713,14 +1796,16 @@ export class PuppetRenderer {
     let bottom = layer.y + layer.h;
     let top = layer.root ? layer.root.y : Math.max(layer.y, this.face.top + this.face.height * 0.1);
     top = Math.min(top, bottom - layer.h * 0.2);
-    let key = `${top},${bottom}`, cached = this.autoBones.get(layer);
-    let auto = cached?.key === key ? cached.points : this.centerline(layer, top, bottom, BONE_JOINTS);
+    let joints = boneJoints(layer.bone), key = `${top},${bottom},${joints}`, cached = this.autoBones.get(layer);
+    let auto = cached?.key === key ? cached.points : this.centerline(layer, top, bottom, joints || BONE_JOINTS);
     this.autoBones.set(layer, { key: key, points: auto });
     let given = bonePoints(layer.bone, this.size);
     let points = given || auto;
     if (points.length < 2) return null;
+    // 節の数の指定は、その数で作った骨にだけ効かせる(前からある明示の節は、そのままの計算)
+    if (points.length !== joints + 1) joints = 0;
     return {
-      layer: layer, xs: points.map(p => p[0]), ys: points.map(p => p[1]), auto: auto, stiff: boneStiff(layer.bone), contact: boneContact(layer.bone),
+      layer: layer, xs: points.map(p => p[0]), ys: points.map(p => p[1]), auto: auto, stiff: boneStiff(layer.bone), contact: boneContact(layer.bone), joints: joints,
       swings: points.slice(1).map(() => ({ angle: 0, speed: 0 })), th: points.map(() => 0), px: points.map(p => p[0]), py: points.map(p => p[1]),
     };
   }
@@ -1747,7 +1832,8 @@ export class PuppetRenderer {
   // いまの節の曲がりと位置を求める。根元の節から順に、角度を足しながらつないでいく。毛先が離れすぎたら、全体を弱める
   private poseChain(chain: Chain, phase: number, time: number) {
     let layer = chain.layer, n = chain.ys.length - 1;
-    let amount = (SWAY[layer.role] || 1) * this.study.hairLocal * this.study.hairSway * Math.min(2, Math.max(0, layer.swing ?? 1));
+    let amount = (SWAY[layer.role] || 1) * this.study.hairLocal * this.study.hairSway * Math.min(2, Math.max(0, layer.swing ?? 1))
+      * jointScale(chain.joints).bend;
     let th = [0];
     // 根元から肩に乗る所までは曲がりにくくする(その下の毛先は、そこから揺れる)
     for (let i = 0; i < n; i++) th.push(th[i] + (chain.swings[i].angle + Math.sin(time * 1.3 + phase + i * 0.7) * 0.006) * amount

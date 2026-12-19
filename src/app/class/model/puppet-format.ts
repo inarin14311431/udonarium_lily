@@ -4,6 +4,7 @@
 // 画像はレイヤーごとに、不透明な範囲だけを切り出した PNG か WebP。位置はヘッダーの x, y(キャンバス上の左上)。
 // レイヤーは PSD と同じく、奥から手前の順に並べる。
 
+import { PuppetDepthProfile } from './puppet-depth';
 import { ShapeKeyData } from './puppet-shape';
 import { KeyformData } from './puppet-keyform';
 import { MouthHint } from './puppet-mouth';
@@ -100,6 +101,7 @@ export interface PuppetPaint {
 
 export interface PuppetBone {
   points?: [number, number][];
+  joints?: number;  // 自動で決める節の区間の数(3〜12)。省略時は 4。points があれば、その並びをそのまま使う(数えたり作り直したりしない)
   stiff?: number;
   contact?: number; // 肩に乗る所の揺れにくさ(0 ふつう 〜 1 根元から肩に乗る所まではほとんど曲がらない)。省略時は 0
 }
@@ -113,7 +115,9 @@ export interface PuppetMarks {
 }
 
 export interface PuppetLabSettings {
-  shapes?: boolean; shapeHair?: number;
+  shapes?: boolean;
+  hybrid?: boolean; // 固有の奥行き(header.depth)を土台に使う(E10)。shapes と一緒に使う
+  shapeHair?: number;
   earMode?: number; earKeep?: number; earLeast?: number; earLock?: number; earDepth?: number; earFar?: number; earNear?: number;
   hairFollow?: boolean; hairWeights?: { root?: number, front?: number, side?: number, back?: number, shoulder?: number };
   hairEar?: boolean; hairStick?: number; hairFeature?: number; seams?: boolean; seamReach?: number; backDepth?: number;
@@ -131,6 +135,7 @@ export interface PuppetHeader {
   keyforms?: KeyformData; // キャラクター固有の角度別の補正(puppet-keyform.ts)
   views?: PuppetViewMaterial[]; // 視点別の描画素材(研究用。puppet-view.ts)
   shapes?: ShapeKeyData; // 多視点の形状キー(研究用。puppet-shape.ts)。無ければ従来のまま
+  depth?: PuppetDepthProfile; // キャラクター固有の奥行き(研究用。puppet-depth.ts)。shapes と一緒に使う。無ければ使わない
 }
 
 export interface Puppet {
@@ -255,7 +260,7 @@ export async function encodePuppet(header: Omit<PuppetHeader, 'format' | 'versio
 }
 
 // 画像はそのままで、ヘッダーの設定だけを差し替えた .p2d を作る
-export function replaceHeader(data: ArrayBuffer, patch: Partial<Pick<PuppetHeader, 'config' | 'keyforms' | 'shapes' | 'layers'>>): Blob {
+export function replaceHeader(data: ArrayBuffer, patch: Partial<Pick<PuppetHeader, 'config' | 'keyforms' | 'shapes' | 'depth' | 'layers'>>): Blob {
   let { header, imageStart } = readPuppetHeader(data);
   let json = new TextEncoder().encode(JSON.stringify({ ...header, ...patch }));
   let head = new Uint8Array(8);

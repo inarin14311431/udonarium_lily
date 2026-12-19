@@ -12,7 +12,7 @@ import { isTuning } from '../../src/app/class/model/puppet-tuning';
 import { isViewMaterials, parseViewMaterials, ViewMaterialData } from '../../src/app/class/model/puppet-view';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { visiblePicture } from '../../src/app/class/model/puppet-window';
-import { isShapeKeys, isShapeTuning, sha256, ShapeStudy } from './shapes';
+import { isDepthProfile, isShapeKeys, isShapeTuning, sha256, ShapeStudy } from './shapes';
 import { Study } from './study';
 import { isLayerTuning, LayerEditor, makeGrid } from './editor';
 import { isMarks, MarkEditor } from './marks';
@@ -209,12 +209,13 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
 async function openFiles(files: FileList | File[]) {
   let list = Array.from(files);
   let main = list.find(file => /\.(psd|p2d)$/i.test(file.name));
-  let keyforms: any = null, added = false, viewsAdded = false, tuning: any = null, shapeSource: any = null, layerTuning: any = null, markSource: any = null;
+  let keyforms: any = null, added = false, viewsAdded = false, tuning: any = null, shapeSource: any = null, layerTuning: any = null, markSource: any = null, depthSource: any = null;
   for (let json of list.filter(file => /\.json$/i.test(file.name))) {
     try {
       let source = JSON.parse(await json.text());
       if (isTuning(source)) { tuning = source; continue; }
       if (isShapeKeys(source)) { shapeSource = source; continue; }
+      if (isDepthProfile(source)) { depthSource = source; continue; }
       if (isShapeTuning(source)) { shapes.loadTuning(source); continue; }
       if (isLayerTuning(source)) { layerTuning = source; continue; }
       if (isMarks(source)) { markSource = source; continue; }
@@ -249,6 +250,7 @@ async function openFiles(files: FileList | File[]) {
   if (layerTuning) editor.load(layerTuning);
   if (markSource) marks.load(markSource);
   if (shapeSource && !main && !added && !viewsAdded && renderer) shapes.apply(shapeSource, psdHash, manifestHash);
+  if (depthSource) shapes.loadDepth(depthSource);
 }
 
 // ---- 役割の一覧と点検 ----
@@ -378,6 +380,7 @@ function frame(now: number) {
   motion = poseBlend.apply(motion, still ? null : selectedPose(Object.keys(manual), available), delta, Number(($('strength') as HTMLInputElement).value) / 100);
   let view = { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: still ? 0 : time, delta: delta, reference: ($('reference') as HTMLInputElement).checked };
   shapes.drive(motion, now);
+  shapes.note(motion);
   let faces = study.driveMouth(motion, manual, time);
   renderer.draw(stage, motion, view, faces);
   study.drawCompare(motion, view, faces);
@@ -413,6 +416,7 @@ function start() {
     message: text => $('status').textContent = text,
     download: download,
     refresh: () => { study.extra = shapes.switches; study.refresh(); },
+    depth: source => study.setDepth(source),
   });
   editor = new LayerEditor({
     message: text => $('status').textContent = text,
@@ -459,7 +463,7 @@ function start() {
   // 研究欄で決めた補正と立体の強さ、頭の向きの設定(おすすめ設定など)、レイヤーの調整も、一緒に入れる
   $('export').onclick = async () => {
     let patch = study.headerPatch, config = { ...(patch.config || puppet.header.config || {}), lab: shapes.labSettings() };
-    download(replaceHeader(await exportBlob.arrayBuffer(), { ...patch, config: config, shapes: puppet.header.shapes, layers: puppet.header.layers }), fileName.replace(/\.[^.]+$/, '') + '.p2d');
+    download(replaceHeader(await exportBlob.arrayBuffer(), { ...patch, config: config, shapes: puppet.header.shapes, depth: config.lab.hybrid ? puppet.header.depth : undefined, layers: puppet.header.layers }), fileName.replace(/\.[^.]+$/, '') + '.p2d');
     $('status').textContent = '.p2d を書き出しました。頭の向きの設定とレイヤーの調整も入っています';
   };
   $('flatopen').onclick = openFlat;

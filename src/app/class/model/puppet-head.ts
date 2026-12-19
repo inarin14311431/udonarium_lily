@@ -105,6 +105,13 @@ function makeField(head: HeadShape, x: number, y: number, w: number, h: number, 
   return { x: x, y: y, w: w, h: h, columns: columns, rows: rows, values: values };
 }
 
+// 既にある格子 like と同じ範囲・細かさで、別の面を作る(傾きの上限も同じ決め方)。キャラクター固有の面(puppet-depth.ts)に使う
+export function limitField(head: HeadShape, like: DepthField, depth: (x: number, y: number) => number, yaw: number, pitch: number): DepthField {
+  return makeField(head, like.x, like.y, like.w, like.h, like.columns, like.rows, depth, slopeLimit(yaw, pitch));
+}
+
+export function sampleField(field: DepthField, x: number, y: number): number { return sample(field, x, y); }
+
 function sample(field: DepthField, x: number, y: number): number {
   let column = Math.min(field.columns, Math.max(0, (x - field.x) / field.w * field.columns));
   let row = Math.min(field.rows, Math.max(0, (y - field.y) / field.h * field.rows));
@@ -140,7 +147,7 @@ function rawSkull(head: HeadShape, x: number, y: number): number {
   return 0.6 * (1 - Math.pow(nx, ROUND)) * (1 - Math.pow(ny, ROUND));
 }
 
-const DISTANCE = 11; // 見る人までの距離。小さいほど遠近が強い
+export const DISTANCE = 11; // 見る人までの距離。小さいほど遠近が強い
 
 // 頭を yaw(正は向かって右)・pitch(正は下)だけ回したときの、点の移動先。回さなければ元の位置のまま
 export function turn(head: HeadShape, x: number, y: number, z: number, yaw: number, pitch: number, out: number[]) {

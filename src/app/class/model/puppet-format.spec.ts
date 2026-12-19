@@ -104,6 +104,19 @@ describe('puppet-format のマスクとクリッピング', () => {
     expect(puppet.header.keyforms).toEqual(keyforms);
   });
 
+  it('固有の奥行きと節の数(E10)を入れて読み戻せる。undefined を渡すと、入っていた奥行きが消える', async () => {
+    let image = await new Promise<Blob>(resolve => full('#fff').toBlob(resolve, 'image/png'));
+    let data = await (await encodePuppet({ name: 'a', width: 64, height: 64, layers: [layer('a', { bone: { stiff: 0.5, joints: 7 } })] }, [image])).arrayBuffer();
+    expect('depth' in readPuppetHeader(data).header).toBeFalse();
+    let depth: any = { format: 'p2d-depth', version: 1, points: [] };
+    let packed = await replaceHeader(data, { depth: depth, config: { lab: { shapes: true, hybrid: true } } }).arrayBuffer();
+    let header = (await decodePuppet(packed)).header;
+    expect(header.depth).toEqual(depth);
+    expect(header.config.lab).toEqual({ shapes: true, hybrid: true });
+    expect(header.layers[0].bone).toEqual({ stiff: 0.5, joints: 7 });
+    expect('depth' in readPuppetHeader(await replaceHeader(packed, { depth: undefined }).arrayBuffer()).header).toBeFalse();
+  });
+
   it('マスクの無い、これまでの .p2d も読める', async () => {
     let image = await new Promise<Blob>(resolve => full('#fff').toBlob(resolve, 'image/png'));
     let data = await (await encodePuppet({ name: 'old', width: 64, height: 64, layers: [layer('a', {})] }, [image])).arrayBuffer();

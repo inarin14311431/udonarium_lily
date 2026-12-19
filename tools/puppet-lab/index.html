@@ -149,8 +149,9 @@
     <div class="help">首を横や上下に向けたときの、顔・髪・耳の動き方です。まず「おすすめ設定にする」を押し、気になるところだけ下の詳しい設定で変えてください</div>
     <div id="kf1status" class="hint">形状キーなし。PSD・manifest.json・形状キーの JSON(schema が 〜-kf1/1)を一緒に選んでください</div>
     <div class="bar" style="margin:8px 0"><button id="recommend" class="main">おすすめ設定にする</button><button id="plain">すべて切る(標準の動き)</button></div>
-    <label class="row"><span>頭の向きの動かし方</span><select id="kf1mode"><option value="0">標準(立体として回す)</option><option value="1">形状キー(PSD 側で作った各角度の形)</option></select><span></span></label>
-    <div class="hint">形状キーがあると、顔・耳・首は、PSD 側で作った角度ごとの形で動きます</div>
+    <label class="row"><span>頭の向きの動かし方</span><select id="kf1mode"><option value="0">標準(立体として回す)</option><option value="1">形状キー(PSD 側で作った各角度の形)</option><option value="2">形状キー＋このキャラの奥行き(研究中)</option></select><span></span></label>
+    <div class="hint">形状キーがあると、顔・耳・首は、PSD 側で作った角度ごとの形で動きます。迷ったら「形状キー」を選んでください</div>
+    <div id="kf1used" class="hint"></div>
     <h3>9 方向に向ける</h3>
     <div class="bar" id="kf1dirs" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;max-width:260px"></div>
     <label class="row" style="margin-top:4px"><span>自動で首を振り続ける</span><select id="kf1scan"><option value="">しない</option><option value="grid">左右と上下</option><option value="roll">首の傾きも</option></select><span></span></label>
@@ -190,6 +191,19 @@
     </details>
 
     <details>
+      <summary>研究用: このキャラの奥行き(鼻の高さ・額の丸みなど)</summary>
+      <div class="hint">形状キーから、顔のどこが手前でどこが奥かを逆算して、角度と角度の間の動きに使います。上の「動かし方」で「形状キー＋このキャラの奥行き」を選ぶと、自動で求めます。絵のファイルは変えません</div>
+      <div id="depthstatus" class="hint">まだ求めていません</div>
+      <div class="bar" style="margin-top:4px"><button id="depthmake">奥行きを求め直す</button><button id="depthsave">奥行きを JSON で保存</button><button id="depthload">JSON を読む</button><input id="depthfile" type="file" accept=".json" hidden></div>
+      <label class="row"><span>奥行きを色で見る</span><select id="depthshow"><option value="">見ない</option><option value="own">このキャラの奥行き(赤 = 手前、青 = 奥)</option><option value="gap">標準の頭との差(赤 = 標準より手前、青 = 奥)</option></select><span></span></label>
+      <h3>3 つの動かし方を数で比べる</h3>
+      <div class="hint">A 標準・B 形状キー・C 形状キー＋奥行き を、同じ角度で動かして測ります。髪の揺れ・呼吸・表情は止めます。見た目で比べるときは「確認」タブの「並べて比べる」を使ってください</div>
+      <label class="row"><span>角度の細かさ</span><select id="e10step"><option value="5">5 度ずつ(速い)</option><option value="2">2 度ずつ</option><option value="1">1 度ずつ(数分)</option></select><span></span></label>
+      <div class="bar" style="margin-top:4px"><button id="e10run">A・B・C を測る</button><button id="e10json" disabled>結果を JSON で保存</button><button id="e10csv" disabled>結果を CSV で保存</button></div>
+      <div id="e10out" class="hint" style="white-space:pre-wrap"></div>
+    </details>
+
+    <details>
       <summary>研究用: 描く範囲・設定ファイル</summary>
       <label class="row"><span>描く範囲</span><select id="kf1only"><option value="">すべて</option><option value="face">顔だけ</option><option value="neck">首だけ</option><option value="nohair">髪を消す</option><option value="body">衣装・体だけ</option></select><span></span></label>
       <label class="row"><span>描かないレイヤー</span><select id="kf1hide"><option value="">(すべて描く)</option></select><span></span></label>
@@ -219,6 +233,8 @@
         <div id="lbonebox" style="display:none">
           <label class="row"><span>硬さ</span><input id="lstiff" type="range" min="0" max="1" step="0.05" value="0.5"><output id="lstiffvalue">0.5</output></label>
           <div class="hint">小さいほど柔らかく、毛先が遅れてしなります。大きいほど一本の棒のように動きます</div>
+          <label class="row"><span>節の数</span><select id="ljoints"><option value="">4(ふつう)</option><option value="7">7(腰より長い髪・巻き髪向け)</option></select><span></span></label>
+          <div class="hint">7 にすると、振れる大きさはほぼ同じまま、曲がり方がなめらかになります</div>
           <label class="row"><span>肩に乗る所の揺れにくさ</span><input id="lcontact" type="range" min="0" max="1" step="0.05" value="0"><output id="lcontactvalue">0</output></label>
           <div class="hint">根元から肩に乗る所まで(絵の上の薄い黄色の所)を曲がりにくくします。肩の上で髪が泳がず、肩から下の毛先が揺れます。0 は今までどおり</div>
           <div class="hint">絵の上のピンクの ● が骨の節です。つかむと動かせます(「目印」タブの「正面で止める」をしてからが分かりやすい)。節は髪の真ん中を通すと、きれいに曲がります</div>
@@ -287,7 +303,7 @@
     <label><input id="kf1tris" type="checkbox"> 形状キーの検査用の三角形(裏返りは赤)</label>
     <h2>並べて比べる</h2>
     <label><input id="compare" type="checkbox"> 3 つの状態を、同じ動きで並べる</label>
-    <select id="comparemode"><option value="kf1">KF1: 現行・形状キー・髪合わせ</option><option value="kf1b">KF1: E8・改修(耳C)・改修(耳D)</option><option value="kf1ear">KF1 の耳: B・C・D</option><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
+    <select id="comparemode"><option value="e10">頭の向き: A 標準・B 形状キー・C 形状キー＋奥行き</option><option value="kf1">KF1: 現行・形状キー・髪合わせ</option><option value="kf1b">KF1: E8・改修(耳C)・改修(耳D)</option><option value="kf1ear">KF1 の耳: B・C・D</option><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
   </section>
 
   <!-- 口 -->

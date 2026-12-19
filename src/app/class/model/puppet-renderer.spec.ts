@@ -1,4 +1,4 @@
-import { boneContact, bonePoints, boneStiff, paintedFollow, traceCenter, HAIR_WEIGHTS, headFollow, labSettingsOf, marksOf } from './puppet-renderer';
+import { boneContact, boneJoints, jointScale, stepChain, bonePoints, boneStiff, paintedFollow, traceCenter, HAIR_WEIGHTS, headFollow, labSettingsOf, marksOf } from './puppet-renderer';
 
 describe('puppet-renderer headFollow', () => {
   const pivotY = 800;      // 顎の高さ
@@ -33,6 +33,12 @@ describe('puppet-renderer labSettingsOf', () => {
   it('無ければ何も変えない', () => {
     expect(labSettingsOf(undefined)).toEqual({});
     expect(labSettingsOf(null)).toEqual({});
+  });
+
+  it('固有の奥行き(hybrid)は、真偽値のときだけ読む。無ければ入らない(初期値の false のまま)', () => {
+    expect(labSettingsOf({ shapes: true, hybrid: true })).toEqual({ shapes: true, hybrid: true });
+    expect(labSettingsOf({ shapes: true, hybrid: 1 } as any)).toEqual({ shapes: true });
+    expect('hybrid' in labSettingsOf({ shapes: true })).toBeFalse();
   });
 
   it('知っている項目だけを、範囲に収めて読む', () => {
@@ -117,5 +123,43 @@ describe('puppet-renderer traceCenter', () => {
     expect(boneContact(undefined)).toBe(0);
     expect(boneContact({ contact: 2 })).toBe(1);
     expect(boneContact({ contact: 0.4 })).toBe(0.4);
+  });
+});
+
+describe('puppet-renderer 節の数(E10)', () => {
+  // 横へ振ってから止めたときの、毛先までの曲がりの合計を、seconds 秒まで追う
+  let swing = (joints: number, fps: number, seconds = 3, drive = (t: number) => t < 0.5 ? 0.2 : 0) => {
+    let swings = Array.from({ length: joints }, () => ({ angle: 0, speed: 0 })), out: number[] = [], bend = jointScale(joints).bend;
+    for (let i = 0; i < Math.round(seconds * fps); i++) {
+      stepChain(swings, drive((i + 1) / fps), 0.5, 1, 1 / fps, joints);
+      out.push(swings.reduce((sum, item) => sum + item.angle, 0) * bend);
+    }
+    return out;
+  };
+  let peak = (list: number[]) => Math.max(...list.map(Math.abs));
+
+  it('省略すると 0(以前の計算)、指定は 3〜12 に収める', () => {
+    for (let bad of [undefined, {}, { joints: NaN }, { joints: '7' as any }]) expect(boneJoints(bad)).toBe(0);
+    expect(boneJoints({ joints: 7 })).toBe(7);
+    expect(boneJoints({ joints: 99 })).toBe(12);
+    expect(jointScale(0)).toEqual({ bend: 1, spring: 1, damping: 1 });
+    expect(jointScale(4).bend).toBeCloseTo(1, 9);
+  });
+
+  it('節を 7 にしても、毛先までの曲がりの合計はほぼ同じ', () => {
+    expect(peak(swing(7, 60)) / peak(swing(4, 60))).toBeGreaterThan(0.85);
+    expect(peak(swing(7, 60)) / peak(swing(4, 60))).toBeLessThan(1.15);
+  });
+
+  it('コマ数が違っても揺れが変わらず、止めれば収まる', () => {
+    for (let joints of [4, 7, 12]) {
+      let [a, b, c] = [30, 60, 120].map(fps => swing(joints, fps)), largest = peak(b);
+      for (let t = 0.1; t < 3; t += 0.1) {
+        let at = (list: number[], fps: number) => list[Math.round(t * fps) - 1];
+        expect(Math.abs(at(a, 30) - at(b, 60))).toBeLessThan(largest * 0.12);
+        expect(Math.abs(at(c, 120) - at(b, 60))).toBeLessThan(largest * 0.05);
+      }
+      expect(Math.abs(swing(joints, 20, 8).pop())).toBeLessThan(0.003); // 1コマが長くても発散しない
+    }
   });
 });

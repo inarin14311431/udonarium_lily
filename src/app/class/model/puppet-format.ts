@@ -202,6 +202,7 @@ export function roleOf(name: string): { role: PuppetRole, side: PuppetSide } {
   let text = name.normalize('NFKC').replace(/([a-z0-9])([A-Z])/g, '$1_$2'); // UpperLip のような名前も、語の境目で切る
   let variant = variantOf(text);
   if (variant) {
+    if (/^(mark|漫符)$/i.test(variant.family)) return { role: 'hat', side: '' }; // 漫符(mark__toon_sweat)。頭に付いて動く
     if (/^(mouth|口)/i.test(variant.family)) return { role: 'mouthShape', side: '' };
     if (/^(eye|目)/i.test(variant.family)) return { role: 'eyeShape', side: sideOf(variant.family) };
   }

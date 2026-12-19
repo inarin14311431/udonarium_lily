@@ -102,10 +102,23 @@
     @if (presets.length) {
       <div class="row">
         @for (preset of presets; track preset) {
-          <button type="button" [class.is-selected]="isPreset(preset)" [disabled]="!canControl"
-          (click)="selectPreset(preset)">{{ preset.label }}</button>
+          @if (!preset.toon) {
+            <button type="button" [class.is-selected]="isPreset(preset)" [disabled]="!canControl"
+            (click)="selectPreset(preset)">{{ preset.label }}</button>
+          }
         }
       </div>
+      @if (hasToon) {
+        <div class="row">
+          <span class="group">漫画風</span>
+          @for (preset of presets; track preset) {
+            @if (preset.toon) {
+              <button type="button" [class.is-selected]="isPreset(preset)" [disabled]="!canControl"
+              (click)="selectPreset(preset)">{{ preset.label }}</button>
+            }
+          }
+        </div>
+      }
     }
     @for (item of groups; track item) {
       @if ((showDetail || item.group === 'prop' || !presets.length) && expressionsOf(item.group).length) {

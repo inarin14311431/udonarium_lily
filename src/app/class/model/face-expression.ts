@@ -1,7 +1,8 @@
 // 顔ウィンドウで選べる表情の分類と、選び方の規則(three.js を読み込まない部分)
+import { coversEyes, toonSymbol } from './puppet-toon';
 
-// face: 顔全体 / eye・brow・mouth: 部分(1つずつ重ねられる) / prop: 小物などのオン・オフ
-export type ExpressionGroup = 'face' | 'eye' | 'brow' | 'mouth' | 'prop';
+// face: 顔全体 / eye・brow・mouth: 部分(1つずつ重ねられる) / mark: 漫符(いくつでも重ねられ、顔を選び直すと消える) / prop: 小物などのオン・オフ
+export type ExpressionGroup = 'face' | 'eye' | 'brow' | 'mouth' | 'mark' | 'prop';
 
 export interface ExpressionInfo {
   name: string;
@@ -15,6 +16,7 @@ const VOWELS = ['aa', 'ih', 'ou', 'ee', 'oh'];
 function groupOf(name: string, isBinary: boolean): ExpressionGroup {
   if (isBinary) return 'prop';
   if (/^blink|_eye$|^pupil_/i.test(name)) return 'eye';
+  if (/^toon_.*_mark$/.test(name)) return 'mark';
   if (/^brow_/i.test(name)) return 'brow';
   if (VOWELS.includes(name) || /_mouth(_[LR])?$/i.test(name)) return 'mouth';
   return 'face';
@@ -34,7 +36,7 @@ export function toggleExpression(selected: string[], available: ExpressionInfo[]
   if (selected.includes(name)) return selected.filter(other => other !== name);
   let group = (target: string) => available.find(info => info.name === target)?.group;
   let added = group(name);
-  if (added === 'prop') return [...selected, name];
+  if (added === 'prop' || added === 'mark') return [...selected, name];
   // 顔全体を選んだら小物以外を入れ替える。部分は同じ場所のものだけ入れ替える
   let kept = selected.filter(other => added === 'face' ? group(other) === 'prop' : group(other) !== added);
   return [...kept, name];
@@ -44,6 +46,7 @@ export function toggleExpression(selected: string[], available: ExpressionInfo[]
 export interface ExpressionPreset {
   label: string;
   names: string[];
+  toon?: boolean;    // 漫画風(ボタンを別の段に並べる)
   pose?: PresetPose; // 表情と一緒に付ける頭の向き・視線(カメラで動かしている間は使わない)
 }
 
@@ -74,6 +77,18 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
   // 顎を引いて上目でこちらを見据え、首を少しかしげる。目は細めるだけで笑わせない
   { label: '不敵な笑み', names: ['relaxed_eye', 'happy_mouth', 'smirk_mouth_L'], pose: { headPitch: 4, headRoll: -6, eyePitch: -6, calm: true } },
   { label: '目を閉じる', names: ['blink'] },
+  { label: 'すっぱい', names: ['toon_cross_eye', 'brow_sad', 'toon_pursed_mouth'], toon: true },
+  { label: 'わーい', names: ['toon_cross_eye', 'brow_happy', 'toon_cheer_mouth'], toon: true },
+  { label: 'やられた', names: ['toon_batsu_eye', 'brow_sad', 'toon_wave_mouth'], toon: true },
+  { label: '目が回る', names: ['toon_spiral_eye', 'brow_sad', 'toon_wave_mouth', 'toon_sweat_mark'], toon: true },
+  { label: 'ガーン', names: ['toon_blank_eye', 'brow_sad', 'toon_shock_mouth', 'toon_gloom_mark'], toon: true },
+  { label: 'きょとん', names: ['toon_dot_eye', 'brow_surprised', 'toon_query_mark'], toon: true },
+  { label: 'あきれ', names: ['toon_flat_eye', 'troubled_mouth', 'toon_sweat_mark'], toon: true },
+  { label: '大泣き', names: ['toon_cross_eye', 'brow_sad', 'toon_shock_mouth', 'toon_tears_mark'], toon: true },
+  { label: 'ぷんぷん', names: ['angry', 'toon_anger_mark'], toon: true },
+  { label: 'メロメロ', names: ['toon_heart_eye', 'brow_happy', 'toon_cheer_mouth', 'toon_flush_mark', 'toon_love_mark'], toon: true },
+  { label: '目を輝かせる', names: ['toon_star_eye', 'brow_surprised', 'toon_cheer_mouth', 'toon_shine_mark'], toon: true },
+  { label: 'しめしめ', names: ['relaxed_eye', 'brow_angry', 'toon_cat_mouth'], toon: true },
 ];
 
 export function listPresets(available: ExpressionInfo[]): ExpressionPreset[] {
@@ -111,10 +126,10 @@ const LABELS: { [name: string]: string } = {
 
 export function expressionLabel(name: string): string {
   let part = /^brow_(.+)$|^(.+)_(?:eye|mouth)$/.exec(name);
-  return LABELS[name] || (part && FEELINGS[part[1] || part[2]]) || name;
+  return toonSymbol(name)?.label || LABELS[name] || (part && FEELINGS[part[1] || part[2]]) || name;
 }
 
 // 目を閉じる表情を選んでいる間は、自動のまばたきを止める
 export function closesEyes(selected: string[]): boolean {
-  return selected.some(name => /^blink/i.test(name));
+  return selected.some(name => /^blink/i.test(name) || coversEyes(name));
 }

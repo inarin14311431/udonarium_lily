@@ -58,7 +58,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
 
   readonly groups: { group: ExpressionGroup, label: string }[] = [
     { group: 'face', label: '表情' }, { group: 'eye', label: '目' }, { group: 'brow', label: '眉' },
-    { group: 'mouth', label: '口' }, { group: 'prop', label: '小物' },
+    { group: 'mouth', label: '口' }, { group: 'mark', label: '漫符' }, { group: 'prop', label: '小物' },
   ];
 
   private static windows: FaceWindowComponent[] = [];
@@ -245,6 +245,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.expressionWeight) character.faceExpressionWeight = 100; // 強さ0のまま選んでも効くように戻す
     character.faceExpression = toggleExpression(parseSelection(character.faceExpression), this.expressions, name).join(',');
   }
+
+  get hasToon(): boolean { return this.presets.some(preset => preset.toon); }
 
   get presets(): ExpressionPreset[] {
     return listPresets(this.expressions);

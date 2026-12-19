@@ -129,15 +129,15 @@ function buildControls() {
     $('expressions').append(box);
     return box;
   };
-  let presetRow = row('組み合わせ');
+  let presetRow = row('組み合わせ'), toonRow = row('漫画風');
   listPresets(available).forEach((preset, i) => {
     let button = document.createElement('button');
     button.textContent = preset.label; button.dataset.preset = String(i);
     button.title = preset.names.map(expressionLabel).join(' + ') + (preset.pose ? '(頭の向き・視線つき)' : '');
     button.onclick = () => choose(togglePreset(Object.keys(manual), available, preset));
-    presetRow.append(button);
+    (preset.toon ? toonRow : presetRow).append(button);
   });
-  for (let [group, title] of [['face', '顔全体'], ['eye', '目'], ['brow', '眉'], ['mouth', '口']] as [string, string][]) {
+  for (let [group, title] of [['face', '顔全体'], ['eye', '目'], ['brow', '眉'], ['mouth', '口'], ['mark', '漫符(いくつでも)']] as [string, string][]) {
     let box = row(title);
     for (let info of available.filter(info => info.group === group)) {
       let button = document.createElement('button');

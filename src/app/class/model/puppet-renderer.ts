@@ -19,6 +19,7 @@ import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, curveShape, foll
 import { PuppetTuning, tuningOf } from './puppet-tuning';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
 import { Bounce } from './puppet-bounce';
+import { drawToon, isToonVariant, popScale, toonMotion, ToonSymbol, toonsOf } from './puppet-toon';
 import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
 import { layerWindow, PuppetPictures, visiblePicture } from './puppet-window';
 
@@ -337,6 +338,12 @@ export class PuppetRenderer {
   private eyeState: { [side: string]: { current: string, since: number } } = { L: { current: null, since: -1 }, R: { current: null, since: -1 } };
   private mix: MouthMix = undefined;      // 差分を連続でつなげないキャラクターでは null
   private mouthNow: MouthNow = null;
+  private toonParts = new Map<string, Part>();   // 漫画風の基本素材(使うときに描く)
+  private toonSince = new Map<string, number>(); // 選んだ時刻
+  private toonTalking = false;                   // 話している間は、口の記号をふつうの口に戻す
+  private toonIndex = -1;                        // 顔の上の記号を描く所(目・口のいちばん手前のレイヤーの番号)
+  private toonLine = '';                         // 線の色
+  private toonIris: ToonSymbol = null;           // 瞳に重ねる記号(drawEye で描く)
   private flatMouth = false; // 原画の口を、曲線で動かさずそのまま描いているか
 
   constructor(puppet: Puppet) {
@@ -353,10 +360,10 @@ export class PuppetRenderer {
     this.yawMax = (Number.isFinite(this.config.yaw) ? this.config.yaw : YAW) * Math.PI / 180;
     this.pitchMax = (Number.isFinite(this.config.pitch) ? this.config.pitch : PITCH) * Math.PI / 180;
     for (let layer of this.layers) {
-      if (layer.role === 'eyeShape' && layer.variant && this.eyeVariants[layer.side]) this.eyeVariants[layer.side].push(layer.variant);
+      if (layer.role === 'eyeShape' && layer.variant && !isToonVariant(layer.variant) && this.eyeVariants[layer.side]) this.eyeVariants[layer.side].push(layer.variant);
     }
-    this.mouthVariants = this.layers.filter(layer => layer.role === 'mouthShape' && layer.variant).map(layer => layer.variant);
-    let boxes = (test: (layer: PuppetLayer) => boolean) => union(this.layers.filter(test));
+    this.mouthVariants = this.layers.filter(layer => layer.role === 'mouthShape' && layer.variant && !isToonVariant(layer.variant)).map(layer => layer.variant);
+    let boxes = (test: (layer: PuppetLayer) => boolean) => union(this.layers.filter(layer => !(layer.hidden && layer.role === 'hat') && test(layer))); // 漫符の絵は、構図に数えない
     this.whole = boxes(() => true) || { x: 0, y: 0, w: puppet.header.width, h: puppet.header.height };
     let face = boxes(layer => layer.role === 'face');
     let headBox = face || boxes(layer => layer.role !== 'body' && layer.role !== 'neck') || this.whole;
@@ -645,6 +652,28 @@ export class PuppetRenderer {
       replaced = new Set([...(replaced || []), ...this.replacedBy('eyeShape', side, chosen)]);
     }
 
+    // 漫画風の目・口・漫符(E12)。PSD に専用の絵(variant が toon_ で始まる差分)があればそれを、無ければ基本素材を描く
+    let toons = this.study.solo === null && !view.reference ? this.pickToons(manual, motion, view) : [];
+    let onFace: ToonSymbol[] = [], onTop: ToonSymbol[] = [], marks = new Set<string>();
+    this.toonIris = null;
+    for (let symbol of toons) {
+      let own = this.layers.filter(layer => layer.hidden && layer.variant === symbol.id);
+      if (symbol.place === 'iris') { this.toonIris = symbol; continue; }
+      if (symbol.place === 'eye') for (let side of ['L', 'R']) {
+        eyeChoice[side] = symbol.id;
+        let names = own.some(layer => layer.side === side) ? this.replacedBy('eyeShape', side, symbol.id) : this.featureNames('eye', side);
+        replaced = new Set([...(replaced || []), ...names]);
+      } else if (symbol.place === 'mouth') {
+        mixing = this.mouthNow = null;
+        this.flatMouth = false;
+        m.jaw = 0;
+        variant = symbol.id;
+        replaced = new Set([...(replaced || []), ...(own.length ? this.replacedBy('mouthShape', '', symbol.id) : this.featureNames('mouth', ''))]);
+      } else if (own.length) marks.add(symbol.id);
+      if (symbol.place === 'face') onFace.unshift(symbol); // 涙や影は、記号の目・口より奥
+      else (symbol.place === 'top' ? onTop : onFace).push(symbol);
+    }
+
     for (let side of ['L', 'R']) {
       if (eyeChoice[side]) continue;
       let key = side === 'L' ? 'openL' as const : 'openR' as const;
@@ -653,8 +682,9 @@ export class PuppetRenderer {
 
     let done: { [key: string]: boolean } = {};
     this.painted.clear();
-    for (let part of this.parts) {
+    for (let [index, part] of this.parts.entries()) {
       let role = part.layer.role, side = part.layer.side;
+      if (index === this.toonIndex + 1) for (let symbol of onFace.splice(0)) this.paintToon(gl, symbol, m, view);
       if (this.study.solo !== null) {
         // 研究用: 1枚だけを、切り抜きなしで描く
         if (part.layer.name === this.study.solo && !this.paintSide(gl, part, m, view)) this.paint(gl, part, this.warpFor(part.layer, m, view), 'normal', null);
@@ -671,7 +701,7 @@ export class PuppetRenderer {
         }
         // 非表示のレイヤー(差分)は、選ばれた口・目の差分だけを描く
         let picked = role === 'mouthShape' ? variant && part.layer.variant === variant
-          : role === 'eyeShape' && eyeChoice[side] && part.layer.variant === eyeChoice[side];
+          : role === 'eyeShape' ? eyeChoice[side] && part.layer.variant === eyeChoice[side] : marks.has(part.layer.variant);
         if (!picked) continue;
       } else if (replaced?.has(part.layer.name)) {
         continue;
@@ -692,6 +722,7 @@ export class PuppetRenderer {
         this.paint(gl, part, this.warpFor(part.layer, m, view));
       }
     }
+    for (let symbol of [...onFace, ...onTop]) this.paintToon(gl, symbol, m, view);
     context.imageSmoothingQuality = 'high';
     context.drawImage(gl.canvas, 0, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
   }
@@ -705,6 +736,82 @@ export class PuppetRenderer {
       opacity = Math.min(1, opacity + (1 - opacity) * this.shape.blush * 0.85);
     }
     gl.draw(part.mesh, part.texture, blend, opacity, 0, window);
+  }
+
+  // ---- 漫画風の表情(E12。絵は puppet-toon.ts) ----
+
+  // 選んでいる記号。口は、カメラで話している間だけ、ふつうの口に戻す
+  private pickToons(manual: { [name: string]: number }, motion: FaceMotion, view: PuppetView): ToonSymbol[] {
+    let found = toonsOf(manual), now = Number.isFinite(view.time) ? view.time : 0;
+    for (let id of [...this.toonSince.keys()]) if (!found.some(symbol => symbol.id === id)) this.toonSince.delete(id);
+    for (let symbol of found) if (!this.toonSince.has(symbol.id)) this.toonSince.set(symbol.id, now);
+    let talk = ['aa', 'ih', 'ou', 'ee', 'oh'].reduce((sum, name) => sum + (motion?.expressions?.[name] || 0), 0);
+    this.toonTalking = (this.toonTalking ? 0.08 : 0.2) < talk;
+    return found.filter(symbol => symbol.place !== 'mouth' || !this.toonTalking);
+  }
+
+  // 目・口をつくるレイヤーの名前(記号に差し替えるとき、描かない)
+  private featureNames(kind: string, side: string): string[] {
+    return this.layers.filter(layer => !layer.hidden && PATCH[layer.role] === kind && (!side || layer.side === side)).map(layer => layer.name);
+  }
+
+  // 置く所(絵の座標。中心と、半分の大きさ)
+  private toonSpots(symbol: ToonSymbol): { x: number, y: number, half: number, side: PuppetSide }[] {
+    let eyes = (['L', 'R'] as PuppetSide[]).map(side => ({ side: side, box: this.patches['eye' + side]?.box })).filter(item => item.box);
+    if (symbol.place === 'eye') return eyes.map(({ side, box }) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2, half: box.w / 2 * 1.15, side: side }));
+    if (symbol.place === 'iris') {
+      return eyes.map(({ side }) => ({ side: side, iris: this.looks[side]?.shape.iris })).filter(item => item.iris)
+        .map(({ side, iris }) => ({ x: iris.x + iris.w / 2, y: iris.y + iris.h / 2, half: Math.min(iris.w, iris.h) / 2, side: side }));
+    }
+    let head = this.headBounds, wide = head.w;
+    if (symbol.place === 'mouth') {
+      let box: Box = this.layers.find(item => item.role === 'mouthShape' && item.variant === 'closed') || this.patches.mouth?.box;
+      return box ? [{ x: box.x + box.w / 2, y: box.y + box.h / 2, half: wide / 10, side: '' }] : [];
+    }
+    let cx = head.x + wide / 2, cy = eyes.length ? eyes.reduce((sum, item) => sum + item.box.y + item.box.h / 2, 0) / eyes.length : head.y + head.h * 0.5;
+    if (symbol.at) return symbol.at.map(([x, y, size]) => ({ x: cx + x * wide, y: cy + y * wide, half: size * wide, side: x < 0 ? 'L' : 'R' }));
+    // 置く所の指定が無い漫符(涙)は、目の下から顎の手前まで
+    return eyes.map(({ side, box }) => {
+      let from = box.y + box.h * 0.72, half = (this.jaw - from) * 0.46;
+      return { x: box.x + box.w / 2, y: from + half, half: half, side: side };
+    });
+  }
+
+  private toonPart(gl: PuppetGL, symbol: ToonSymbol, spot: { x: number, y: number, half: number, side: PuppetSide }, index: number): Part {
+    let key = symbol.id + index, part = this.toonParts.get(key);
+    if (part) return part;
+    if (!this.toonLine) {
+      let lash = this.layers.findIndex(layer => layer.role === 'lashUpper' && !layer.hidden);
+      let color = 0 <= lash ? averageColor(this.images[lash]).match(/\d+/g)?.map(Number) : null;
+      // 明るいまつ毛でも線が見えるように、暗くする
+      this.toonLine = `rgb(${(color?.length === 3 ? color : [80, 50, 55]).map(value => Math.round(Math.min(value, 110) * 0.75)).join(', ')})`;
+    }
+    let roles: { [place: string]: PuppetRole } = { eye: 'eyeShape', iris: 'iris', mouth: 'mouthShape', face: 'blush', top: 'hat' };
+    let { x, y, half, side } = spot;
+    let mesh = new Mesh(x - half, y - half, half * 2, half * 2, 10, 10), texture = gl.texture(drawToon(symbol, this.toonLine, half * 3, symbol.mirror && side === 'R'));
+    let layer: PuppetLayer = { name: symbol.id, role: roles[symbol.place], side: side, blend: 'normal', opacity: 1, x: x - half, y: y - half, w: half * 2, h: half * 2, offset: 0, length: 0, mime: '' };
+    this.toonParts.set(key, part = { layer: layer, mesh: mesh, texture: texture });
+    return part;
+  }
+
+  // 基本素材を描く。only は、片目だけ描くとき。before は、顔の向きを掛ける前の動き(瞳の視線)
+  private paintToon(gl: PuppetGL, symbol: ToonSymbol, m: Parameters, view: PuppetView, only: string = null, before: Warp = null) {
+    let t = view.time ? view.time - (this.toonSince.get(symbol.id) ?? 0) : 0, pop = view.time ? popScale(t) : 1;
+    this.toonSpots(symbol).forEach((spot, index) => {
+      if (only && spot.side !== only) return;
+      // 専用の絵がある所は、レイヤーの順番で描いてある
+      if (this.layers.some(layer => layer.hidden && layer.variant === symbol.id && (symbol.place !== 'eye' || layer.side === spot.side))) return;
+      let part = this.toonPart(gl, symbol, spot, index), move = toonMotion(symbol.move, t, index);
+      let turn = symbol.mirror && spot.side === 'R' ? -move.turn : move.turn;
+      let cos = Math.cos(turn) * move.scale * pop, sin = Math.sin(turn) * move.scale * pop;
+      this.paint(gl, part, (x, y, out) => {
+        let dx = x - spot.x, dy = y - spot.y;
+        out[0] = spot.x + dx * cos - dy * sin + move.dx * spot.half;
+        out[1] = spot.y + dx * sin + dy * cos + move.dy * spot.half;
+        before?.(out[0], out[1], out);
+        this.warp(out[0], out[1], part.layer.role, m, view, out, null, spot.side);
+      }, 'normal', undefined, move.opacity);
+    });
   }
 
   // ---- 視点別素材(研究用。仕組みは puppet-view.ts) ----
@@ -1608,7 +1715,7 @@ export class PuppetRenderer {
 
   // 差分の絵から、見本の形を読み取る。閉じた口と、開いた口が1枚以上要る
   private makeMix(): MouthMix {
-    let shapes = this.layers.filter(layer => layer.role === 'mouthShape' && layer.variant && layer.blend === 'normal');
+    let shapes = this.layers.filter(layer => layer.role === 'mouthShape' && layer.variant && !isToonVariant(layer.variant) && layer.blend === 'normal');
     if (!shapes.some(layer => layer.variant === 'closed') || shapes.length < 2) return null;
     let keys: MouthKey[] = [], hints: { [name: string]: MouthHint } = {}, replaced = new Set<string>();
     for (let layer of shapes) {
@@ -2074,8 +2181,11 @@ export class PuppetRenderer {
       let strength = role === 'eyeHighlight' ? this.study.highlightOpacity * (1 + Math.min(0, m.light) * 0.8 * Math.min(1, this.study.pupilExpression)) : 1;
       this.paint(gl, part, (x, y, out) => { move(x, y, out); this.warp(out[0], out[1], role, m, view, out, part.layer); }, part.layer.blend, window, strength);
     };
+    let iris = this.toonIris && parts.find(part => part.layer.role === 'iris')?.layer;
+    let drawIris = () => { if (iris) this.paintToon(gl, this.toonIris, m, view, side, this.lookWarp(iris, m)); };
     if (!white.length) {
       for (let part of parts) look(part);
+      drawIris();
       return;
     }
     let narrow = side === 'R' ? m.narrowR : m.narrowL;
@@ -2101,6 +2211,7 @@ export class PuppetRenderer {
       // PSD のマスクがあれば、滑らかな縁のそちらで切り抜く。無ければ白目の形で切り抜く
       if (role !== 'eyeWhite') gl.clipped(part.window ? MASK_LID : MASK_EYE, () => look(part));
     }
+    if (iris) gl.clipped(MASK_EYE, drawIris);
     gl.clearMasks();
   }
 
@@ -2220,6 +2331,11 @@ export class PuppetRenderer {
   // 絵を WebGL に入れ、網目を作る
   private upload(gl: PuppetGL) {
     this.mix?.textures.clear();
+    this.toonParts.clear();
+    this.toonIndex = -1;
+    this.layers.forEach((layer, index) => {
+      if (!layer.hidden && (layer.role === 'face' || layer.role === 'blush' || PATCH[layer.role] && layer.role !== 'brow')) this.toonIndex = index;
+    });
     for (let side of this.sides) side.texture = null; // 文脈が作り直されたら、使うときに入れ直す
     this.parts = this.layers.map((layer, index) => {
       let cell = (ON_FACE.has(layer.role) ? 9 : 14) * this.unit; // 顔の面は、丸みが滑らかに出るよう細かく分ける
@@ -2255,6 +2371,8 @@ export class PuppetRenderer {
       if (part.window) gl.gl.deleteTexture(part.window.texture);
     }
     if (this.shadow) gl.gl.deleteTexture(this.shadow.texture);
+    for (let part of this.toonParts.values()) gl.gl.deleteTexture(part.texture);
+    this.toonParts.clear();
     for (let [key, texture] of this.mix?.textures || []) if (key.name === ORIGINAL_KEY) gl.gl.deleteTexture(texture);
     this.mix?.textures.clear();
     for (let side of this.sides) if (side.texture) { gl.gl.deleteTexture(side.texture); side.texture = null; }

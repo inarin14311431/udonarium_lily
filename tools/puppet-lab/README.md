@@ -64,6 +64,10 @@ node tools/puppet-lab/build.mjs          # リポジトリの直下で。tools/p
     後ろ髪の奥行き(視差)の倍率、描かないレイヤー(耳や髪の見える画素の確認用)、新しく開いた穴の表示(中立で髪に覆われた芯の点が透けたら赤)。背景にマゼンタ・市松も選べる。
     この耳と髪の調整は「設定を JSON で保存」で書き出し、その JSON を選ぶと読み直せる(format: p2d-shape-tuning)。比べるのは「KF1: E8・改修(耳C)・改修(耳D)」と「KF1 の耳: B・C・D」。
   - **このキャラの奥行き(E10・研究用)**: 形状キーから固有の奥行きを求め、A 標準・B 形状キー・C 形状キー＋奥行き を、数と並べた絵で比べる。ふだんは B を使う。仕様と測り方は [DEPTH.md](DEPTH.md)。
+  - **漫画風の表情(E12)**: 「動かす」タブの表情ボタンの「漫画風」(すっぱい・ガーン・目が回る など)と、「目」「口」「漫符」の段。目・口を記号の絵(＞＜・ぐるぐる・波線など)に差し替え、漫符(汗・怒りマーク・涙など)を重ねる。
+    基本素材は `puppet-toon.ts` が描くので、PSD の準備は要らない。線の色はまつ毛の色に合わせる。出た瞬間に少し弾み、カメラで話している間は口だけふつうの口に戻る。
+    PSD に専用の絵を入れると、そちらを使う。非表示のレイヤーで、名前は `eye_L__toon_cross`・`eye_R__toon_cross`(目)、`mouth__toon_wave`(口)、`mark__toon_sweat`(漫符)。
+    使える名前は、目 `toon_cross` `toon_batsu` `toon_flat` `toon_dot` `toon_blank` `toon_spiral`、口 `toon_wave` `toon_pursed` `toon_kiss` `toon_cat` `toon_cheer` `toon_shock`、漫符 `toon_sweat` `toon_anger` `toon_tears` `toon_flush` `toon_gloom` `toon_shine` `toon_love` `toon_notice` `toon_query` `toon_doze`。瞳に重ねる `toon_heart` `toon_star` は基本素材だけ。
   - **全身の弾み(E11)**: 「動かす」タブ。腰が先に沈み、胸・頭・髪が少しずつ遅れて続く。体は固まりのまま動かし、伸び縮みはお腹と首のつなぎ目だけ。拍では元の位置から沈んで戻る(体の絵の下端が浮かない)。
     1 拍ごとの左右の体重移動、話し始め・表情の切り替えでのはねも選べる。足まで描いた絵(首から下が顔の幅の 4.5 倍より長い)では、足を動かさず脚で沈む。「並べて比べる」の「全身の弾み」で、同時・遅れ・体重移動を見比べられる。
     初期値は 0 で以前と同じ絵。manifest の `config.tuning` では `hopBeat`・`hopPace`・`hopReact`・`hopSway`・`hopLead`・`hopSquash`・`hopHair`。

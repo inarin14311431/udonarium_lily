@@ -2,6 +2,7 @@
 // VRM の表情名(happy / angry / blink_smile など)に合わせ、同じ選択・同期(faceExpression)をそのまま使う。
 // 新しいレイヤーは要らない。今あるパーツの変形だけで表す(puppet-renderer.ts)。
 import { ExpressionInfo, listExpressions } from './face-expression';
+import { TOON_NAMES } from './puppet-toon';
 
 // 2Dの顔で使える表情。照れ(shy)と眠い(sleepy)は 2Dの顔向けの追加
 export const PUPPET_EXPRESSION_NAMES = [
@@ -11,6 +12,7 @@ export const PUPPET_EXPRESSION_NAMES = [
   'happy_mouth', 'sad_mouth', 'surprised_mouth', 'frown_mouth', 'troubled_mouth', 'smirk_mouth_L', 'smirk_mouth_R',
   'pupil_big', 'pupil_small',
   'aa', 'ih', 'ou', 'ee', 'oh',
+  ...TOON_NAMES, // 漫画風の目・口・漫符(puppet-toon.ts)
 ];
 
 export function puppetExpressions(): ExpressionInfo[] {
@@ -91,7 +93,7 @@ const SHAPES: { [name: string]: Partial<ExpressionShape> } = {
 
 // その名前の形があるか。カメラ併用時の部品分解で、形のない部品名(blink_smile_eye など)に化けないように使う
 export function hasPuppetShape(name: string): boolean {
-  return name in SHAPES;
+  return name in SHAPES || TOON_NAMES.includes(name);
 }
 
 const LIMITS: { [key in keyof ExpressionShape]: [number, number] } = {

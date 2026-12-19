@@ -41,7 +41,7 @@ export function mixTracked(
     }
     if (/^brow_/i.test(name)) manualBrow = true;
     let block = blocking(name);
-    let closing = /^blink/i.test(name);
+    let closing = /^blink|^toon_.*_(eye|mark)$/i.test(name); // 漫画風の目・漫符も、途中の濃さが無いので弱めない
     // 「閉じる」系は口の動きでも弱めない。弱めるとカメラ併用時に目が閉じなくなる
     let fade = closing ? 0
       : Math.max(block.blink ? blink : 0, block.mouth || VOWELS.includes(name) ? mouth : 0);

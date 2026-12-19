@@ -5,13 +5,18 @@ import { EventSystem } from '../core/system';
 import { GameCharacter } from '../game-character';
 import { PeerCursor } from '../peer-cursor';
 import { FaceMotion } from './face-motion';
-import { HEAD_GESTURES, HeadGesture } from './head-gesture-data';
+import { HEAD_GESTURES, HeadGesture, withGesture } from './head-gesture-data';
 import { myPlayerId } from './face-owner';
 
 export { HEAD_GESTURES };
 export type { HeadGesture };
 
 const EVENT = 'CHARACTER_HEAD';
+
+// そのキャラクターで使えるしぐさ。体の動くものは 2Dの顔だけ
+export function gesturesFor(character: GameCharacter): HeadGesture[] {
+  return character?.faceIdentifier ? HEAD_GESTURES : HEAD_GESTURES.filter(item => !item.body);
+}
 
 export class HeadGestures {
   private static playing: Map<string, { gesture: HeadGesture, startedAt: number }> = new Map();
@@ -43,7 +48,6 @@ export class HeadGestures {
       HeadGestures.playing.delete(characterIdentifier);
       return motion;
     }
-    let { yaw, pitch } = item.gesture.offset(t);
-    return { ...motion, headYaw: motion.headYaw + yaw, headPitch: motion.headPitch + pitch };
+    return withGesture(motion, item.gesture, t);
   }
 }

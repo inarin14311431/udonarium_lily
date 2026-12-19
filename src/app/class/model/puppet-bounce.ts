@@ -42,7 +42,7 @@ export function hopCurve(t: number): number {
 }
 
 // ばねで追う値。硬さ f(Hz)と減衰 z で、遅れと行き過ぎが決まる
-class Follower {
+export class Follower {
   at = 0;
   private speed = 0;
   constructor(private f: number, private z: number) { }

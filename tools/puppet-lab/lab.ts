@@ -3,7 +3,7 @@
 import { IdleMotion, FaceMotion, PoseBlend } from '../../src/app/class/model/face-motion';
 import { puppetExpressions } from '../../src/app/class/model/puppet-expression';
 import { expressionLabel, isPresetSelected, listPresets, selectedPose, toggleExpression, togglePreset } from '../../src/app/class/model/face-expression';
-import { HEAD_GESTURES } from '../../src/app/class/model/head-gesture-data';
+import { HEAD_GESTURES, withGesture } from '../../src/app/class/model/head-gesture-data';
 import { decodePuppet, defaultGroup, Puppet, PuppetLayer, replaceHeader } from '../../src/app/class/model/puppet-format';
 import { parseManifest, PuppetManifest } from '../../src/app/class/model/puppet-manifest';
 import { convertPsd } from '../../src/app/class/model/psd-to-puppet';
@@ -153,7 +153,7 @@ function buildControls() {
     let button = document.createElement('button');
     button.textContent = item.label;
     button.onclick = () => gesture = { id: item.id, startedAt: performance.now() };
-    $('gestures').append(button);
+    $(item.body ? 'bodygestures' : 'gestures').append(button);
   }
   $('reset').onclick = () => {
     for (let [id, , , , start] of SLIDERS) {
@@ -375,7 +375,7 @@ function frame(now: number) {
     let t = (now - gesture.startedAt) / 1000;
     let item = HEAD_GESTURES.find(entry => entry.id === gesture.id);
     if (item.seconds <= t) gesture = null;
-    else { let offset = item.offset(t); motion.headYaw += offset.yaw; motion.headPitch += offset.pitch; }
+    else motion = withGesture(motion, item, t);
   }
   motion = poseBlend.apply(motion, still ? null : selectedPose(Object.keys(manual), available), delta, Number(($('strength') as HTMLInputElement).value) / 100);
   let view = { zoom: Number(($('zoom') as HTMLInputElement).value) / 100, time: still ? 0 : time, delta: delta, reference: ($('reference') as HTMLInputElement).checked };

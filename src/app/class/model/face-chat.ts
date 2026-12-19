@@ -2,7 +2,7 @@ import { GameCharacter } from '../game-character';
 import { ActionCatalog } from './action';
 import { ActionLink } from './action-link';
 import { ModelCatalog } from './model-catalog';
-import { HEAD_GESTURES, HeadGestures } from './head-gesture';
+import { gesturesFor, HeadGestures } from './head-gesture';
 import { expressionLabel, listExpressions, parseSelection, toggleExpression } from './face-expression';
 import { canControlFace } from './face-owner';
 import { ModelStore } from './model-store';
@@ -12,7 +12,7 @@ import { puppetExpressions } from './puppet-expression';
 // 表情は、送る人のブラウザでモデルが読み込まれていないと名前が分からないので、その場合は何もしない。
 export function applyFaceCommand(character: GameCharacter, command: string): boolean {
   // 「@うなずく」「@首を振る」は、VRM でも 2Dの顔でも使える
-  let gesture = HEAD_GESTURES.find(item => item.label === command || item.id === command.toLowerCase());
+  let gesture = gesturesFor(character).find(item => item.label === command || item.id === command.toLowerCase());
   if (gesture && (character.modelIdentifier || character.faceIdentifier) && canControlFace(character)) {
     HeadGestures.send(character.identifier, gesture.id);
     return true;

@@ -19,6 +19,7 @@ import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, curveShape, foll
 import { PuppetTuning, tuningOf } from './puppet-tuning';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
 import { Bounce } from './puppet-bounce';
+import { bendBody, Body, BodyFrame, moodPose } from './puppet-body';
 import { drawToon, isToonVariant, popScale, toonMotion, ToonSymbol, toonsOf } from './puppet-toon';
 import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
 import { layerWindow, PuppetPictures, visiblePicture } from './puppet-window';
@@ -274,6 +275,8 @@ export class PuppetRenderer {
   private auto: { jaw: number, neck: Box, pivot: { x: number, y: number }, head: Box } = null; // 目印の点の、自動で決めた位置(config.marks で上書きする前)
   private chest = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, full: 0, lagX: 0, lagY: 0, carryX: 0, carryY: 0, tilt: 0, swayX: 0, swayY: 0, ready: false }; // 体の呼吸(E9)の、いまの状態
   private readonly bounce = new Bounce(); // 全身の弾む動き(E11)の、いまの状態
+  private readonly body = new Body(); // 体の芯の動き(E13)の、いまの状態
+  private bodyFrame: BodyFrame = null;
   private seamList: Map<PuppetLayer, Seam[]> = null; // 髪の水平な境目(study.seams のとき、はじめに作る)
   private stitching = false;
   private featureCache: { key: string, value: { eyes: { x: number, excess: number[] }[], face: number[], ears: { [side: string]: number[] } } } = null; // 目に合わせる量(study.hairFeature・earNear)
@@ -609,6 +612,7 @@ export class PuppetRenderer {
       m.pitch = hold(m.pitch, motion?.headPitch, 20, this.pitchMax * DEGREE, this.study.pitchLimit, reach(pitches));
     }
     this.hopping(m, view, manual);
+    this.posing(m, motion, view, manual);
     this.keyforms?.pose(m.yaw * this.yawMax * DEGREE, m.pitch * this.pitchMax * DEGREE);
     // 形状キーは pitch 正が上向き(エンジンは下向き)
     if (this.shapeKeyset) this.shapeKeyset.method = this.study.shapeMethod;
@@ -986,6 +990,10 @@ export class PuppetRenderer {
     if (this.shaping && (this.study.hairFeature || this.study.earNear) && (role === 'ear' || HAIR.has(role) && role !== 'hairBack')) this.followFeatures(x, y, role, side, m, view, layer, out);
     if (this.breathing) this.carry(x, y, (layer?.group ?? defaultGroup(role)) === 'body', out);
     if (view.time && this.bounce.moving) this.lift(x, y, role, layer, out);
+    if (view.time && this.body.moving) {
+      let front = role === 'hairBack' || role === 'ear' ? 0 : 1;
+      bendBody(this.bodyFrame, this.body.now, this.body.hem, x, y, front, out);
+    }
   }
 
   // ---- 目に合わせる(E9。研究用) ----
@@ -1176,6 +1184,19 @@ export class PuppetRenderer {
     out[1] -= late;
   }
 
+  // ---- 体の芯の動き(E13。動きと曲げ方は puppet-body.ts) ----
+
+  // 1コマごとに進める。頭は、体の傾きを少し打ち消して起こす
+  private posing(m: Parameters, motion: FaceMotion, view: PuppetView, manual: { [name: string]: number }) {
+    let s = this.study, b = this.body;
+    if (!view.time || view.reference || !s.bodyTurn && !s.bodyMood && !motion?.body && !b.moving) { b.reset(); return; }
+    let top = this.neck.y + this.neck.h, bottom = this.whole.y + this.whole.h, wide = this.headBounds.w;
+    this.bodyFrame = { cx: this.neck.x + this.neck.w / 2, jaw: this.jaw, top: top, pelvis: Math.max(top + 0.5 * wide, Math.min(bottom, top + 1.9 * wide)), bottom: bottom, wide: wide, unit: this.unit };
+    let head = { yaw: m.yaw * this.yawMax * DEGREE, pitch: m.pitch * this.pitchMax * DEGREE, roll: m.roll * DEGREE };
+    b.step(view.delta, s, head, moodPose(manual, view.time), motion?.body);
+    m.roll -= b.now.lean * 0.45 / DEGREE;
+  }
+
   // 呼吸・髪の揺れ・顔の向き・首の傾き
   // layer があれば、そのレイヤーの可動グループ・奥行き・追随率を使う
   // 試験ページの塗りの表示用: この点が頭と一緒に動く量(塗りの前の自動の量と、いまの量。レイヤーの追従率は掛けない)
@@ -1256,7 +1277,8 @@ export class PuppetRenderer {
       let z = (depth.z * this.relief + depth.bulge * surface) * parallax;
       this.moveHead(x, y, z, follow, m, out, restX, restY, this.keysFor(role, side, layer),
         hairing ? this.hairShift(restX, restY, follow, m, follow, onEar, z)
-          : this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m, this.study.shapeHair * follow, onEar, z) : null);
+          : this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m, this.study.shapeHair * follow, onEar, z) : null,
+        !hairing && this.study.hairTilt && (role === 'hairBack' || role === 'hairSide') ? this.tiltFollow(restX, restY, role, follow) : follow);
     }
     if (this.shaping && this.study.seams && layer && !this.stitching && HAIR.has(role)) this.stitch(layer, restX, restY, m, view, out);
     out[1] += breath * this.headBob * 1.2 * u;
@@ -1542,6 +1564,14 @@ export class PuppetRenderer {
     return out;
   }
 
+  // 首の傾きについていく量。首から横に離れた髪ほど傾きで大きく上下するので、長い範囲をかけてゆるやかに弱める
+  // (顎から首の付け根までの短い間で弱めると、そこで巻き髪がつぶれて、折れた線が出る)
+  private tiltFollow(x: number, y: number, role: PuppetRole, follow: number): number {
+    let bottom = this.neck.y + this.neck.h, aside = Math.max(0, Math.abs(x - this.pivot.x) - this.neck.w / 2);
+    let now = headFollow(role, y, this.jaw, bottom), far = headFollow(role, y, this.jaw, bottom + aside * 1.2);
+    return follow * (1 + (far / now - 1) * this.study.hairTilt);
+  }
+
   private roll(x: number, y: number, roll: number, out: number[]) {
     let dx = x - this.pivot.x, dy = y - this.pivot.y;
     out[0] = this.pivot.x + dx * Math.cos(roll) - dy * Math.sin(roll);
@@ -1562,12 +1592,12 @@ export class PuppetRenderer {
 
   // 頭の向き(yaw / pitch)と傾き(roll)。keys があれば、正面での位置 (restX, restY) の角度別の補正を足す
   private moveHead(x: number, y: number, z: number, follow: number, m: Parameters, out: number[],
-    restX = x, restY = y, keys: string[] = null, shift: number[] = null) {
+    restX = x, restY = y, keys: string[] = null, shift: number[] = null, tilt = follow) {
     this.turnHead(x, y, z, m.yaw * follow, m.pitch * follow, out);
     // 固有の奥行きを使うときは、汎用の立体を基準に作った補正を重ねない
     if (keys && this.keyforms && this.study.keyforms && !this.hybrid) for (let key of keys) this.keyforms.add(key, restX, restY, follow, out);
     if (shift) { out[0] += shift[0]; out[1] += shift[1]; }
-    this.roll(out[0], out[1], m.roll * follow, out);
+    this.roll(out[0], out[1], m.roll * tilt, out);
   }
 
   // 標準の変形(頭の立体)。yaw・pitch は最大角に対する割合。頭全体も、向いた側へ少しずらす
@@ -1877,7 +1907,7 @@ export class PuppetRenderer {
     this.lastPitch = Number.isFinite(m.pitch) ? m.pitch : null;
     this.pitchSpeed += (pitchSpeed - this.pitchSpeed) * Math.min(1, dt / 0.06);
     let lift = Math.max(-0.08, Math.min(0.08, -this.pitchSpeed * 0.006)); // うなずくと、横へ跳ねた毛が上下に遅れる
-    let sideways = -m.yaw * 0.04 + m.roll * 0.3 + drag + this.bounce.lean / DEGREE * this.study.hopHair; // 髪が落ち着く向き(首を傾けた分は、頭の傾きを打ち消す側=真下へ垂れる)
+    let sideways = -m.yaw * 0.04 + m.roll * 0.3 + drag + this.bounce.lean / DEGREE * this.study.hopHair + (this.body.now.lean - this.body.hem * 0.4) / DEGREE; // 髪が落ち着く向き(首を傾けた分は、頭の傾きを打ち消す側=真下へ垂れる)
     let step = (item: Swing, goal: number, stiffness: number, damping: number) => {
       item.speed += ((goal - item.angle) * stiffness - item.speed * damping) * dt;
       item.angle += item.speed * dt;

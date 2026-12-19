@@ -15,7 +15,7 @@ import { FaceMotionSource, IdleMotion, PoseBlend } from '@udonarium/model/face-m
 import { canControlFace, isMyCharacter, ownerNameOf } from '@udonarium/model/face-owner';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 import { ModelRecord, ModelStore } from '@udonarium/model/model-store';
-import { HEAD_GESTURES, HeadGestures } from '@udonarium/model/head-gesture';
+import { gesturesFor, HeadGesture, HeadGestures } from '@udonarium/model/head-gesture';
 import { findPose, POSES, PoseSource } from '@udonarium/model/pose';
 import { PoseLink } from '@udonarium/model/pose-link';
 import { hasPuppetShape, puppetExpressions } from '@udonarium/model/puppet-expression';
@@ -52,7 +52,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   calibratedNote = '';
   readonly camera = FaceCamera.instance;
   readonly poses = POSES;
-  readonly headGestures = HEAD_GESTURES;
+  get headGestures(): HeadGesture[] { return gesturesFor(this.character); }
   currentPose = '';
   currentAction = '';
 

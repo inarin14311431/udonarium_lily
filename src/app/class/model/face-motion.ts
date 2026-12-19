@@ -1,6 +1,8 @@
 // 顔の動き(数値)。手動で選ぶ表情とは別の入力として顔ウィンドウに渡す。
 // Webカメラの認識結果は、受け取った側が FaceMotionSource.set() に渡す(face-link.ts)。
 
+import { BodyPose } from './puppet-body';
+
 export interface FaceMotion {
   blinkLeft: number;  // 0〜1
   blinkRight: number;
@@ -10,6 +12,7 @@ export interface FaceMotion {
   headYaw: number;    // 度。正は画面の右向き
   headPitch: number;  // 度。正は下向き
   headRoll: number;   // 度。正は時計回り
+  body?: Partial<BodyPose>; // しぐさが足す体の姿勢(2Dの顔だけが使う)
 }
 
 const FRESH_MS = 1000;

@@ -61,6 +61,11 @@ const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
     { label: '視線 以前の2倍(平行移動)', study: { gazeAuto: 0, gazeX: 2, gazeY: 2, eyeSphere: 0 } },
     { label: '視線 目の形から(いまの設定)', study: {} },
   ],
+  body: [
+    { label: '体は動かない', study: { bodyTurn: 0, bodyMood: 0, bodyGesture: 0 } },
+    { label: '首の向きについてくるだけ', study: { bodyMood: 0 } },
+    { label: '表情の姿勢も(いまの設定)', study: {} },
+  ],
   hop: [
     { label: '全身が同時に上下', study: { hopSway: 0, hopLead: 0 } },
     { label: '腰→胸→頭と遅れて上下', study: { hopSway: 0 } },
@@ -90,6 +95,15 @@ const HOP_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
   '生き生き': { hopBeat: 11, hopPace: 1.1, hopReact: 22, hopSway: 0.7, hopLead: 1, hopSquash: 1, hopHair: 1 },
   '元気いっぱい': { hopBeat: 16, hopPace: 1.5, hopReact: 30, hopSway: 1.2, hopLead: 1, hopSquash: 1, hopHair: 1.2 },
 };
+// 体の芯の動き(E13)
+const BODY_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
+  'なし': { bodyTurn: 0, bodyMood: 0 },
+  'ひかえめ': { bodyTurn: 0.5, bodyMood: 0.5, bodyLag: 1.2 },
+  '自然': { bodyTurn: 1, bodyMood: 1, bodyLag: 1 },
+  '大げさ': { bodyTurn: 1.5, bodyMood: 1.6, bodyLag: 0.8 },
+};
+const BODY_CONTROLS: [keyof PuppetTuning, string, number][] = [
+  ['bodyTurn', '首の向きについてくる', 0.1], ['bodyMood', '表情に合わせた姿勢', 0.1], ['bodyGesture', 'しぐさの大きさ', 0.1], ['bodyLag', '体の遅れ', 0.1]];
 const HOP_CONTROLS: [keyof PuppetTuning, string, number][] = [
   ['hopBeat', '拍で沈む深さ', 0.5], ['hopPace', '弾む速さ(1秒に何回)', 0.05], ['hopReact', '話し始め・表情の変化ではねる大きさ', 1],
   ['hopSway', '左右に体重を移す(度)', 0.1], ['hopLead', '胸と頭の遅れ', 0.1],
@@ -108,7 +122,7 @@ const CONTROLS: [string, [keyof PuppetTuning, string, number][]][] = [
     ['lidFollow', 'まぶたと視線の連動', 0.1], ['halfGaze', '半目でも視線を動かす', 1]]],
   ['口', [['mouthWidth', '口の幅', 0.05], ['mouthCorner', '表情による口角の強さ', 0.1], ['jawFollow', '顎の追従の強さ', 0.1], ['mouthSmile', '笑顔で黙ったら原画の口', 1],
     ['mouthAttack', '開くときの遅れ(秒)', 0.005], ['mouthRelease', '閉じるときの遅れ(秒)', 0.005], ['mouthNoise', '震えを抑える幅', 0.01]]],
-  ['髪', [['hairSway', '毛束の揺れの強さ', 0.1], ['hairCommon', '前髪全体の動き', 0.1], ['hairLocal', '毛束ごとの動き', 0.1], ['hairRoot', '毛束が分かれ始める所', 0.05]]],
+  ['髪', [['hairSway', '毛束の揺れの強さ', 0.1], ['hairCommon', '前髪全体の動き', 0.1], ['hairLocal', '毛束ごとの動き', 0.1], ['hairRoot', '毛束が分かれ始める所', 0.05], ['hairTilt', '首を傾けたとき、外側の髪をなだらかに', 0.1]]],
 ];
 
 interface Host {
@@ -237,17 +251,17 @@ export class Study {
   }
 
   private buildHop() {
-    for (let [label, values] of Object.entries(HOP_PRESETS)) {
+    for (let [box, presets] of [['hoppresets', HOP_PRESETS], ['bodypresets', BODY_PRESETS]] as [string, { [label: string]: Partial<PuppetTuning> }][]) for (let [label, values] of Object.entries(presets)) {
       let button = Object.assign(document.createElement('button'), { textContent: label });
       button.onclick = () => this.patchTuning(values);
-      $('hoppresets').append(button);
+      $(box).append(button);
     }
-    for (let [key, label, step] of HOP_CONTROLS) {
+    for (let [box, controls] of [['hopcontrols', HOP_CONTROLS], ['bodycontrols', BODY_CONTROLS]] as [string, [keyof PuppetTuning, string, number][]][]) for (let [key, label, step] of controls) {
       let row = Object.assign(document.createElement('label'), { className: 'row' }), [min, max] = TUNING_RANGE[key];
       let input = Object.assign(document.createElement('input'), { id: 'tune-' + key, type: 'range', min: String(min), max: String(max), step: String(step) });
       input.oninput = () => this.patchTuning({ [key]: Number(input.value) });
       row.append(Object.assign(document.createElement('span'), { textContent: label }), input, Object.assign(document.createElement('output'), { id: 'tunevalue-' + key }));
-      $('hopcontrols').append(row);
+      $(box).append(row);
     }
     $('hopnow').onclick = () => {
       if (!this.tuning.hopReact) return this.host.message('「ひかえめ」などを選ぶか、はねる大きさを上げてから押してください');

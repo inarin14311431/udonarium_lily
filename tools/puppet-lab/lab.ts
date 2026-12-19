@@ -3,6 +3,7 @@
 import { IdleMotion, FaceMotion, PoseBlend } from '../../src/app/class/model/face-motion';
 import { puppetExpressions } from '../../src/app/class/model/puppet-expression';
 import { expressionLabel, isPresetSelected, listPresets, selectedPose, toggleExpression, togglePreset } from '../../src/app/class/model/face-expression';
+import { exposureSheet, findExposures } from './exposure';
 import { HEAD_GESTURES, withGesture } from '../../src/app/class/model/head-gesture-data';
 import { decodePuppet, defaultGroup, Puppet, PuppetLayer, replaceHeader } from '../../src/app/class/model/puppet-format';
 import { parseManifest, PuppetManifest } from '../../src/app/class/model/puppet-manifest';
@@ -493,6 +494,24 @@ function start() {
   };
   $('gridmake').onclick = $('gridagain').onclick = buildGrid;
   $('gridclose').onclick = closeGrid;
+  $('exposerun').onclick = async () => {
+    if (!renderer) { $('exposeout').textContent = '先に PSD か .p2d を開いてください'; return; }
+    let button = $('exposerun') as HTMLButtonElement, { only, hide, ...settings } = renderer.study as any;
+    button.disabled = true;
+    try {
+      let list = await findExposures(puppet, settings, text => $('exposeout').textContent = text), shown = list.slice(0, 40);
+      let sheet = exposureSheet(shown), target = $('exposecanvas') as HTMLCanvasElement;
+      target.width = list.length ? sheet.width : 0; target.height = list.length ? sheet.height : 0;
+      if (list.length) target.getContext('2d').drawImage(sheet, 0, 0);
+      let count = (kind: string) => list.filter(item => item.kind === kind).length;
+      $('exposeout').textContent = list.length ? `穴 ${count('hole')}・色の違う帯や面 ${count('odd')}・点や細い線 ${count('speck')}・広く見える所 ${count('wide')}。目立つ順に ${shown.length} か所を並べました` : '気になる所は見つかりませんでした';
+      ($('exposesave') as HTMLButtonElement).disabled = !list.length;
+    } catch (e) {
+      console.error(e);
+      $('exposeout').textContent = '点検できませんでした: ' + (e as Error).message;
+    } finally { button.disabled = false; }
+  };
+  $('exposesave').onclick = () => ($('exposecanvas') as HTMLCanvasElement).toBlob(blob => blob && download(blob, (fileName.replace(/\.[^.]+$/, '') || 'puppet') + '-check.png'));
   $('gridsave').onclick = () => ($('gridcanvas') as HTMLCanvasElement).toBlob(blob => blob && download(blob, (fileName.replace(/\.[^.]+$/, '') || 'puppet') + '-grid.png'));
   $('shot').onclick = () => ($('stage') as HTMLCanvasElement).toBlob(blob => blob && download(blob, 'puppet-lab.png'));
   $('last').onclick = async () => {

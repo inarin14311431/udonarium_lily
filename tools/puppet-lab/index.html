@@ -298,6 +298,11 @@
     <h2>角度の格子</h2>
     <div class="help">9 つの角度(左右 ±20°・上下 ±10°)の絵を並べ、網目が折れて裏返った所の数も出します。いまの設定と表情で作ります</div>
     <button id="gridmake" class="main">角度の格子を作る</button>
+    <h2>隠れていた所の点検</h2>
+    <div class="help">頭を 8 方向へ向けて、正面では隠れていた絵が、点や線・色の違う帯になって見える所と、後ろが透ける穴を探します(20 秒ほど)。見つかった所が全部まちがいとは限りません。絵を見て決めてください</div>
+    <div class="bar"><button id="exposerun" class="main">点検する</button><button id="exposesave" disabled>結果の絵を保存</button></div>
+    <div id="exposeout" class="hint"></div>
+    <canvas id="exposecanvas" width="0" height="0" style="max-width:100%"></canvas>
     <h2>網目の検査</h2>
     <div class="help">網目が折れると、絵が裏返ったり、ちぎれたように見えます</div>
     <button id="scan">45 通りの角度をまとめて検査</button>

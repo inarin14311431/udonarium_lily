@@ -8,7 +8,7 @@ import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 export type Mode = 'A' | 'B' | 'C';
 export const MODES: Mode[] = ['A', 'B', 'C'];
 export type Omit = (yaw: number, pitch: number) => boolean;
-const STILL = { hairSway: 0, hairCommon: 0, hairLocal: 0, headBreath: 0, bodyBreath: 0, breathDepth: 0, breathSwell: 0, chestSway: 0, shoulderFollow: 0 };
+const STILL = { hairSway: 0, hairCommon: 0, hairLocal: 0, headBreath: 0, bodyBreath: 0, breathDepth: 0, breathSwell: 0, chestSway: 0, shoulderFollow: 0, hopBeat: 0, hopReact: 0 };
 
 export function modeStudy(mode: Mode): Partial<PuppetRenderer['study']> {
   return mode === 'A' ? { shapes: false, hybrid: false, keyforms: false } : { shapes: true, hybrid: mode === 'C' };

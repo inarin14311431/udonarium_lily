@@ -18,6 +18,7 @@ import { earMap, EarMap, earMove, parseShapeKeys, ShapeCheck, ShapeGroup, ShapeK
 import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, curveShape, follow, sideMove, inspectMouth, MouthHint, MouthKey, MouthShape, mouthWeights, ORIGINAL_KEY, placeKeys, ridge, waveOf, smileKey, teethMesh, TEETH_GRID, textureWeights } from './puppet-mouth';
 import { PuppetTuning, tuningOf } from './puppet-tuning';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
+import { Bounce } from './puppet-bounce';
 import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
 import { layerWindow, PuppetPictures, visiblePicture } from './puppet-window';
 
@@ -271,6 +272,7 @@ export class PuppetRenderer {
   private ears = new Map<string, { roots: number[][], outer: number[], size: number, guessed: boolean, auto: number[][] }>();
   private auto: { jaw: number, neck: Box, pivot: { x: number, y: number }, head: Box } = null; // 目印の点の、自動で決めた位置(config.marks で上書きする前)
   private chest = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, full: 0, lagX: 0, lagY: 0, carryX: 0, carryY: 0, tilt: 0, swayX: 0, swayY: 0, ready: false }; // 体の呼吸(E9)の、いまの状態
+  private readonly bounce = new Bounce(); // 全身の弾む動き(E11)の、いまの状態
   private seamList: Map<PuppetLayer, Seam[]> = null; // 髪の水平な境目(study.seams のとき、はじめに作る)
   private stitching = false;
   private featureCache: { key: string, value: { eyes: { x: number, excess: number[] }[], face: number[], ears: { [side: string]: number[] } } } = null; // 目に合わせる量(study.hairFeature・earNear)
@@ -619,6 +621,7 @@ export class PuppetRenderer {
     }
     this.swing(m, view);
     this.breathe(m, view);
+    this.hopping(m, view, manual);
     // 構図: zoom 0 で全体、1 で顔のアップ
     let target = this.frame = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
     gl.begin(canvas.width, canvas.height, target.scale, target.x, target.y);
@@ -875,6 +878,7 @@ export class PuppetRenderer {
     this.warpPart(x, y, role, m, view, out, layer, side);
     if (this.shaping && (this.study.hairFeature || this.study.earNear) && (role === 'ear' || HAIR.has(role) && role !== 'hairBack')) this.followFeatures(x, y, role, side, m, view, layer, out);
     if (this.breathing) this.carry(x, y, (layer?.group ?? defaultGroup(role)) === 'body', out);
+    if (view.time && (this.bounce.height || this.bounce.lag)) this.lift(x, y, role, layer, out);
   }
 
   // ---- 目に合わせる(E9。研究用) ----
@@ -1022,6 +1026,35 @@ export class PuppetRenderer {
     }
     out[0] += c.swayX * near;
     out[1] += c.swayY * near;
+  }
+
+  // ---- 全身の弾む動き(E11。動きそのものは puppet-bounce.ts) ----
+
+  // 一度はねる(試験ページの「はねる」ボタン用)
+  hop() { if (this.study.hopReact) this.bounce.hop(); }
+
+  // 1コマごとに高さを進める。時刻 0(点の編集・計測)と原画の表示では、弾ませない
+  private hopping(m: Parameters, view: PuppetView, manual: { [name: string]: number }) {
+    let s = this.study;
+    if (!s.hopBeat && !s.hopReact || !view.time || view.reference) { this.bounce.reset(); return; }
+    let face = Object.keys(manual || {}).filter(name => 0.3 < manual[name]).sort().join();
+    this.bounce.step(view.delta, s, m.mouth, face, 1 + Math.min(0, m.corner) * 0.8); // 口角の下がった表情では控えめに
+  }
+
+  // 絵の下端は動かさず、肩から上をいちばん大きく持ち上げる。全レイヤーを元の位置の高さだけで決めて動かすので、重なりに隙間ができない
+  private lift(x: number, y: number, role: PuppetRole, layer: PuppetLayer, out: number[]) {
+    let top = this.neck.y + this.neck.h, long = Math.max(1, this.whole.y + this.whole.h - top), u = this.unit;
+    let w = smooth((top + long - y) / long), up = this.bounce.height * u;
+    let cx = this.neck.x + this.neck.w / 2;
+    out[0] += (out[0] - cx) * Math.max(-0.1, Math.min(0.1, -this.study.hopSquash * up / long)) * w;
+    out[1] -= up * w;
+    // 横髪・後ろ髪は、根元から毛先へ向けて遅れを足す
+    let strand = (role === 'hairBack' || role === 'hairSide') && layer && layer.sway !== 'common' && layer.sway !== 'none' && this.strands.get(layer);
+    if (!strand) return;
+    let t = Math.min(1, Math.max(0, ((x - strand.x) * strand.dx + (y - strand.y) * strand.dy) / strand.length)), limit = strand.length * 0.08;
+    let late = Math.max(-limit, Math.min(limit, this.bounce.lag * u * Math.min(2, Math.max(0, layer.swing ?? 1)))) * t * t;
+    if (late < 0) late *= smooth((top + long - y) / (0.2 * long)); // 下へ遅れる毛先が、絵の下端からはみ出さないように
+    out[1] -= late;
   }
 
   // 呼吸・髪の揺れ・顔の向き・首の傾き

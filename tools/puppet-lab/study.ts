@@ -78,6 +78,17 @@ const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
   ],
 };
 
+// 全身の弾み(「動かす」タブ)
+const HOP_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
+  'なし': { hopBeat: 0, hopReact: 0 },
+  'ひかえめ': { hopBeat: 4, hopPace: 0.8, hopReact: 8, hopSquash: 1, hopHair: 1 },
+  '生き生き': { hopBeat: 9, hopPace: 1.1, hopReact: 16, hopSquash: 1.5, hopHair: 1.2 },
+  '元気いっぱい': { hopBeat: 12, hopPace: 1.5, hopReact: 18, hopSquash: 2, hopHair: 1.4 },
+};
+const HOP_CONTROLS: [keyof PuppetTuning, string, number][] = [
+  ['hopBeat', 'ずっと弾む高さ', 0.5], ['hopPace', '弾む速さ(1秒に何回)', 0.05], ['hopReact', '話し始め・表情の変化ではねる高さ', 1],
+  ['hopSquash', '伸び縮み', 0.1], ['hopHair', '髪の遅れ', 0.1]];
+
 // 調整値のつまみ。[項目, 表示名, 刻み]
 const CONTROLS: [string, [keyof PuppetTuning, string, number][]][] = [
   ['頭部・胴体', [['yawLimit', '左右の範囲(度)', 1], ['pitchLimit', '上下の範囲(度)', 1], ['limitKnee', '抑え始める所(範囲の割合)', 0.05], ['chinShadow', '顎の下に足す影', 0.05],
@@ -215,7 +226,27 @@ export class Study {
       }
       $('tuning').append(box);
     }
+    this.buildHop();
     this.setTuning(this.tuning);
+  }
+
+  private buildHop() {
+    for (let [label, values] of Object.entries(HOP_PRESETS)) {
+      let button = Object.assign(document.createElement('button'), { textContent: label });
+      button.onclick = () => this.patchTuning(values);
+      $('hoppresets').append(button);
+    }
+    for (let [key, label, step] of HOP_CONTROLS) {
+      let row = Object.assign(document.createElement('label'), { className: 'row' }), [min, max] = TUNING_RANGE[key];
+      let input = Object.assign(document.createElement('input'), { id: 'tune-' + key, type: 'range', min: String(min), max: String(max), step: String(step) });
+      input.oninput = () => this.patchTuning({ [key]: Number(input.value) });
+      row.append(Object.assign(document.createElement('span'), { textContent: label }), input, Object.assign(document.createElement('output'), { id: 'tunevalue-' + key }));
+      $('hopcontrols').append(row);
+    }
+    $('hopnow').onclick = () => {
+      if (!this.tuning.hopReact) return this.host.message('「ひかえめ」などを選ぶか、はねる高さを上げてから押してください');
+      this.renderer?.hop();
+    };
   }
 
   // ほかの欄(目印)から、調整値の一部を変える

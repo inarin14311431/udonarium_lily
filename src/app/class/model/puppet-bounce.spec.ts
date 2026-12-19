@@ -1,65 +1,75 @@
-import { beatCurve, Bounce, BounceSettings, hopCurve } from './puppet-bounce';
+import { beatCurve, Bounce, BounceSettings, hopCurve, swayCurve } from './puppet-bounce';
 import { cleanTuning, TUNING, tuningOf } from './puppet-tuning';
 
-const LIVELY: BounceSettings = { hopBeat: 7, hopPace: 1.1, hopReact: 14, hopSquash: 1, hopHair: 1 };
+const LIVELY: BounceSettings = { hopBeat: 11, hopPace: 1.1, hopReact: 18, hopSway: 1.2, hopLead: 1, hopSquash: 1, hopHair: 1 };
+type Frame = { hip: number, chest: number, head: number, lean: number };
 const run = (bounce: Bounce, seconds: number, dt: number, settings = LIVELY, mouth = 0, face = '', mood = 1) => {
-  let heights: number[] = [];
-  for (let t = 0; t < seconds - 1e-9; t += dt) { bounce.step(dt, settings, mouth, face, mood); heights.push(bounce.height); }
-  return heights;
+  let out: Frame[] = [];
+  for (let i = 0, n = Math.round(seconds / dt); i < n; i++) { bounce.step(dt, settings, mouth, face, mood); out.push({ hip: bounce.hip, chest: bounce.chest, head: bounce.head, lean: bounce.lean }); }
+  return out;
 };
+const lowest = (frames: Frame[], key: keyof Frame) => frames.reduce((best, frame, i) => frame[key] < frames[best][key] ? i : best, 0);
 
 describe('puppet-bounce', () => {
   it('初期値では弾まない。E5 の動き(legacy)でも弾まない', () => {
-    expect([TUNING.hopBeat, TUNING.hopReact]).toEqual([0, 0]);
+    expect([TUNING.hopBeat, TUNING.hopReact, TUNING.hopSway]).toEqual([0, 0, 0]);
     let legacy = tuningOf({ tuning: { legacy: true } } as any);
-    expect([legacy.hopBeat, legacy.hopReact]).toEqual([0, 0]);
+    expect([legacy.hopBeat, legacy.hopReact, legacy.hopSway]).toEqual([0, 0, 0]);
     expect(cleanTuning({ hopBeat: 999, hopPace: NaN }).values).toEqual({ hopBeat: 30 });
   });
 
-  it('一度のはねは、沈んでから跳び、0 に戻る。途中で急に飛ばない', () => {
+  it('拍は、元の位置から短く沈んでゆっくり戻り、つながる', () => {
+    expect(beatCurve(0)).toBeCloseTo(0, 6);
+    expect(beatCurve(0.34)).toBeCloseTo(-1, 6);
+    expect(beatCurve(0.99999)).toBeCloseTo(0, 3);
+    expect(swayCurve(0.34)).toBeCloseTo(1, 6);
+    expect(swayCurve(1.34)).toBeCloseTo(-1, 6);
+    expect(swayCurve(0)).toBeCloseTo(swayCurve(2), 6);
+  });
+
+  it('一度のはねは、沈んでから伸び上がり、0 に戻る。途中で急に飛ばない', () => {
     expect(hopCurve(0)).toBe(0);
-    expect(hopCurve(0.08)).toBeLessThan(-0.2);
-    expect(hopCurve(0.33)).toBeGreaterThan(0.95);
+    expect(hopCurve(0.17)).toBeLessThan(-0.7);
+    expect(hopCurve(0.37)).toBeGreaterThan(0.05);
     expect(hopCurve(5)).toBe(0);
-    expect(hopCurve(Infinity)).toBe(0);
     for (let t = 0; t < 1.5; t += 0.005) expect(Math.abs(hopCurve(t + 0.005) - hopCurve(t))).toBeLessThan(0.06);
   });
 
-  it('拍は平均 0 で、1 周でつながる', () => {
-    let sum = 0;
-    for (let i = 0; i < 1000; i++) sum += beatCurve(i / 1000);
-    expect(sum / 1000).toBeCloseTo(0, 2);
-    expect(beatCurve(0)).toBeCloseTo(beatCurve(1), 6);
+  it('腰・胸・頭の順に、少しずつ遅れて沈む', () => {
+    let pace = { ...LIVELY, hopReact: 0 }, frames = run(new Bounce(), 6, 1 / 120, pace).slice(-Math.round(120 / 1.1));
+    let n = frames.length, after = (a: number, b: number) => ((b - a + n) % n) / 120;
+    let hip = lowest(frames, 'hip'), chest = lowest(frames, 'chest'), head = lowest(frames, 'head');
+    expect(after(hip, chest)).toBeGreaterThan(0.02);
+    expect(after(hip, chest)).toBeLessThan(0.15);
+    expect(after(chest, head)).toBeGreaterThan(0.02);
+    expect(after(chest, head)).toBeLessThan(0.2);
   });
 
-  it('弾む高さは設定の範囲に収まり、髪は遅れてついてくる', () => {
-    let bounce = new Bounce(), heights = run(bounce, 6, 1 / 60).slice(180);
-    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(4);
-    expect(Math.max(...heights.map(Math.abs))).toBeLessThan(7);
-    expect(Math.abs(bounce.lag)).toBeLessThan(14);
+  it('遅れ 0 では、腰・胸・頭が同時に動く', () => {
+    for (let frame of run(new Bounce(), 2, 1 / 60, { ...LIVELY, hopLead: 0 })) expect([frame.chest, frame.head]).toEqual([frame.hip, frame.hip]);
   });
 
-  it('30fps と 120fps で、ほぼ同じ動きになる', () => {
+  it('30fps と 120fps で同じ動きになり、大きさは設定の範囲に収まる', () => {
     let slow = new Bounce(), fast = new Bounce();
-    run(slow, 3.3, 1 / 30); run(fast, 3.3, 1 / 120);
-    expect(Math.abs(slow.height - fast.height)).toBeLessThan(0.7);
-    expect(Math.abs(slow.lag - fast.lag)).toBeLessThan(1.5);
+    let frames = run(slow, 4, 1 / 30); run(fast, 4, 1 / 120);
+    expect(slow.hip).toBeCloseTo(fast.hip, 3);
+    expect(slow.head).toBeCloseTo(fast.head, 3);
+    for (let frame of frames) { expect(Math.abs(frame.head)).toBeLessThan(18); expect(Math.abs(frame.lean)).toBeLessThan(1.5); }
   });
 
   it('話し始めと表情の切り替えで一度だけはねる。開いた直後の表情や、話し続けでは、はねない', () => {
-    let still = { ...LIVELY, hopBeat: 0 };
+    let still = { ...LIVELY, hopBeat: 0, hopSway: 0 }, size = (frames: Frame[]) => Math.max(...frames.map(frame => Math.abs(frame.hip)));
     let bounce = new Bounce();
-    expect(Math.max(...run(bounce, 1, 1 / 60, still, 0, 'happy'))).toBe(0);
-    expect(Math.max(...run(bounce, 1.4, 1 / 60, still, 0, 'surprised'))).toBeGreaterThan(10);
-    expect(Math.max(...run(bounce, 1.4, 1 / 60, still, 0.8, 'surprised'))).toBeGreaterThan(5);
-    expect(Math.max(...run(bounce, 1, 1 / 60, still, 0.8, 'surprised').map(Math.abs))).toBeLessThan(0.1);
+    expect(size(run(bounce, 1, 1 / 60, still, 0, 'happy'))).toBe(0);
+    expect(size(run(bounce, 2.5, 1 / 60, still, 0, 'surprised'))).toBeGreaterThan(7);
+    expect(size(run(bounce, 2.5, 1 / 60, still, 0.8, 'surprised'))).toBeGreaterThan(4);
+    expect(size(run(bounce, 1, 1 / 60, still, 0.8, 'surprised'))).toBeLessThan(0.1);
   });
 
   it('沈んだ表情では控えめ。壊れた時間でも有限', () => {
-    let calm = new Bounce(), lively = new Bounce();
-    let a = run(calm, 4, 1 / 60, LIVELY, 0, '', 0.2).slice(120), b = run(lively, 4, 1 / 60).slice(120);
-    expect(Math.max(...a)).toBeLessThan(Math.max(...b) * 0.3);
+    let calm = new Bounce(), lively = new Bounce(), depth = (frames: Frame[]) => Math.max(...frames.slice(120).map(frame => -frame.hip));
+    expect(depth(run(calm, 4, 1 / 60, LIVELY, 0, '', 0.2))).toBeLessThan(depth(run(lively, 4, 1 / 60)) * 0.3);
     lively.step(NaN, LIVELY, 0, '');
-    expect(Number.isFinite(lively.height + lively.lag)).toBeTrue();
+    expect(Number.isFinite(lively.hip + lively.head + lively.lag + lively.tilt)).toBeTrue();
   });
 });

@@ -61,6 +61,11 @@ const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
     { label: '視線 以前の2倍(平行移動)', study: { gazeAuto: 0, gazeX: 2, gazeY: 2, eyeSphere: 0 } },
     { label: '視線 目の形から(いまの設定)', study: {} },
   ],
+  hop: [
+    { label: '全身が同時に上下', study: { hopSway: 0, hopLead: 0 } },
+    { label: '腰→胸→頭と遅れて上下', study: { hopSway: 0 } },
+    { label: '遅れ＋左右の体重移動(いまの設定)', study: {} },
+  ],
   hair: [
     { label: '毛束ごとの動きだけ', study: { hairCommon: 0, hairLocal: 1, hairRoot: 0 } },
     { label: '前髪全体の動きだけ', study: { hairLocal: 0 } },
@@ -80,14 +85,15 @@ const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
 
 // 全身の弾み(「動かす」タブ)
 const HOP_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
-  'なし': { hopBeat: 0, hopReact: 0 },
-  'ひかえめ': { hopBeat: 4, hopPace: 0.8, hopReact: 8, hopSquash: 1, hopHair: 1 },
-  '生き生き': { hopBeat: 9, hopPace: 1.1, hopReact: 16, hopSquash: 1.5, hopHair: 1.2 },
-  '元気いっぱい': { hopBeat: 12, hopPace: 1.5, hopReact: 18, hopSquash: 2, hopHair: 1.4 },
+  'なし': { hopBeat: 0, hopReact: 0, hopSway: 0 },
+  'ひかえめ': { hopBeat: 6, hopPace: 0.8, hopReact: 12, hopSway: 0.3, hopLead: 1, hopSquash: 1, hopHair: 1 },
+  '生き生き': { hopBeat: 11, hopPace: 1.1, hopReact: 22, hopSway: 0.7, hopLead: 1, hopSquash: 1, hopHair: 1 },
+  '元気いっぱい': { hopBeat: 16, hopPace: 1.5, hopReact: 30, hopSway: 1.2, hopLead: 1, hopSquash: 1, hopHair: 1.2 },
 };
 const HOP_CONTROLS: [keyof PuppetTuning, string, number][] = [
-  ['hopBeat', 'ずっと弾む高さ', 0.5], ['hopPace', '弾む速さ(1秒に何回)', 0.05], ['hopReact', '話し始め・表情の変化ではねる高さ', 1],
-  ['hopSquash', '伸び縮み', 0.1], ['hopHair', '髪の遅れ', 0.1]];
+  ['hopBeat', '拍で沈む深さ', 0.5], ['hopPace', '弾む速さ(1秒に何回)', 0.05], ['hopReact', '話し始め・表情の変化ではねる大きさ', 1],
+  ['hopSway', '左右に体重を移す(度)', 0.1], ['hopLead', '胸と頭の遅れ', 0.1],
+  ['hopSquash', '縮んだときの横の広がり', 0.1], ['hopHair', '髪の遅れ', 0.1]];
 
 // 調整値のつまみ。[項目, 表示名, 刻み]
 const CONTROLS: [string, [keyof PuppetTuning, string, number][]][] = [
@@ -244,7 +250,7 @@ export class Study {
       $('hopcontrols').append(row);
     }
     $('hopnow').onclick = () => {
-      if (!this.tuning.hopReact) return this.host.message('「ひかえめ」などを選ぶか、はねる高さを上げてから押してください');
+      if (!this.tuning.hopReact) return this.host.message('「ひかえめ」などを選ぶか、はねる大きさを上げてから押してください');
       this.renderer?.hop();
     };
   }

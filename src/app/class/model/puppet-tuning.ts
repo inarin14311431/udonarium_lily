@@ -23,11 +23,13 @@ export interface PuppetTuning {
   chestY: number;          // 胸の中心の高さ(首の下端からの距離。顔の幅に対する割合)
   chestSize: number;       // 胸の揺れる範囲の半径(顔の幅に対する割合)
 
-  // 全身の弾む動き(E11。puppet-bounce.ts)。hopBeat と hopReact が 0 で動かさない
-  hopBeat: number;         // 拍に合わせて弾む高さ(顔の幅の 1/265 が 1)
+  // 全身の弾む動き(E11。puppet-bounce.ts)。hopBeat・hopReact・hopSway が 0 で動かさない
+  hopBeat: number;         // 拍に合わせて沈む深さ(顔の幅の 1/265 が 1)
   hopPace: number;         // 1 秒に弾む回数
-  hopReact: number;        // 話し始め・表情の切り替えで、一度はねる高さ
-  hopSquash: number;       // 沈むと横に広がり、伸びると細くなる強さ
+  hopReact: number;        // 話し始め・表情の切り替えで、一度はねる大きさ
+  hopSway: number;         // 1 拍ごとに、左右へ体重を移す傾き(度)
+  hopLead: number;         // 腰より胸、胸より頭が遅れる強さ(0 で全身が同時に動く)
+  hopSquash: number;       // 縮むと横に広がる強さ
   hopHair: number;         // 髪が遅れてついてくる強さ
 
   gazeAuto: number;        // 1: 目の形から視線の移動量を決める。0: 顔の幅だけで決める(以前の方式)
@@ -62,7 +64,7 @@ export interface PuppetTuning {
 export const TUNING: PuppetTuning = {
   yawLimit: 20, pitchLimit: 10, limitKnee: 0.6, chinShadow: 1, bodyBreath: 0, headBreath: 1,
   breathDepth: 0, breathSwell: 0, chestSway: 0, chestSoft: 1.2, shoulderFollow: 0, chestX: 0.3, chestY: 0.66, chestSize: 0.32,
-  hopBeat: 0, hopPace: 1.1, hopReact: 0, hopSquash: 1, hopHair: 1,
+  hopBeat: 0, hopPace: 1.1, hopReact: 0, hopSway: 0, hopLead: 1, hopSquash: 1, hopHair: 1,
   gazeAuto: 1, gazeX: 1, gazeY: 1, eyeSphere: 1, pupilSize: 0, pupilExpression: 1, pupilFollow: 1,
   highlightFollow: 0.8, highlightX: 0, highlightY: 0, highlightOpacity: 1, lidFollow: 1, halfGaze: 1,
   mouthMode: 1, mouthAttack: 0.02, mouthRelease: 0.035, mouthNoise: 0.04, mouthSmile: 1, mouthCorner: 1, mouthWidth: 1, jawFollow: 1,
@@ -73,13 +75,13 @@ export const TUNING: PuppetTuning = {
 export const LEGACY_TUNING: Partial<PuppetTuning> = {
   bodyBreath: 1, gazeAuto: 0, eyeSphere: 0, pupilExpression: 0, pupilFollow: 1.05, highlightFollow: 1.1,
   lidFollow: 0, halfGaze: 0, mouthMode: 0, hairCommon: 0, hairLocal: 1, hairRoot: 0,
-  breathDepth: 0, breathSwell: 0, chestSway: 0, shoulderFollow: 0, hopBeat: 0, hopReact: 0,
+  breathDepth: 0, breathSwell: 0, chestSway: 0, shoulderFollow: 0, hopBeat: 0, hopReact: 0, hopSway: 0,
 };
 
 export const TUNING_RANGE: { [key in keyof PuppetTuning]: [number, number] } = {
   yawLimit: [0, 45], pitchLimit: [0, 45], limitKnee: [0, 0.95], chinShadow: [0, 1], bodyBreath: [0, 2], headBreath: [0, 2],
   breathDepth: [0, 6], breathSwell: [0, 0.08], chestSway: [0, 3], chestSoft: [0.3, 4], shoulderFollow: [0, 1], chestX: [0.1, 0.8], chestY: [0, 1.6], chestSize: [0.1, 0.8],
-  hopBeat: [0, 30], hopPace: [0.3, 3], hopReact: [0, 60], hopSquash: [0, 3], hopHair: [0, 3],
+  hopBeat: [0, 30], hopPace: [0.3, 3], hopReact: [0, 60], hopSway: [0, 5], hopLead: [0, 2], hopSquash: [0, 3], hopHair: [0, 3],
   gazeAuto: [0, 1], gazeX: [0, 4], gazeY: [0, 4], eyeSphere: [0, 2], pupilSize: [-1, 1], pupilExpression: [0, 2], pupilFollow: [0, 1.5],
   highlightFollow: [0, 1.5], highlightX: [-1, 1], highlightY: [-1, 1], highlightOpacity: [0, 1], lidFollow: [0, 2], halfGaze: [0, 1],
   mouthMode: [0, 4], mouthAttack: [0, 0.3], mouthRelease: [0, 0.3], mouthNoise: [0, 0.2], mouthSmile: [0, 1], mouthCorner: [0, 2], mouthWidth: [0.6, 1.4], jawFollow: [0, 2],

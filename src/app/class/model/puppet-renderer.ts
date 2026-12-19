@@ -601,6 +601,7 @@ export class PuppetRenderer {
       m.yaw = hold(m.yaw, motion?.headYaw, 30, this.yawMax * DEGREE, this.study.yawLimit, reach(yaws));
       m.pitch = hold(m.pitch, motion?.headPitch, 20, this.pitchMax * DEGREE, this.study.pitchLimit, reach(pitches));
     }
+    this.hopping(m, view, manual);
     this.keyforms?.pose(m.yaw * this.yawMax * DEGREE, m.pitch * this.pitchMax * DEGREE);
     // 形状キーは pitch 正が上向き(エンジンは下向き)
     if (this.shapeKeyset) this.shapeKeyset.method = this.study.shapeMethod;
@@ -621,7 +622,6 @@ export class PuppetRenderer {
     }
     this.swing(m, view);
     this.breathe(m, view);
-    this.hopping(m, view, manual);
     // 構図: zoom 0 で全体、1 で顔のアップ
     let target = this.frame = frame(this.whole, this.head, canvas.width, canvas.height, view.zoom);
     gl.begin(canvas.width, canvas.height, target.scale, target.x, target.y);
@@ -878,7 +878,7 @@ export class PuppetRenderer {
     this.warpPart(x, y, role, m, view, out, layer, side);
     if (this.shaping && (this.study.hairFeature || this.study.earNear) && (role === 'ear' || HAIR.has(role) && role !== 'hairBack')) this.followFeatures(x, y, role, side, m, view, layer, out);
     if (this.breathing) this.carry(x, y, (layer?.group ?? defaultGroup(role)) === 'body', out);
-    if (view.time && (this.bounce.height || this.bounce.lag)) this.lift(x, y, role, layer, out);
+    if (view.time && this.bounce.moving) this.lift(x, y, role, layer, out);
   }
 
   // ---- 目に合わせる(E9。研究用) ----
@@ -1033,27 +1033,39 @@ export class PuppetRenderer {
   // 一度はねる(試験ページの「はねる」ボタン用)
   hop() { if (this.study.hopReact) this.bounce.hop(); }
 
-  // 1コマごとに高さを進める。時刻 0(点の編集・計測)と原画の表示では、弾ませない
+  // 1コマごとに進める。頭の遅れは、うなずきと、傾きの打ち消しにする。時刻 0(点の編集・計測)と原画の表示では、弾ませない
   private hopping(m: Parameters, view: PuppetView, manual: { [name: string]: number }) {
-    let s = this.study;
-    if (!s.hopBeat && !s.hopReact || !view.time || view.reference) { this.bounce.reset(); return; }
+    let s = this.study, b = this.bounce;
+    if (!s.hopBeat && !s.hopReact && !s.hopSway || !view.time || view.reference) { b.reset(); return; }
     let face = Object.keys(manual || {}).filter(name => 0.3 < manual[name]).sort().join();
-    this.bounce.step(view.delta, s, m.mouth, face, 1 + Math.min(0, m.corner) * 0.8); // 口角の下がった表情では控えめに
+    b.step(view.delta, s, m.mouth, face, 1 + Math.min(0, m.corner) * 0.8); // 口角の下がった表情では控えめに
+    // 体が沈むと顎が残って上がり、止まると前へうなずく(pitch は正が下)
+    let full = this.pitchMax * DEGREE, reach = Math.min(full, s.limit ? s.pitchLimit : full, ...(this.hybrid ? this.hybridKeys.data.pitches.filter(Boolean).map(Math.abs) : []));
+    let nod = Math.max(-3, Math.min(3, (b.chest - b.head) * 0.6));
+    m.pitch = Math.max(Math.min(m.pitch, -reach / full), Math.min(Math.max(m.pitch, reach / full), m.pitch + nod / full));
+    m.roll -= b.tilt * 0.7 / DEGREE; // 頭は、体の傾きに遅れて起き上がる
   }
 
-  // 絵の下端は動かさず、肩から上をいちばん大きく持ち上げる。全レイヤーを元の位置の高さだけで決めて動かすので、重なりに隙間ができない
+  // 腰・胸・頭の動きを、元の位置の高さだけで決めて全レイヤーに掛ける(重なりに隙間ができない)。つなぎ目(お腹と首)だけが、わずかに伸び縮みする
   private lift(x: number, y: number, role: PuppetRole, layer: PuppetLayer, out: number[]) {
-    let top = this.neck.y + this.neck.h, long = Math.max(1, this.whole.y + this.whole.h - top), u = this.unit;
-    let w = smooth((top + long - y) / long), up = this.bounce.height * u;
-    let cx = this.neck.x + this.neck.w / 2;
-    out[0] += (out[0] - cx) * Math.max(-0.1, Math.min(0.1, -this.study.hopSquash * up / long)) * w;
-    out[1] -= up * w;
+    let b = this.bounce, u = this.unit, top = this.neck.y + this.neck.h, bottom = this.whole.y + this.whole.h, long = Math.max(1, bottom - top);
+    let cx = this.neck.x + this.neck.w / 2, up = b.hip + (b.chest - b.hip) * smooth((bottom - y) / long);
+    // 首は短いので、高さの差は少しだけ受け持つ
+    up += Math.max(-1.5, Math.min(1.5, (b.head - b.chest) * 0.15)) * smooth((top - y) / Math.max(1, top - this.jaw));
+    if (0 < up) up *= smooth((bottom - y) / (0.7 * long)); // 元の位置より上がる分だけは、下端を残して伸びる
+    // 足まで描いた絵は、足を動かさず、脚で沈む
+    let legs = 4.5 * this.headBounds.w < long ? smooth((bottom - y) / (0.4 * long)) : 1;
+    out[0] += (out[0] - cx) * Math.max(-0.04, Math.min(0.04, (b.hip - b.chest) * u / long * this.study.hopSquash)) * legs;
+    // 傾きは、腰より下を中心に回す(体の形は変わらない)
+    let a = b.lean / DEGREE * legs, py = bottom + (legs < 1 ? 0 : 0.4 * long), dx = out[0] - cx, dy = out[1] - py;
+    out[0] = cx + dx * Math.cos(a) - dy * Math.sin(a);
+    out[1] = py + dx * Math.sin(a) + dy * Math.cos(a) - up * u * legs;
     // 横髪・後ろ髪は、根元から毛先へ向けて遅れを足す
     let strand = (role === 'hairBack' || role === 'hairSide') && layer && layer.sway !== 'common' && layer.sway !== 'none' && this.strands.get(layer);
     if (!strand) return;
     let t = Math.min(1, Math.max(0, ((x - strand.x) * strand.dx + (y - strand.y) * strand.dy) / strand.length)), limit = strand.length * 0.08;
-    let late = Math.max(-limit, Math.min(limit, this.bounce.lag * u * Math.min(2, Math.max(0, layer.swing ?? 1)))) * t * t;
-    if (late < 0) late *= smooth((top + long - y) / (0.2 * long)); // 下へ遅れる毛先が、絵の下端からはみ出さないように
+    let late = Math.max(-limit, Math.min(limit, b.lag * u * Math.min(2, Math.max(0, layer.swing ?? 1)))) * t * t;
+    if (late < 0) late *= smooth((bottom - y) / (0.2 * long)); // 下へ遅れる毛先が、絵の下端からはみ出さないように
     out[1] -= late;
   }
 
@@ -1758,7 +1770,7 @@ export class PuppetRenderer {
     this.lastPitch = Number.isFinite(m.pitch) ? m.pitch : null;
     this.pitchSpeed += (pitchSpeed - this.pitchSpeed) * Math.min(1, dt / 0.06);
     let lift = Math.max(-0.08, Math.min(0.08, -this.pitchSpeed * 0.006)); // うなずくと、横へ跳ねた毛が上下に遅れる
-    let sideways = -m.yaw * 0.04 + m.roll * 0.3 + drag; // 髪が落ち着く向き(首を傾けた分は、頭の傾きを打ち消す側=真下へ垂れる)
+    let sideways = -m.yaw * 0.04 + m.roll * 0.3 + drag + this.bounce.lean / DEGREE * this.study.hopHair; // 髪が落ち着く向き(首を傾けた分は、頭の傾きを打ち消す側=真下へ垂れる)
     let step = (item: Swing, goal: number, stiffness: number, damping: number) => {
       item.speed += ((goal - item.angle) * stiffness - item.speed * damping) * dt;
       item.angle += item.speed * dt;

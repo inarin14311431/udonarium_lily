@@ -67,6 +67,87 @@ const manual: { [name: string]: number } = {};
 const available = puppetExpressions();
 const poseBlend = new PoseBlend();
 let gesture: { id: string, startedAt: number } = null;
+let chooseNow: (names: string[]) => void = () => {}; // 表情ボタンと同じ選び方(自動の試験から使う)
+
+// ---- 動作の試験(押すと自動で動く) ----
+interface AutoStep { at: number; text: string; run: () => void }
+interface AutoTest { id: string; label: string; steps: AutoStep[]; end: number }
+let auto: { steps: AutoStep[], end: number, startedAt: number, next: number } = null;
+
+function setSlider(id: string, value: number) {
+  values[id] = value;
+  let input = $('s-' + id) as HTMLInputElement;
+  input.value = String(value);
+  input.nextElementSibling.textContent = value.toFixed(2);
+}
+function startGesture(id: string) {
+  let item = HEAD_GESTURES.find(entry => entry.id === id);
+  if (item.hand && renderer && !renderer.hasHand(item.hand(0).name)) return false;
+  gesture = { id: id, startedAt: performance.now() };
+  return true;
+}
+// 試験の前と後の、いつもの状態(首と目線は正面、表情なし、待機の動きだけ)
+function calm() {
+  for (let [id, , , , start] of SLIDERS) setSlider(id, start);
+  ($('idle') as HTMLInputElement).checked = true;
+  ($('follow') as HTMLInputElement).checked = false;
+  ($('wander') as HTMLInputElement).checked = false;
+  chooseNow([]);
+  gesture = null;
+}
+
+function autoTests(): AutoTest[] {
+  let tests: AutoTest[] = [];
+  let add = (id: string, label: string, steps: AutoStep[], end: number) => tests.push({ id, label, steps: [{ at: 0, text: '', run: calm }, ...steps, { at: end, text: '', run: calm }], end });
+  add('breath', '呼吸・待機', [{ at: 0.1, text: '呼吸と待機の動き(まばたき・わずかな首振り・肩と胸のゆれ)を見ています', run: () => {} }], 8);
+  add('look', '首と視線', [{ at: 0.1, text: '首と視線が動き続けます', run: () => ($('wander') as HTMLInputElement).checked = true }], 9);
+  // 表情は代表的なものだけ(全部は「表情ボタン」で選べる)
+  let pick = ['笑顔', '満面の笑み', 'ウインク', '怒り', '悲しみ', '驚き', '照れ', '目を閉じる', 'わーい', 'ガーン', '目が回る', 'ぷんぷん', 'メロメロ'];
+  let faces = (toon: boolean) => {
+    let list = listPresets(available).filter(preset => !!preset.toon === toon);
+    let chosen = list.filter(preset => pick.includes(preset.label));
+    return chosen.length ? chosen : list.slice(0, 6);
+  };
+  for (let [id, label, list] of [['face', '表情', faces(false)], ['toon', '漫画風の表情', faces(true)]] as [string, string, ReturnType<typeof faces>][]) {
+    if (!list.length) continue;
+    add(id, label, list.map((preset, i) => ({ at: 0.3 + i * 1.5, text: `${label}: ${preset.label}`, run: () => chooseNow(togglePreset([], available, preset)) })), 0.3 + list.length * 1.5);
+  }
+  let vowels: [string, string][] = [['aa', 'あ'], ['ih', 'い'], ['ou', 'う'], ['ee', 'え'], ['oh', 'お']];
+  add('mouth', '口', vowels.flatMap(([id, name], i) => [
+    { at: 0.3 + i * 0.7, text: `口: ${name}`, run: () => setSlider(id, 1) },
+    { at: 0.3 + i * 0.7 + 0.45, text: `口: ${name}`, run: () => setSlider(id, 0) }]), 0.3 + vowels.length * 0.7 + 0.3);
+  let gestureSteps = (ids: string[]) => {
+    let at = 0.3, steps: AutoStep[] = [];
+    for (let item of HEAD_GESTURES.filter(entry => ids.includes(entry.id))) {
+      steps.push({ at, text: `しぐさ: ${item.label}`, run: () => { if (!startGesture(item.id)) $('autonow').textContent = `しぐさ: ${item.label}(この絵には手の絵が無いので飛ばしました)`; } });
+      at += item.seconds + 0.4;
+    }
+    return { steps, end: at };
+  };
+  let others = HEAD_GESTURES.map(item => item.id).filter(id => id !== 'wave');
+  let g1 = gestureSteps(others), g2 = gestureSteps(['wave']);
+  add('gestures', 'しぐさ', g1.steps, g1.end);
+  add('wave', '手を振る', g2.steps, g2.end);
+  add('hop', '弾み', [0, 1, 2].map(i => ({ at: 0.3 + i * 1.8, text: '全身の弾み', run: () => { if (study.tuningNow.hopReact) renderer?.hop(); else $('autonow').textContent = '弾みが「なし」です。「動きの強さ」の「全身の弾み」で選んでください'; } })), 6);
+  return tests;
+}
+
+function runAuto(ids: string[]) {
+  if (!renderer) { $('autonow').textContent = '先に PSD か .p2d を開いてください'; return; }
+  let steps: AutoStep[] = [], offset = 0, tests = autoTests();
+  for (let test of tests.filter(entry => ids.includes(entry.id))) {
+    steps.push(...test.steps.map(step => ({ ...step, at: step.at + offset })));
+    offset += test.end + 0.6;
+  }
+  steps.sort((a, b) => a.at - b.at);
+  auto = { steps, end: offset, startedAt: performance.now(), next: 0 };
+}
+function stopAuto(text: string) {
+  if (!auto) return;
+  auto = null;
+  calm();
+  $('autonow').textContent = text;
+}
 
 // 首と目線を正面にし、動き続けるものを止める。表情はそのまま(目印・塗りの編集用)
 function frontView() {
@@ -122,7 +203,7 @@ function buildControls() {
   }
   // 表情はユドナリウムの顔ウィンドウと同じ選び方(同じ場所のものは入れ替わる)。ボタンは日本語、元の名前はマウスを乗せると出る
   let strength = () => Number(($('strength') as HTMLInputElement).value) / 100;
-  let choose = (names: string[]) => {
+  let choose = chooseNow = (names: string[]) => {
     for (let name of Object.keys(manual)) delete manual[name];
     for (let name of names) manual[name] = strength();
     $('expressions').querySelectorAll('button').forEach((button: HTMLButtonElement) => button.classList.toggle('on',
@@ -166,6 +247,15 @@ function buildControls() {
     };
     $(item.body ? 'bodygestures' : 'gestures').append(button);
   }
+  let tests = autoTests();
+  for (let test of tests) {
+    let button = document.createElement('button');
+    button.textContent = test.label;
+    button.onclick = () => runAuto([test.id]);
+    $('autotests').append(button);
+  }
+  $('autoall').onclick = () => runAuto(tests.map(test => test.id));
+  $('autostop').onclick = () => stopAuto('止めました');
   $('reset').onclick = () => {
     for (let [id, , , , start] of SLIDERS) {
       values[id] = start;
@@ -359,6 +449,15 @@ function frame(now: number) {
   let width = Math.max(1, Math.round(box.width * ratio)), height = Math.max(1, Math.round(box.height * ratio));
   if (stage.width !== width || stage.height !== height) { stage.width = width; stage.height = height; }
 
+  if (auto) {
+    let elapsed = (now - auto.startedAt) / 1000;
+    while (auto.next < auto.steps.length && auto.steps[auto.next].at <= elapsed) {
+      let step = auto.steps[auto.next++];
+      if (step.text) $('autonow').textContent = step.text + `(あと約 ${Math.max(0, Math.ceil(auto.end - elapsed))} 秒)`;
+      step.run();
+    }
+    if (auto && auto.end <= elapsed) stopAuto('終わりました');
+  }
   let time = now / 1000;
   let motion: FaceMotion = {
     blinkLeft: values.blinkLeft, blinkRight: values.blinkRight,

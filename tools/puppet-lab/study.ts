@@ -104,6 +104,12 @@ const HOP_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
   '生き生き': { hopBeat: 11, hopPace: 1.1, hopReact: 22, hopSway: 0.7, hopLead: 1, hopSquash: 1, hopHair: 1 },
   '元気いっぱい': { hopBeat: 16, hopPace: 1.5, hopReact: 30, hopSway: 1.2, hopLead: 1, hopSquash: 1, hopHair: 1.2 },
 };
+// 体の呼吸(E9)
+const BREATH_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
+  'なし': { breathDepth: 0, breathSwell: 0, chestSway: 0, shoulderFollow: 0, bodyBreath: 0 },
+  'ひかえめ': { breathDepth: 1, breathSwell: 0.01, chestSway: 0.4, shoulderFollow: 0.3, bodyBreath: 1 },
+  '自然': { breathDepth: 2, breathSwell: 0.02, chestSway: 0.6, shoulderFollow: 0.5, bodyBreath: 1 },
+};
 // 体の芯の動き(E13)
 const BODY_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
   'なし': { bodyTurn: 0, bodyMood: 0 },
@@ -130,6 +136,11 @@ const GAZE_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
 };
 const GAZE_CONTROLS: [keyof PuppetTuning, string, number][] = [
   ['gazeTurn', '顔と体がついてくる強さ', 0.1], ['gazeWander', '待機中に目が動く大きさ', 0.1]];
+// 試験ページを開いたとき、ファイルが決めていない項目に入れる値(呼吸・体・視線・表情・弾みを「自然」で動かす)。
+// 変えた項目として .p2d にも書き出される。「なし」を選べば止められる
+export const LAB_DEFAULT: Partial<PuppetTuning> = {
+  ...BREATH_PRESETS['自然'], ...BODY_PRESETS['自然'], ...GAZE_PRESETS['自然'], ...FACE_PRESETS['自然'], ...HOP_PRESETS['ひかえめ'],
+};
 const HOP_CONTROLS: [keyof PuppetTuning, string, number][] = [
   ['hopBeat', '拍で沈む深さ', 0.5], ['hopPace', '弾む速さ(1秒に何回)', 0.05], ['hopReact', '話し始め・表情の変化ではねる大きさ', 1],
   ['hopSway', '左右に体重を移す(度)', 0.1], ['hopLead', '胸と頭の遅れ', 0.1],
@@ -277,7 +288,7 @@ export class Study {
   }
 
   private buildHop() {
-    for (let [box, presets] of [['hoppresets', HOP_PRESETS], ['bodypresets', BODY_PRESETS], ['facepresets', FACE_PRESETS], ['gazepresets', GAZE_PRESETS]] as [string, { [label: string]: Partial<PuppetTuning> }][]) for (let [label, values] of Object.entries(presets)) {
+    for (let [box, presets] of [['breathpresets', BREATH_PRESETS], ['hoppresets', HOP_PRESETS], ['bodypresets', BODY_PRESETS], ['facepresets', FACE_PRESETS], ['gazepresets', GAZE_PRESETS]] as [string, { [label: string]: Partial<PuppetTuning> }][]) for (let [label, values] of Object.entries(presets)) {
       let button = Object.assign(document.createElement('button'), { textContent: label });
       button.onclick = () => this.patchTuning(values);
       $(box).append(button);
@@ -339,7 +350,9 @@ export class Study {
     let source = keyforms || puppet.header.keyforms;
     if (source) this.load(source); else this.changed();
     this.initial = tuningOf(puppet.header.config);
-    this.setTuning(this.pending ? { ...this.initial, ...this.pending } : this.initial);
+    let own: any = (puppet.header.config as any)?.tuning || {};
+    let labFirst = own.legacy === true ? {} : Object.fromEntries(Object.entries(LAB_DEFAULT).filter(([key]) => !(key in own)));
+    this.setTuning({ ...this.initial, ...labFirst, ...(this.pending || {}) });
     this.pending = null;
     let gaze = renderer.gazeInfo, round1 = (value: number) => value.toFixed(0);
     $('gazeinfo').textContent = gaze.map(item => `目${item.side}: 左${round1(item.range.left)} 右${round1(item.range.right)} 上${round1(item.range.up)} 下${round1(item.range.down)} px`

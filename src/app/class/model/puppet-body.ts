@@ -10,6 +10,8 @@ export interface BodyPose {
   shrug: number; // 肩。1 ですくめる、-1 で落とす
   drop: number;  // 全身の沈み(顔の幅の 1/265 が 1)。正が下
   shake: number; // 全身の横の震え(同じ単位)
+  armOut: number;  // 腕を外へ開く(度)。腕が分かれた絵だけ(puppet-arm.ts)
+  elbowIn: number; // ひじから先を内へ曲げる(度)。負で外へ
 }
 
 export interface BodySettings {
@@ -19,35 +21,35 @@ export interface BodySettings {
   bodyLag: number;     // 体の遅れ(1 が標準。大きいほどゆっくりついてくる)
 }
 
-export const BODY_KEYS = ['twist', 'lean', 'bow', 'shrug', 'drop', 'shake'] as const;
-const LIMIT: { [key in keyof BodyPose]: number } = { twist: 15, lean: 10, bow: 1.5, shrug: 1.5, drop: 45, shake: 4 };
+export const BODY_KEYS = ['twist', 'lean', 'bow', 'shrug', 'drop', 'shake', 'armOut', 'elbowIn'] as const;
+const LIMIT: { [key in keyof BodyPose]: number } = { twist: 15, lean: 10, bow: 1.5, shrug: 1.5, drop: 45, shake: 4, armOut: 15, elbowIn: 20 };
 
-export function emptyBody(): BodyPose { return { twist: 0, lean: 0, bow: 0, shrug: 0, drop: 0, shake: 0 }; }
+export function emptyBody(): BodyPose { return { twist: 0, lean: 0, bow: 0, shrug: 0, drop: 0, shake: 0, armOut: 0, elbowIn: 0 }; }
 
 // 表情ごとの姿勢。rhythm は、続いている間の動き
 interface Mood extends Partial<BodyPose> { rhythm?: 'sob' | 'dizzy' | 'tremble' | 'merry'; }
 const MOODS: { [name: string]: Mood } = {
-  happy: { bow: -0.12, shrug: 0.1 },
-  angry: { bow: 0.3, shrug: 0.45 },
-  sad: { bow: 0.35, shrug: -0.6, drop: 3 },
-  surprised: { bow: -0.45, shrug: 0.55 },
+  happy: { bow: -0.12, shrug: 0.1, armOut: 2 },
+  angry: { bow: 0.3, shrug: 0.45, armOut: 6, elbowIn: 8 },
+  sad: { bow: 0.35, shrug: -0.6, drop: 3, armOut: -2, elbowIn: 3 },
+  surprised: { bow: -0.45, shrug: 0.55, armOut: 6, elbowIn: -4 },
   relaxed: { shrug: -0.25, lean: 1 },
-  shy: { twist: 5, shrug: 0.45, bow: 0.15, lean: -1.5 },
+  shy: { twist: 5, shrug: 0.45, bow: 0.15, lean: -1.5, armOut: -3, elbowIn: 8 },
   sleepy: { bow: 0.3, shrug: -0.5, drop: 3 },
   blink_smile: { bow: -0.1, shrug: 0.15 },
   blink_smile_L: { lean: 2, shrug: 0.15 },
   blink_smile_R: { lean: -2, shrug: 0.15 },
   frown_mouth: { shrug: 0.3, bow: 0.1 },
-  toon_cross_eye: { shrug: 0.75, bow: 0.15 },
+  toon_cross_eye: { shrug: 0.75, bow: 0.15, armOut: 3, elbowIn: 9 },
   toon_batsu_eye: { shrug: -0.6, bow: 0.3, lean: 3 },
-  toon_blank_eye: { bow: -0.55, shrug: 0.6 },
+  toon_blank_eye: { bow: -0.55, shrug: 0.6, armOut: 7, elbowIn: -5 },
   toon_spiral_eye: { rhythm: 'dizzy' },
   toon_flat_eye: { shrug: -0.4, bow: 0.15 },
-  toon_heart_eye: { shrug: 0.3, bow: 0.2, rhythm: 'merry' },
+  toon_heart_eye: { shrug: 0.3, bow: 0.2, armOut: -2, elbowIn: 7, rhythm: 'merry' },
   toon_star_eye: { bow: 0.35, shrug: 0.2 },
-  toon_cheer_mouth: { bow: -0.1, shrug: -0.2 },
+  toon_cheer_mouth: { bow: -0.1, shrug: -0.2, armOut: 6, elbowIn: -5 },
   toon_gloom_mark: { rhythm: 'tremble' },
-  toon_tears_mark: { shrug: 0.1, bow: 0.15, rhythm: 'sob' },
+  toon_tears_mark: { shrug: 0.1, bow: 0.15, armOut: 2, elbowIn: 8, rhythm: 'sob' },
   toon_anger_mark: { bow: 0.1, shrug: 0.15 },
   toon_query_mark: { lean: 3 },
 };

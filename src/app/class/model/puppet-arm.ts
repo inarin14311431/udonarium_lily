@@ -1,0 +1,103 @@
+// 腕の動き(E13 の 2 段階目)。PSD で腕が上腕と前腕に分かれているとき、肩とひじを中心に、形を変えずに回す。
+//   レイヤーの名前: arm_upper_L / arm_lower_L など(上腕・前腕、upper_arm・forearm でもよい)。回る中心は manifest の root_anchor
+//   角度の元: 姿勢としぐさ(BodyPose の armOut・elbowIn)と、体の動きに遅れてついてくる揺れ(armSwing)
+// 分かれていない絵では何もしない。
+import { Follower } from './puppet-bounce';
+import { PuppetLayer, PuppetSide } from './puppet-format';
+
+export interface ArmJoint {
+  side: PuppetSide;
+  part: 'upper' | 'lower';
+  shoulder: { x: number, y: number };
+  elbow: { x: number, y: number };
+  cut: number; // 腕が絵の下端で切れているとき、その高さ。切り口を浮かせないために使う。切れていなければ 0
+}
+export interface ArmAngles { upper: number; lower: number; } // 画面で時計回りの度。lower は上腕に対する角度
+
+// 描き足しを頼んでいる範囲(外向きが正。度)
+export const ARM_LIMIT = { upper: [-8, 15], lower: [-20, 15] };
+// 範囲の 6 割まではそのまま、そこから先はゆるやかに止める
+function ease(value: number, range: number[]): number {
+  let end = value < 0 ? range[0] : range[1], t = value / end;
+  return t <= 0.6 ? value : end * (0.6 + 0.4 * Math.tanh((t - 0.6) / 0.4));
+}
+
+export function armPartOf(layer: PuppetLayer): 'upper' | 'lower' | '' {
+  if (layer.role !== 'body' || layer.hidden || !layer.side) return '';
+  let name = layer.name.split('/').pop();
+  if (/arm_?upper|upper_?arm|上腕|二の腕/i.test(name)) return 'upper';
+  return /arm_?lower|lower_?arm|forearm|前腕/i.test(name) ? 'lower' : '';
+}
+
+// 回る中心がそろっている腕だけを使う。上腕だけの絵では、腕全体を肩で回す
+export function armJoints(layers: PuppetLayer[], bottom: number): Map<PuppetLayer, ArmJoint> {
+  let joints = new Map<PuppetLayer, ArmJoint>();
+  for (let side of ['L', 'R'] as PuppetSide[]) {
+    let find = (part: string) => layers.filter(layer => layer.side === side && armPartOf(layer) === part);
+    let uppers = find('upper'), lowers = find('lower'), shoulder = uppers.find(layer => layer.root)?.root, elbow = lowers.find(layer => layer.root)?.root;
+    if (!shoulder || lowers.length && !elbow) continue;
+    let end = Math.max(...[...uppers, ...lowers].map(layer => layer.y + layer.h)), cut = bottom - 0.01 * bottom < end ? end : 0;
+    for (let layer of [...uppers, ...lowers]) joints.set(layer, { side: side, part: uppers.includes(layer) ? 'upper' : 'lower', shoulder: shoulder, elbow: elbow || shoulder, cut: cut });
+  }
+  return joints;
+}
+
+// 体に遅れてついてくる腕の揺れ
+export class Arms {
+  swing = 0; // 左右の腕が同じ向きに振れる角度(時計回りの度)
+  trail = 0; // 前腕が、上腕からさらに遅れる角度
+  float = 0; // 弾みで、腕が外へ浮く角度
+  private swings = new Follower(1.5, 0.5);
+  private trails = new Follower(1.6, 0.4);
+  private floats = new Follower(2.4, 0.6);
+
+  get moving(): boolean { return !!(this.swing || this.trail || this.float); }
+  reset() {
+    for (let item of [this.swings, this.trails, this.floats]) item.reset();
+    this.swing = this.trail = this.float = 0;
+  }
+
+  // hem: 裾の遅れ(度。puppet-body.ts)、lean: 体の傾き(度)、lag: 弾みで毛先が余分に動く高さ(puppet-bounce.ts)
+  step(delta: number, strength: number, hem: number, lean: number, lag: number) {
+    let dt = Number.isFinite(delta) ? Math.min(0.1, Math.max(0, delta)) : 0.033, count = Math.max(1, Math.ceil(dt * 120 - 1e-6)), h = dt / count;
+    let finite = (value: number) => Number.isFinite(value) ? value : 0;
+    // 体が右を向くと袖は左へ残る。体が傾いても、腕はまっすぐ下がろうとする
+    let goal = (finite(hem) * -0.22 - finite(lean) * 0.33) * strength, lift = Math.max(-1.5, Math.min(4, finite(lag) * 0.2)) * strength;
+    for (let i = 0; i < count; i++) {
+      this.swings.step(goal, h);
+      this.trails.step(this.swings.at, h);
+      this.floats.step(lift, h);
+    }
+    this.swing = this.swings.at;
+    this.trail = (this.trails.at - this.swings.at) * 0.9;
+    this.float = this.floats.at;
+    if (!goal && !lift && Math.abs(this.swing) + Math.abs(this.trail) + Math.abs(this.float) < 0.01) this.reset(); // 止まったら、ちょうど 0 にする
+  }
+}
+
+// 姿勢(外へ armOut、ひじを内へ elbowIn)と揺れを合わせ、範囲に収めた角度にする
+export function armAngles(side: PuppetSide, armOut: number, elbowIn: number, arms: { swing: number, trail: number, float: number }): ArmAngles {
+  let out = side === 'L' ? 1 : -1; // 向かって左の腕は、時計回りが外
+  return {
+    upper: out * ease(armOut + arms.float + out * arms.swing, ARM_LIMIT.upper),
+    lower: out * ease(-elbowIn + arms.float * 0.5 + out * arms.trail, ARM_LIMIT.lower),
+  };
+}
+
+function turn(center: { x: number, y: number }, degrees: number, out: number[]) {
+  let a = degrees * Math.PI / 180, dx = out[0] - center.x, dy = out[1] - center.y;
+  out[0] = center.x + dx * Math.cos(a) - dy * Math.sin(a);
+  out[1] = center.y + dx * Math.sin(a) + dy * Math.cos(a);
+}
+
+// (x, y) は元の位置、out はほかの動きを掛けた後の位置
+export function bendArm(joint: ArmJoint, angles: ArmAngles, x: number, y: number, out: number[]) {
+  if (joint.part === 'upper') { turn(joint.shoulder, angles.upper, out); return; }
+  let move = (point: number[]) => { turn(joint.elbow, angles.lower, point); turn(joint.shoulder, angles.upper, point); };
+  move(out);
+  if (!joint.cut || y <= joint.elbow.y) return;
+  // 絵の下端で切れた袖口は、腕を振っても元の高さより上げない。上がる分を、前腕の中でなだらかに伸ばす
+  let end = [x, joint.cut], t = Math.min(1, (y - joint.elbow.y) / Math.max(1, joint.cut - joint.elbow.y));
+  move(end);
+  out[1] += Math.max(0, joint.cut - end[1]) * t * t;
+}

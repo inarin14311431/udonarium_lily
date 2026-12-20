@@ -103,7 +103,8 @@ const BODY_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
   '大げさ': { bodyTurn: 1.5, bodyMood: 1.6, bodyLag: 0.8 },
 };
 const BODY_CONTROLS: [keyof PuppetTuning, string, number][] = [
-  ['bodyTurn', '首の向きについてくる', 0.1], ['bodyMood', '表情に合わせた姿勢', 0.1], ['bodyGesture', 'しぐさの大きさ', 0.1], ['bodyLag', '体の遅れ', 0.1]];
+  ['bodyTurn', '首の向きについてくる', 0.1], ['bodyMood', '表情に合わせた姿勢', 0.1], ['bodyGesture', 'しぐさの大きさ', 0.1], ['bodyLag', '体の遅れ', 0.1],
+  ['armSwing', '腕の揺れ(腕を分けた絵だけ)', 0.1]];
 const HOP_CONTROLS: [keyof PuppetTuning, string, number][] = [
   ['hopBeat', '拍で沈む深さ', 0.5], ['hopPace', '弾む速さ(1秒に何回)', 0.05], ['hopReact', '話し始め・表情の変化ではねる大きさ', 1],
   ['hopSway', '左右に体重を移す(度)', 0.1], ['hopLead', '胸と頭の遅れ', 0.1],

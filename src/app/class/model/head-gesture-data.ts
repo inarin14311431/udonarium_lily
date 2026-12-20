@@ -31,14 +31,14 @@ export const HEAD_GESTURES: HeadGesture[] = [
   // 左右に2往復半。始めと終わりは小さく
   { id: 'shake', label: '首を振る', seconds: 1.4, offset: t => ({ yaw: 24 * Math.sin(2 * Math.PI * t / 0.56) * Math.sin(Math.PI * t / 1.4), pitch: 0 }) },
   // ここから下は体も動く(E13)。頭は、体より少し遅らせる
-  { id: 'bow', label: 'お辞儀', seconds: 2.2, offset: t => ({ yaw: 0, pitch: 22 * bow(t - 0.06) }), body: t => ({ bow: bow(t), drop: 8 * bow(t), shrug: -0.2 * bow(t) }) },
-  { id: 'recoil', label: 'のけぞる', seconds: 1.6, offset: t => ({ yaw: 0, pitch: -16 * recoil(t - 0.05) }), body: t => ({ bow: -recoil(t), shrug: 0.6 * recoil(t) }) },
-  { id: 'peer', label: '身を乗り出す', seconds: 2.3, offset: t => ({ yaw: 0, pitch: -5 * peer(t - 0.06), roll: 4 * peer(t - 0.1) }), body: t => ({ bow: 0.85 * peer(t), lean: 2.5 * peer(t), shrug: 0.2 * peer(t) }) },
-  { id: 'slump', label: 'うなだれる', seconds: 2.8, offset: t => ({ yaw: 0, pitch: 22 * slump(t - 0.1) }), body: t => ({ bow: 0.5 * slump(t), shrug: -slump(t), drop: 8 * slump(t) }) },
-  { id: 'shrug', label: '肩をすくめる', seconds: 1.5, offset: t => ({ yaw: 0, pitch: 0, roll: 9 * shrug(t - 0.08) }), body: t => ({ shrug: shrug(t), lean: -shrug(t) }) },
+  { id: 'bow', label: 'お辞儀', seconds: 2.2, offset: t => ({ yaw: 0, pitch: 22 * bow(t - 0.06) }), body: t => ({ bow: bow(t), drop: 8 * bow(t), shrug: -0.2 * bow(t), armOut: -2 * bow(t), elbowIn: 5 * bow(t - 0.08) }) },
+  { id: 'recoil', label: 'のけぞる', seconds: 1.6, offset: t => ({ yaw: 0, pitch: -16 * recoil(t - 0.05) }), body: t => ({ bow: -recoil(t), shrug: 0.6 * recoil(t), armOut: 9 * recoil(t - 0.05), elbowIn: -6 * recoil(t - 0.1) }) },
+  { id: 'peer', label: '身を乗り出す', seconds: 2.3, offset: t => ({ yaw: 0, pitch: -5 * peer(t - 0.06), roll: 4 * peer(t - 0.1) }), body: t => ({ bow: 0.85 * peer(t), lean: 2.5 * peer(t), shrug: 0.2 * peer(t), armOut: 5 * peer(t), elbowIn: 4 * peer(t - 0.08) }) },
+  { id: 'slump', label: 'うなだれる', seconds: 2.8, offset: t => ({ yaw: 0, pitch: 22 * slump(t - 0.1) }), body: t => ({ bow: 0.5 * slump(t), shrug: -slump(t), drop: 8 * slump(t), armOut: -3 * slump(t), elbowIn: 4 * slump(t - 0.15) }) },
+  { id: 'shrug', label: '肩をすくめる', seconds: 1.5, offset: t => ({ yaw: 0, pitch: 0, roll: 9 * shrug(t - 0.08) }), body: t => ({ shrug: shrug(t), lean: -shrug(t), armOut: 7 * shrug(t), elbowIn: -13 * shrug(t - 0.06) }) },
   { id: 'rock', label: 'ゆらゆら', seconds: 3.2, offset: t => ({ yaw: 0, pitch: 0, roll: 7 * rock(t - 0.15) }), body: t => ({ lean: 7 * rock(t) }) },
-  { id: 'fuss', label: 'いやいや', seconds: 2, offset: t => ({ yaw: 16 * fuss(t - 0.09), pitch: 4 * hold(t, 0.2, 1.2, 0.4) }), body: t => ({ twist: 10 * fuss(t), shrug: 0.3 * hold(t, 0.2, 1.2, 0.4) }) },
-  { id: 'jump', label: 'ぴょんと跳ねる', seconds: 1.4, offset: t => ({ yaw: 0, pitch: -6 * hopCurve(t - 0.07) }), body: t => ({ drop: -30 * hopCurve(t), shrug: 2 * Math.max(0, hopCurve(t - 0.1)) }) },
+  { id: 'fuss', label: 'いやいや', seconds: 2, offset: t => ({ yaw: 16 * fuss(t - 0.09), pitch: 4 * hold(t, 0.2, 1.2, 0.4) }), body: t => ({ twist: 10 * fuss(t), shrug: 0.3 * hold(t, 0.2, 1.2, 0.4), armOut: 4 * hold(t, 0.2, 1.2, 0.4), elbowIn: 8 * hold(t, 0.2, 1.2, 0.4) }) },
+  { id: 'jump', label: 'ぴょんと跳ねる', seconds: 1.4, offset: t => ({ yaw: 0, pitch: -6 * hopCurve(t - 0.07) }), body: t => ({ drop: -30 * hopCurve(t), shrug: 2 * Math.max(0, hopCurve(t - 0.1)), armOut: 12 * hold(t - 0.18, 0.16, 0.12, 0.45), elbowIn: -9 * hold(t - 0.22, 0.16, 0.12, 0.45) }) },
 ];
 
 // 始めてから t 秒のしぐさを足した動き(元の値は変えない)

@@ -1,10 +1,11 @@
-// 露出の自動点検。頭を 9 方向へ向け、正面では隠れていた絵が出てくる所と、後ろが透ける穴を探す。
+// 露出の自動点検。頭を 9 方向へ向け(腕が分かれた絵では、腕も振って)、正面では隠れていた絵が出てくる所と、後ろが透ける穴を探す。
 // 絵をその角度に置き直し、画素ごとに「いちばん手前のレイヤーと、その絵のどこか」を求めて、正面と比べる。
 //   hole: 正面では絵に覆われていたのに、透けて見える所(髪と体の間のような、もとからある隙間は除く)
 //   speck: 隠れていた絵が、小さい点や細い線で見え、まわりと色が違う所(直す候補)
 //   odd: 隠れていた絵のうち、すぐまわりの平均の色から離れた、まとまった帯や面(消し忘れの影や、色違いの帯など)
 //   wide: 隠れていた絵が、広く見えて、まわりと色が違う所(耳が見えるなど、正しいことも多い)
 // 色と大きさで並べるだけで、良し悪しは絵を見て決める。目・眉・口などの部品は調べない。
+import { BodyPose } from '../../src/app/class/model/puppet-body';
 import { Puppet, PuppetLayer } from '../../src/app/class/model/puppet-format';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { motionOf, STILL } from './e10';
@@ -14,6 +15,7 @@ export interface Exposure {
   kind: ExposureKind;
   layer: string;      // 見えてしまった絵のレイヤー。穴では、まわりのレイヤー
   yaw: number; pitch: number; // いちばん目立つ向き(度。右・上が正)
+  pose: string;       // 腕の姿勢(頭だけを動かしたときは空)
   angles: string[];   // 見える向き
   area: number;       // 画素
   contrast: number;   // まわりとの色の差(0〜441)
@@ -23,6 +25,8 @@ export interface Exposure {
 }
 
 const DIRECTIONS: [number, number][] = [-10, 0, 10].flatMap(pitch => [-20, 0, 20].map(yaw => [yaw, pitch] as [number, number]));
+// 腕の姿勢。表情・しぐさ・揺れで実際に使う範囲の端
+const ARMS: [string, Partial<BodyPose>][] = [['腕を外へ', { armOut: 12, elbowIn: -12 }], ['腕を内へ', { armOut: -4, elbowIn: 12 }], ['腕を開いてひじを内へ', { armOut: 9, elbowIn: 12 }]];
 const WATCH = new Set(['hairBack', 'hairSide', 'hairFront', 'face', 'ear', 'neck', 'body', 'hat']);
 const SKIN = new Set(['face', 'ear', 'neck']); // 髪の間から見える肌は自然なので、帯としては数えない
 export const CROP = 160;
@@ -185,7 +189,8 @@ export async function findExposures(puppet: Puppet, study: Partial<PuppetRendere
     let data = readPixels(puppet.images[i]);
     names.set(layer.name, list.push({ layer: layer, data: data, seen: new Uint8Array(data.width * data.height) }) - 1);
   });
-  let at = (yaw: number, pitch: number): Frame => {
+  let at = (yaw: number, pitch: number, body: Partial<BodyPose> = null): Frame => {
+    renderer.heldBody = body;
     for (let i = 0; i < 2; i++) renderer.draw(canvas, motionOf(renderer, yaw, pitch), { zoom: 0, time: 0, delta: 0, reference: false }); // はじめの1回は角度の換算を確かめてから
     return rasterize(renderer, names, list, w, h);
   };
@@ -200,20 +205,22 @@ export async function findExposures(puppet: Puppet, study: Partial<PuppetRendere
 
   let found: Exposure[] = [], done = 0;
   let add = (item: Exposure) => {
-    let angle = `左右${item.yaw}・上下${item.pitch}`;
+    let angle = `左右${item.yaw}・上下${item.pitch}${item.pose}`;
     let same = found.find(other => other.kind === item.kind && other.layer === item.layer && Math.hypot(other.source[0] - item.source[0], other.source[1] - item.source[1]) < NEAR);
     if (!same) { found.push({ ...item, angles: [angle] }); return; }
     let angles = same.angles.includes(angle) ? same.angles : [...same.angles, angle];
     if (score(same) < score(item)) Object.assign(same, item);
     same.angles = angles;
   };
-  for (let [yaw, pitch] of DIRECTIONS) {
-    tell(`調べています… ${++done} / ${DIRECTIONS.length}`);
+  let views: [number, number, string, Partial<BodyPose>][] = DIRECTIONS.map(([yaw, pitch]) => [yaw, pitch, '', null]);
+  if (renderer.hasArms) for (let [pose, body] of ARMS) views.push([0, 0, pose, body]);
+  for (let [yaw, pitch, pose, body] of views) {
+    tell(`調べています… ${++done} / ${views.length}`);
     await new Promise(resolve => setTimeout(resolve));
-    if (!yaw && !pitch) continue;
-    let frame = at(yaw, pitch), { top, source } = frame;
+    if (!yaw && !pitch && !body) continue;
+    let frame = at(yaw, pitch, body), { top, source } = frame;
     for (let hole of holes(frame, open, list, w, h)) {
-      add({ kind: 'hole', layer: hole.layers.slice(0, 3).join('・'), yaw: yaw, pitch: pitch, angles: [], area: hole.area, contrast: 441, at: hole.at, source: hole.at, crop: crop(frame, list, w, h, ...hole.at) });
+      add({ kind: 'hole', layer: hole.layers.slice(0, 3).join('・'), yaw: yaw, pitch: pitch, pose: pose, angles: [], area: hole.area, contrast: 441, at: hole.at, source: hole.at, crop: crop(frame, list, w, h, ...hole.at) });
     }
     let hidden = (i: number) => 0 <= top[i] && !list[top[i]].seen[source[i]];
     let mean = localMean(frame, list, w, h), strange = (i: number) => hidden(i) && !SKIN.has(list[top[i]].layer.role) && ODD_COLOR < mean(i);
@@ -230,7 +237,7 @@ export async function findExposures(puppet: Puppet, study: Partial<PuppetRendere
       // 同じ絵の、もともと見えている所に色が続いているなら、自然な見え方
       if (contrast < CONTRAST * (odd ? 0.6 : 1) || !odd && ring.ownColor && differ(ring.ownColor) < CONTRAST) continue;
       let thin = 0.4 < rim / cells.length;
-      add({ kind: odd ? 'odd' : cells.length < SMALL || thin ? 'speck' : 'wide', layer: layer.name, yaw: yaw, pitch: pitch, angles: [], area: cells.length, contrast: contrast, at: spot,
+      add({ kind: odd ? 'odd' : cells.length < SMALL || thin ? 'speck' : 'wide', layer: layer.name, yaw: yaw, pitch: pitch, pose: pose, angles: [], area: cells.length, contrast: contrast, at: spot,
         source: [layer.x + x / cells.length, layer.y + y / cells.length], crop: crop(frame, list, w, h, ...spot) });
     }
   }
@@ -241,8 +248,10 @@ export async function findExposures(puppet: Puppet, study: Partial<PuppetRendere
 const score = (item: Exposure) => item.contrast * Math.sqrt(item.area);
 const KINDS: { [kind in ExposureKind]: string } = { hole: '穴', speck: '点・細い線', odd: '色の違う帯・面', wide: '広い露出' };
 
+const viewText = (item: Exposure) => item.pose || `左右${item.yaw}°・上下${item.pitch}°`;
+
 export function exposureText(item: Exposure): string {
-  return `${KINDS[item.kind]}: ${item.layer}(${item.source.map(Math.round).join(', ')}) 左右${item.yaw}°・上下${item.pitch}° ${item.area}画素 色の差${Math.round(item.contrast)}`;
+  return `${KINDS[item.kind]}: ${item.layer}(${item.source.map(Math.round).join(', ')}) ${viewText(item)} ${item.area}画素 色の差${Math.round(item.contrast)}`;
 }
 
 // 見つけた所を、番号と説明を付けて 1 枚の絵に並べる
@@ -261,7 +270,7 @@ export function exposureSheet(list: Exposure[], columns = 4): HTMLCanvasElement 
     context.beginPath(); context.arc(x + size / 2, y + label - 4 + size / 2, r, 0, Math.PI * 2); context.stroke();
     context.fillStyle = '#000'; context.font = '13px sans-serif';
     context.fillText(`${i + 1}. ${KINDS[item.kind]}  ${item.layer}`, x + 4, y + 16, size - 8);
-    context.fillText(`絵の(${item.source.map(Math.round).join(', ')})  左右${item.yaw}°・上下${item.pitch}°`, x + 4, y + 34, size - 8);
+    context.fillText(`絵の(${item.source.map(Math.round).join(', ')})  ${viewText(item)}`, x + 4, y + 34, size - 8);
     context.fillText(`${item.area}画素  色の差${Math.round(item.contrast)}  見える向き ${item.angles.length}`, x + 4, y + 51, size - 8);
   });
   return canvas;

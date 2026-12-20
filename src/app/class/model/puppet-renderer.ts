@@ -1032,7 +1032,7 @@ export class PuppetRenderer {
     if (this.shaping && (this.study.hairFeature || this.study.earNear) && (role === 'ear' || HAIR.has(role) && role !== 'hairBack')) this.followFeatures(x, y, role, side, m, view, layer, out);
     let joint = this.armNow && layer && this.joints.get(layer), hand = this.handNow && layer && this.hands.get(layer);
     if (joint) bendArm(joint, this.armNow[joint.side], x, y, out);
-    else if (hand) bendArm(hand, { upper: this.armNow[hand.side].upper, lower: (hand.side === 'L' ? -1 : 1) * this.handNow.turn }, x, y, out); // 上げた腕では、外へ倒す向きが逆になる
+    else if (hand) bendArm(hand, { upper: this.armNow[hand.side].upper, lower: (hand.side === 'L' ? -1 : 1) * this.handNow.turn, wrist: (hand.side === 'L' ? -1 : 1) * (this.handNow.wrist || 0) }, x, y, out); // 上げた腕では、外へ倒す向きが逆になる
     if (this.breathing) this.carry(x, y, (layer?.group ?? defaultGroup(role)) === 'body', out);
     if (view.time && this.bounce.moving) this.lift(x, y, role, layer, out);
     if ((view.time || this.heldBody) && this.body.moving) {

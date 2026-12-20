@@ -12,7 +12,12 @@ export interface ArmJoint {
   shoulder: { x: number, y: number };
   elbow: { x: number, y: number };
   cut: number; // 腕が絵の下端で切れているとき、その高さ。切り口を浮かせないために使う。切れていなければ 0
+  wrist?: Wrist; // 手首(E16)。手のポーズの絵だけ。絵を手首で曲げる
 }
+// 手のポーズの絵の手首: 中心と、ひじから指先への向き(単位ベクトル)、ひじからの長さ
+export interface Wrist { x: number; y: number; ux: number; uy: number; elbow: { x: number, y: number }; length: number; }
+const WRIST_AT = 0.72; // ひじから指先までのうち、手首がある位置(カフの所)
+const WRIST_SPAN = [0.55, 0.78]; // 手首で曲がり始める所と、手と一緒に回りきる所(ひじからの割合)
 // しぐさが出す手のポーズ
 export interface HandPose {
   name: string;  // 絵の名前の「__」より後ろ(wave など)
@@ -20,8 +25,9 @@ export interface HandPose {
   turn: number;  // 手のポーズの絵を、ひじで外へ倒す角度(度)
   upper: number; // 上腕を外へ開く角度(度)
   lift: number;  // 入れ替えの前に、普通の前腕を外へ振り上げる割合
+  wrist?: number; // 手首で手を倒す角度(度。turn と同じ向き。手が前腕より遅れる/振る分)
 }
-export interface ArmAngles { upper: number; lower: number; } // 画面で時計回りの度。lower は上腕に対する角度
+export interface ArmAngles { upper: number; lower: number; wrist?: number; } // 画面で時計回りの度。lower は上腕に対する角度
 
 // 描き足しを頼んでいる範囲(外向きが正。度)
 export const ARM_LIMIT = { upper: [-8, 15], lower: [-20, 15] };
@@ -57,7 +63,10 @@ export function handJoints(layers: PuppetLayer[], joints: Map<PuppetLayer, ArmJo
   for (let layer of layers) {
     if (!layer.hidden || !layer.side || !variantOf(layer.name) || armPartOf({ ...layer, hidden: false }) !== 'lower') continue;
     let base = [...joints.values()].find(joint => joint.side === layer.side && joint.part === 'lower');
-    if (base) hands.set(layer, { ...base, elbow: layer.root || base.elbow, cut: 0 });
+    if (!base) continue;
+    let elbow = layer.root || base.elbow, tip = { x: layer.x + layer.w / 2, y: layer.y }, length = Math.hypot(tip.x - elbow.x, tip.y - elbow.y) || 1;
+    let ux = (tip.x - elbow.x) / length, uy = (tip.y - elbow.y) / length; // 絵は上向きに描いてある。ひじから上端の中央を指先とする
+    hands.set(layer, { ...base, elbow, cut: 0, wrist: { x: elbow.x + ux * length * WRIST_AT, y: elbow.y + uy * length * WRIST_AT, ux, uy, elbow, length } });
   }
   return hands;
 }
@@ -114,6 +123,11 @@ function turn(center: { x: number, y: number }, degrees: number, out: number[]) 
 export function bendArm(joint: ArmJoint, angles: ArmAngles, x: number, y: number, out: number[]) {
   if (joint.part === 'upper') { turn(joint.shoulder, angles.upper, out); return; }
   let move = (point: number[]) => { turn(joint.elbow, angles.lower, point); turn(joint.shoulder, angles.upper, point); };
+  if (joint.wrist && angles.wrist) {
+    // 手首より先ほど、手首のまわりに余計に回す(ひじ側は動かさず、間はなめらかに)
+    let w = joint.wrist, t = Math.min(1, Math.max(0, (((x - w.elbow.x) * w.ux + (y - w.elbow.y) * w.uy) / w.length - WRIST_SPAN[0]) / (WRIST_SPAN[1] - WRIST_SPAN[0])));
+    turn(w, angles.wrist * t * t * (3 - 2 * t), out);
+  }
   move(out);
   if (!joint.cut || y <= joint.elbow.y) return;
   // 絵の下端で切れた袖口は、腕を振っても元の高さより上げない。上がる分を、前腕の中でなだらかに伸ばす

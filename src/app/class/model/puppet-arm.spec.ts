@@ -94,6 +94,16 @@ describe('手のポーズ(E15)', () => {
     expect(handJoints([wave()], new Map()).size).toBe(0);
   });
 
+  it('手首(E16): 手の絵は手首で曲がる。ひじ側は動かず、指先だけが余計に回る', () => {
+    let layers = [...set(), wave()], hand = [...handJoints(layers, armJoints(layers, 1000)).values()][0], still = { upper: 0, lower: 0 };
+    expect(hand.wrist.length).toBeGreaterThan(0);
+    let move = (x: number, y: number, wrist: number) => { let out = [x, y]; bendArm(hand, { ...still, wrist }, x, y, out); return out; };
+    let near = move(100, 540, 30), tip = move(100, 110, 30), plain = move(100, 110, 0);
+    expect(near).toEqual([100, 540]); // 手首の手前(ひじ側)は動かない
+    expect(Math.hypot(tip[0] - plain[0], tip[1] - plain[1])).toBeGreaterThan(20); // 指先は大きく動く
+    expect(move(100, 110, 0)).toEqual([100, 110]); // 手首が 0 なら何もしない
+  });
+
   it('手を振るしぐさは、入れ替えの前後で手の絵を出さず、途中は 3 往復する', () => {
     let gesture = HEAD_GESTURES.find(item => item.id === 'wave'), turns = 0, before = 0;
     for (let t of [0, 0.1, gesture.seconds - 0.1, gesture.seconds]) expect(gesture.hand(t).show).toBe(0);
@@ -132,5 +142,8 @@ describe('手のポーズ(E15)', () => {
     // 体も付き合う: 傾きが振りに合わせて動く
     let leans = []; for (let t = 0.6; t < 2.8; t += 0.01) leans.push(gesture.body(t).lean);
     expect(Math.max(...leans) - Math.min(...leans)).toBeGreaterThan(1);
+    // 手首は前腕に遅れる: 前腕が速く振り上がる間は、手が外へ遅れて曲がり、止まった所では曲がらない
+    expect(Math.max(...[0.2, 0.22, 0.25, 0.28].map(t => gesture.hand(t).wrist))).toBeGreaterThan(15);
+    expect(Math.abs(gesture.hand(0.1).wrist) + Math.abs(gesture.hand(gesture.seconds).wrist)).toBeLessThan(1e-6);
   });
 });

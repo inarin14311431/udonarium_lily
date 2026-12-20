@@ -36,12 +36,19 @@ const overshoot = (seconds: number) => seconds <= 0 ? 0 : 1 - Math.exp(-8.96 * s
 // 振りの大きさ: 立ち上がり → だんだん小さく → 終わりに向けて収まる
 const waveBeat = (t: number) => clamp01((t - WAVE.start) / 0.2) * (1 - 0.4 * clamp01((t - WAVE.start) / (WAVE.period * WAVE.cycles))) * (1 - clamp01((t - WAVE_END + 0.25) / 0.25));
 const stroke = (t: number, delay: number) => Math.sin(2 * Math.PI * (t - WAVE.start - delay) / WAVE.period) * waveBeat(t - delay);
-const wave = (t: number): HandPose => {
+// 前腕の倒れ(度。外へ倒す向きが正)
+const waveTurn = (t: number): number => {
   let rise = overshoot(t - WAVE.raise - 0.05), fall = clamp01((t - WAVE.lower) / (WAVE.down - 0.1)) ** 1.6;
+  return WAVE_FLAT * (1 - rise) + WAVE_FLAT * fall + 13 * stroke(t, WAVE.lag);
+};
+const wave = (t: number): HandPose => {
+  // 手首: 前腕に遅れてついてくる(速く動くほど大きく遅れ、振りではもう一つ遅れて返す)
+  let drag = Math.min(30, Math.max(-30, waveTurn(t - 0.045) - waveTurn(t)));
   return {
     name: 'wave',
     show: clamp01((t - WAVE.raise) / 0.08) * (1 - clamp01((t - WAVE.lower - WAVE.down + 0.1) / 0.08)),
-    turn: WAVE_FLAT * (1 - rise) + WAVE_FLAT * fall + 13 * stroke(t, WAVE.lag),
+    turn: waveTurn(t),
+    wrist: drag + 11 * stroke(t, WAVE.lag + 0.07),
     upper: 10 * hold(t - 0.04, 0.34, WAVE.lower - 0.3, 0.5) + 2.2 * stroke(t, 0),
     lift: hold(t, WAVE.raise + 0.04, WAVE.lower - 0.2, 0.2),
   };

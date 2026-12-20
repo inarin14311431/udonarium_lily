@@ -9,7 +9,7 @@
 import { FaceMotion } from './face-motion';
 import { emptyShape, expressionShape, ExpressionShape, shapePace, speakingShape, withoutSmile } from './puppet-expression';
 import { GazeFollow } from './puppet-gaze';
-import { defaultGroup, Puppet, PuppetConfig, PuppetBone, PuppetLabSettings, PuppetLayer, PuppetMarks, PuppetRole, PuppetSide } from './puppet-format';
+import { defaultGroup, variantOf, Puppet, PuppetConfig, PuppetBone, PuppetLabSettings, PuppetLayer, PuppetMarks, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel } from './puppet-eye';
 import { DepthBasis, DepthEstimate, DepthSpace, estimateDepth, parseDepthProfile, PuppetDepthProfile } from './puppet-depth';
@@ -20,7 +20,7 @@ import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, curveShape, foll
 import { PuppetTuning, tuningOf } from './puppet-tuning';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
 import { Bounce } from './puppet-bounce';
-import { armAngles, ArmAngles, ArmJoint, armJoints, Arms, bendArm } from './puppet-arm';
+import { armAngles, ArmAngles, ArmJoint, armJoints, Arms, bendArm, handJoints, HandPose } from './puppet-arm';
 import { bendBody, Body, BodyFrame, BodyPose, emptyBody, moodPose } from './puppet-body';
 import { drawToon, isToonVariant, popScale, toonMotion, ToonSymbol, toonsOf } from './puppet-toon';
 import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
@@ -281,6 +281,8 @@ export class PuppetRenderer {
   private bodyFrame: BodyFrame = null;
   private readonly arms = new Arms(); // 腕の揺れの、いまの状態
   private joints: Map<PuppetLayer, ArmJoint>; // 上腕・前腕に分かれた腕(無ければ空)
+  private hands: Map<PuppetLayer, ArmJoint>; // 手のポーズの絵(E15。無ければ空)
+  private handNow: HandPose = null;
   private armNow: { [side: string]: ArmAngles } = null; // いまの腕の角度。動いていなければ null
   heldBody: Partial<BodyPose> = null; // 点検用: 時刻によらず、体をこの姿勢に止める
   private seamList: Map<PuppetLayer, Seam[]> = null; // 髪の水平な境目(study.seams のとき、はじめに作る)
@@ -381,6 +383,7 @@ export class PuppetRenderer {
     let headBox = face || boxes(layer => layer.role !== 'body' && layer.role !== 'neck') || this.whole;
     this.unit = Math.max(0.2, headBox.w / 265);
     this.joints = armJoints(this.layers, this.whole.y + this.whole.h);
+    this.hands = handJoints(this.layers, this.joints);
     // 顔に髪・帽子を少し足した範囲をアップの構図にする
     let around = boxes(layer => !['body', 'neck', 'hairBack', 'hairSide'].includes(layer.role)) || headBox;
     this.head = expand(merge(headBox, { x: headBox.x, y: around.y, w: headBox.w, h: headBox.y + headBox.h - around.y }), 0.18);
@@ -410,6 +413,9 @@ export class PuppetRenderer {
   }
 
   get hasArms(): boolean { return 0 < this.joints.size; }
+  hasHand(name: string): boolean { return [...this.hands.keys()].some(layer => this.isHand(layer, name)); }
+  private isHand(layer: PuppetLayer, name: string): boolean { return this.hands.has(layer) && variantOf(layer.name).variant === name; }
+  private handOn(side: PuppetSide): boolean { return !!this.handNow && [...this.hands.keys()].some(layer => layer.side === side && this.isHand(layer, this.handNow.name)); }
 
   private shapeHead(relief: number) {
     this.resetSides();
@@ -642,6 +648,7 @@ export class PuppetRenderer {
     }
     this.hopping(m, view, manual);
     this.posing(m, motion, view, manual);
+    this.handNow = motion?.hand && view.time && !view.reference && this.hasHand(motion.hand.name) ? motion.hand : null;
     this.swingArms(view);
     this.keyforms?.pose(m.yaw * this.yawMax * DEGREE, m.pitch * this.pitchMax * DEGREE);
     // 形状キーは pitch 正が上向き(エンジンは下向き)
@@ -735,7 +742,8 @@ export class PuppetRenderer {
         }
         // 非表示のレイヤー(差分)は、選ばれた口・目の差分だけを描く
         let picked = role === 'mouthShape' ? variant && part.layer.variant === variant
-          : role === 'eyeShape' ? eyeChoice[side] && part.layer.variant === eyeChoice[side] : marks.has(part.layer.variant);
+          : role === 'eyeShape' ? eyeChoice[side] && part.layer.variant === eyeChoice[side]
+          : this.hands.has(part.layer) ? this.handNow && 0 < this.handNow.show && this.isHand(part.layer, this.handNow.name) : marks.has(part.layer.variant);
         if (!picked) continue;
       } else if (replaced?.has(part.layer.name)) {
         continue;
@@ -752,6 +760,10 @@ export class PuppetRenderer {
       } else if (MOUTH.has(role) && this.mouth && !this.flatMouth) {
         if (!done.mouth) this.drawMouthInside(gl, m, view);
         done.mouth = true;
+      } else if (this.handNow && (this.hands.has(part.layer) || this.joints.get(part.layer)?.part === 'lower' && this.handOn(part.layer.side))) {
+        // 手のポーズ: 普通の前腕と、手のポーズの絵を、短い間に入れ替える
+        let strength = Math.min(1, 2 * (part.layer.hidden ? this.handNow.show : 1 - this.handNow.show)); // 途中で腕全体が透けないよう、どちらかは必ず濃く描く
+        if (0 < strength) this.paint(gl, part, this.warpFor(part.layer, m, view), undefined, undefined, strength);
       } else if (!this.paintSide(gl, part, m, view)) {
         this.paint(gl, part, this.warpFor(part.layer, m, view));
       }
@@ -1018,13 +1030,14 @@ export class PuppetRenderer {
   private warp(x: number, y: number, role: PuppetRole, m: Parameters, view: PuppetView, out: number[], layer: PuppetLayer = null, side: string = layer?.side) {
     this.warpPart(x, y, role, m, view, out, layer, side);
     if (this.shaping && (this.study.hairFeature || this.study.earNear) && (role === 'ear' || HAIR.has(role) && role !== 'hairBack')) this.followFeatures(x, y, role, side, m, view, layer, out);
-    let joint = this.armNow && layer && this.joints.get(layer);
+    let joint = this.armNow && layer && this.joints.get(layer), hand = this.handNow && layer && this.hands.get(layer);
     if (joint) bendArm(joint, this.armNow[joint.side], x, y, out);
+    else if (hand) bendArm(hand, { upper: this.armNow[hand.side].upper, lower: (hand.side === 'L' ? -1 : 1) * this.handNow.turn }, x, y, out); // 上げた腕では、外へ倒す向きが逆になる
     if (this.breathing) this.carry(x, y, (layer?.group ?? defaultGroup(role)) === 'body', out);
     if (view.time && this.bounce.moving) this.lift(x, y, role, layer, out);
     if ((view.time || this.heldBody) && this.body.moving) {
       let front = role === 'hairBack' || role === 'ear' ? 0 : 1;
-      bendBody(this.bodyFrame, this.body.now, layer && this.joints.has(layer) ? 0 : this.body.hem, x, y, front, out); // 腕は、裾の代わりに肩から揺れる
+      bendBody(this.bodyFrame, this.body.now, layer && (this.joints.has(layer) || this.hands.has(layer)) ? 0 : this.body.hem, x, y, front, out); // 腕は、裾の代わりに肩から揺れる
     }
   }
 
@@ -1237,8 +1250,12 @@ export class PuppetRenderer {
     let { now, hem } = this.body;
     if (this.heldBody || !view.time || view.reference) this.arms.reset();
     else this.arms.step(view.delta, this.study.armSwing, hem, now.lean, this.bounce.moving ? this.bounce.lag : 0);
-    if (!this.arms.moving && !now.armOut && !now.elbowIn) return;
-    this.armNow = { L: armAngles('L', now.armOut, now.elbowIn, this.arms), R: armAngles('R', now.armOut, now.elbowIn, this.arms) };
+    if (!this.arms.moving && !now.armOut && !now.elbowIn && !this.handNow) return;
+    this.armNow = {};
+    for (let side of ['L', 'R'] as PuppetSide[]) {
+      let hand = this.handOn(side) ? this.handNow : null;
+      this.armNow[side] = armAngles(side, now.armOut + (hand?.upper || 0), now.elbowIn - 14 * (hand?.lift || 0), this.arms);
+    }
   }
 
   // 呼吸・髪の揺れ・顔の向き・首の傾き

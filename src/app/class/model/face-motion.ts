@@ -1,6 +1,7 @@
 // 顔の動き(数値)。手動で選ぶ表情とは別の入力として顔ウィンドウに渡す。
 // Webカメラの認識結果は、受け取った側が FaceMotionSource.set() に渡す(face-link.ts)。
 
+import { HandPose } from './puppet-arm';
 import { BodyPose } from './puppet-body';
 
 export interface FaceMotion {
@@ -14,6 +15,7 @@ export interface FaceMotion {
   headRoll: number;   // 度。正は時計回り
   idle?: number;      // 待機の動きの割合。カメラで動かしているときは無し(2Dの顔の、待機中の目の動きに使う)
   body?: Partial<BodyPose>; // しぐさが足す体の姿勢(2Dの顔だけが使う)
+  hand?: HandPose; // しぐさが出す手のポーズ(その絵がある 2Dの顔だけが使う)
 }
 
 const FRESH_MS = 1000;

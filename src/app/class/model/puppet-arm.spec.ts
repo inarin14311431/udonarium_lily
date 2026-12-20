@@ -1,4 +1,5 @@
-import { armAngles, armJoints, armPartOf, Arms, bendArm, ARM_LIMIT } from './puppet-arm';
+import { HEAD_GESTURES } from './head-gesture-data';
+import { armAngles, armJoints, armPartOf, Arms, bendArm, ARM_LIMIT, handJoints } from './puppet-arm';
 import { PuppetLayer } from './puppet-format';
 
 const layer = (name: string, side: string, box: number[], root?: number[]) => ({
@@ -79,5 +80,31 @@ describe('腕の動き', () => {
     let off = new Arms();
     for (let i = 0; i < 30; i++) off.step(1 / 30, 0, -10, 5, 10);
     expect(off.moving).toBe(false);
+  });
+});
+
+describe('手のポーズ(E15)', () => {
+  const wave = () => Object.assign(layer('arm_lower_L__wave', 'L', [80, 100, 120, 460]), { hidden: true });
+
+  it('非表示の絵だけを手のポーズとして選び、普通の腕には数えない', () => {
+    let layers = [...set(), wave()], joints = armJoints(layers, 1000), hands = handJoints(layers, joints);
+    expect(joints.size).toBe(4);
+    expect([...hands.keys()].map(item => item.name)).toEqual(['arm_lower_L__wave']);
+    expect([...hands.values()][0].elbow).toEqual({ x: 150, y: 550 });
+    expect(handJoints([wave()], new Map()).size).toBe(0);
+  });
+
+  it('手を振るしぐさは、入れ替えの前後で手の絵を出さず、途中は 3 往復する', () => {
+    let gesture = HEAD_GESTURES.find(item => item.id === 'wave'), turns = 0, before = 0;
+    for (let t of [0, 0.1, gesture.seconds - 0.1, gesture.seconds]) expect(gesture.hand(t).show).toBe(0);
+    for (let t = 0.5; t < 2.5; t += 0.01) {
+      let { show, turn } = gesture.hand(t);
+      expect(show).toBe(1);
+      expect(Math.abs(turn)).toBeLessThan(15);
+      if (before && Math.sign(turn) !== Math.sign(before)) turns++;
+      before = turn;
+    }
+    expect(turns).toBeGreaterThanOrEqual(5);
+    for (let t of [0, gesture.seconds]) for (let value of [gesture.hand(t).upper, gesture.hand(t).lift]) expect(value).toBeCloseTo(0, 5);
   });
 });

@@ -52,7 +52,8 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
   calibratedNote = '';
   readonly camera = FaceCamera.instance;
   readonly poses = POSES;
-  get headGestures(): HeadGesture[] { return gesturesFor(this.character); }
+  // 手のポーズのしぐさは、その絵がある 2Dの顔だけに出す
+  get headGestures(): HeadGesture[] { return gesturesFor(this.character).filter(item => !item.hand || this.puppet?.renderer?.hasHand(item.hand(0).name)); }
   currentPose = '';
   currentAction = '';
 

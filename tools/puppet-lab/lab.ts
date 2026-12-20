@@ -157,7 +157,13 @@ function buildControls() {
   for (let item of HEAD_GESTURES) {
     let button = document.createElement('button');
     button.textContent = item.label;
-    button.onclick = () => gesture = { id: item.id, startedAt: performance.now() };
+    button.onclick = () => {
+      if (item.hand && renderer && !renderer.hasHand(item.hand(0).name)) {
+        $('status').textContent = 'この絵には、手のポーズの絵(非表示の arm_lower_L__wave など)がありません';
+        return;
+      }
+      gesture = { id: item.id, startedAt: performance.now() };
+    };
     $(item.body ? 'bodygestures' : 'gestures').append(button);
   }
   $('reset').onclick = () => {

@@ -1,9 +1,10 @@
 // 腕の動き(E13 の 2 段階目)。PSD で腕が上腕と前腕に分かれているとき、肩とひじを中心に、形を変えずに回す。
 //   レイヤーの名前: arm_upper_L / arm_lower_L など(上腕・前腕、upper_arm・forearm でもよい)。回る中心は manifest の root_anchor
 //   角度の元: 姿勢としぐさ(BodyPose の armOut・elbowIn)と、体の動きに遅れてついてくる揺れ(armSwing)
+//   手のポーズ(E15): 非表示の arm_lower_L__wave のような絵があれば、しぐさの間だけ、前腕と入れ替えて、ひじで回す
 // 分かれていない絵では何もしない。
 import { Follower } from './puppet-bounce';
-import { PuppetLayer, PuppetSide } from './puppet-format';
+import { PuppetLayer, PuppetSide, variantOf } from './puppet-format';
 
 export interface ArmJoint {
   side: PuppetSide;
@@ -11,6 +12,14 @@ export interface ArmJoint {
   shoulder: { x: number, y: number };
   elbow: { x: number, y: number };
   cut: number; // 腕が絵の下端で切れているとき、その高さ。切り口を浮かせないために使う。切れていなければ 0
+}
+// しぐさが出す手のポーズ
+export interface HandPose {
+  name: string;  // 絵の名前の「__」より後ろ(wave など)
+  show: number;  // 入れ替えの割合。0 で普通の前腕、1 で手のポーズの絵
+  turn: number;  // 手のポーズの絵を、ひじで外へ倒す角度(度)
+  upper: number; // 上腕を外へ開く角度(度)
+  lift: number;  // 入れ替えの前に、普通の前腕を外へ振り上げる割合
 }
 export interface ArmAngles { upper: number; lower: number; } // 画面で時計回りの度。lower は上腕に対する角度
 
@@ -40,6 +49,17 @@ export function armJoints(layers: PuppetLayer[], bottom: number): Map<PuppetLaye
     for (let layer of [...uppers, ...lowers]) joints.set(layer, { side: side, part: uppers.includes(layer) ? 'upper' : 'lower', shoulder: shoulder, elbow: elbow || shoulder, cut: cut });
   }
   return joints;
+}
+
+// 手のポーズの絵。回る中心が無ければ、普通の前腕のひじを使う。分かれた腕が無い側では使えない
+export function handJoints(layers: PuppetLayer[], joints: Map<PuppetLayer, ArmJoint>): Map<PuppetLayer, ArmJoint> {
+  let hands = new Map<PuppetLayer, ArmJoint>();
+  for (let layer of layers) {
+    if (!layer.hidden || !layer.side || !variantOf(layer.name) || armPartOf({ ...layer, hidden: false }) !== 'lower') continue;
+    let base = [...joints.values()].find(joint => joint.side === layer.side && joint.part === 'lower');
+    if (base) hands.set(layer, { ...base, elbow: layer.root || base.elbow, cut: 0 });
+  }
+  return hands;
 }
 
 // 体に遅れてついてくる腕の揺れ

@@ -97,7 +97,7 @@ describe('手のポーズ(E15)', () => {
   it('手を振るしぐさは、入れ替えの前後で手の絵を出さず、途中は 3 往復する', () => {
     let gesture = HEAD_GESTURES.find(item => item.id === 'wave'), turns = 0, before = 0;
     for (let t of [0, 0.1, gesture.seconds - 0.1, gesture.seconds]) expect(gesture.hand(t).show).toBe(0);
-    for (let t = 0.5; t < 2.5; t += 0.01) {
+    for (let t = 0.6; t < 2.9; t += 0.01) {
       let { show, turn } = gesture.hand(t);
       expect(show).toBe(1);
       expect(Math.abs(turn)).toBeLessThan(15);
@@ -106,5 +106,31 @@ describe('手のポーズ(E15)', () => {
     }
     expect(turns).toBeGreaterThanOrEqual(5);
     for (let t of [0, gesture.seconds]) for (let value of [gesture.hand(t).upper, gesture.hand(t).lift]) expect(value).toBeCloseTo(0, 5);
+  });
+
+  it('手を振るしぐさ(E16): 絵の入れ替えは向きがほぼ重なる所で行い、腕は跳ばず、振りはだんだん小さくなって手は肘より遅れる', () => {
+    let gesture = HEAD_GESTURES.find(item => item.id === 'wave'), frame = 1 / 30, steps = [], mismatch = [], peaks = [];
+    // 前腕の向き(真下が 0°、外へ上がるほど大きい)。手の絵は 180 - turn、普通の前腕は lift * 14
+    let direction = (t: number) => { let { show, turn, lift } = gesture.hand(t); return show >= 0.5 ? 180 - turn : lift * 14; };
+    for (let t = frame; t <= gesture.seconds; t += frame) {
+      steps.push(Math.abs(direction(t) - direction(t - frame)));
+      if ((gesture.hand(t).show - 0.5) * (gesture.hand(t - frame).show - 0.5) < 0) mismatch.push(Math.abs(180 - gesture.hand(t).turn - gesture.hand(t).lift * 14));
+    }
+    expect(Math.max(...steps)).toBeLessThan(45); // 以前は 1 コマで 140° ほど跳んでいた
+    expect(mismatch.length).toBe(2);
+    for (let value of mismatch) expect(value).toBeLessThan(25); // 以前は 130° ほどずれていた
+    for (let t = 0.6; t < 2.8; t += 0.005) {
+      let before = gesture.hand(t - 0.005).turn, now = gesture.hand(t).turn, after = gesture.hand(t + 0.005).turn;
+      if (now > before && now >= after && 0 < now) peaks.push(now);
+    }
+    expect(peaks.length).toBe(3);
+    expect(peaks[0]).toBeGreaterThan(peaks[1]);
+    expect(peaks[1]).toBeGreaterThan(peaks[2]);
+    // 上腕の振りの山より、手の振りの山のほうが遅れる
+    let top = (read: (t: number) => number) => { let best = 0.6; for (let t = 0.6; t < 1.4; t += 0.005) if (read(t) > read(best)) best = t; return best; };
+    expect(top(t => gesture.hand(t).turn) - top(t => gesture.hand(t).upper)).toBeGreaterThan(0.04);
+    // 体も付き合う: 傾きが振りに合わせて動く
+    let leans = []; for (let t = 0.6; t < 2.8; t += 0.01) leans.push(gesture.body(t).lean);
+    expect(Math.max(...leans) - Math.min(...leans)).toBeGreaterThan(1);
   });
 });

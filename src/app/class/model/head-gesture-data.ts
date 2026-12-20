@@ -25,18 +25,33 @@ const peer = (t: number) => hold(t, 0.4, 1.1, 0.6);
 const slump = (t: number) => hold(t, 0.7, 1.1, 0.8);
 const shrug = (t: number) => hold(t, 0.22, 0.6, 0.5);
 const rock = (t: number) => Math.sin(2 * Math.PI * t / 1.6) * hold(t, 0.4, 2.2, 0.4);
-// 手を振る: 前腕を外へ振り上げながら手の絵に入れ替え、少し行き過ぎて戻り、ゆったり 3 往復して、同じ道を下ろす
+// 手を振る(E16): 構えて → 前腕を肩の高さへ振り上げ(行き過ぎて戻る)→ 肘が先、手が遅れて、だんだん小さく振る → 下ろす
+//   手の絵は、ひじで 165° 倒した向き(普通の前腕とほぼ重なる)で入れ替え、そこから回して上げる。入れ替わりが動きの中に隠れ、跳ばない
+const WAVE = { raise: 0.14, start: 0.5, period: 0.8, cycles: 3, lower: 2.96, down: 0.4, lag: 0.09 };
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const WAVE_END = WAVE.start + WAVE.period * WAVE.cycles;
+const WAVE_FLAT = 165; // 手の絵を入れ替える、ひじでの倒れ(度)。ほぼ真下で、普通の前腕と重なる
+// 上げる動き: 静かに動き出して勢いよく上がり、約 7% 行き過ぎて戻る(秒 → 0〜1。ばねの応答)
+const overshoot = (seconds: number) => seconds <= 0 ? 0 : 1 - Math.exp(-8.96 * seconds) * (Math.cos(10.47 * seconds) + 0.856 * Math.sin(10.47 * seconds));
+// 振りの大きさ: 立ち上がり → だんだん小さく → 終わりに向けて収まる
+const waveBeat = (t: number) => clamp01((t - WAVE.start) / 0.2) * (1 - 0.4 * clamp01((t - WAVE.start) / (WAVE.period * WAVE.cycles))) * (1 - clamp01((t - WAVE_END + 0.25) / 0.25));
+const stroke = (t: number, delay: number) => Math.sin(2 * Math.PI * (t - WAVE.start - delay) / WAVE.period) * waveBeat(t - delay);
 const wave = (t: number): HandPose => {
-  let clamp = (v: number) => Math.min(1, Math.max(0, v)), rise = clamp((t - 0.12) / 0.36) - 1, fall = clamp((t - 2.55) / 0.27);
+  let rise = overshoot(t - WAVE.raise - 0.05), fall = clamp01((t - WAVE.lower) / (WAVE.down - 0.1)) ** 1.6;
   return {
     name: 'wave',
-    show: clamp((t - 0.12) / 0.07) * clamp((2.84 - t) / 0.07),
-    turn: 45 * (1 - (1 + 2.4 * rise ** 3 + 1.4 * rise ** 2)) + 45 * fall * fall + 11 * Math.sin(2 * Math.PI * (t - 0.45) / 0.68) * hold(t - 0.45, 0.2, 1.6, 0.25),
-    upper: 8 * hold(t, 0.35, 2.15, 0.45),
-    lift: hold(t, 0.16, 2.6, 0.3),
+    show: clamp01((t - WAVE.raise) / 0.08) * (1 - clamp01((t - WAVE.lower - WAVE.down + 0.1) / 0.08)),
+    turn: WAVE_FLAT * (1 - rise) + WAVE_FLAT * fall + 13 * stroke(t, WAVE.lag),
+    upper: 10 * hold(t - 0.04, 0.34, WAVE.lower - 0.3, 0.5) + 2.2 * stroke(t, 0),
+    lift: hold(t, WAVE.raise + 0.04, WAVE.lower - 0.2, 0.2),
   };
 };
-const greet = (t: number) => hold(t, 0.4, 2, 0.55);
+// 構える(肩を少し落とす)→ 腕を上げる勢いで肩が上がる → 振る間、体が遅れて小さく釣り合う
+const waveBody = (t: number): Partial<BodyPose> => {
+  let ready = hold(t, 0.1, 0.02, 0.1), keep = hold(t - 0.06, 0.4, WAVE.lower - 0.2, 0.55);
+  return { lean: 1.5 * keep + 0.7 * stroke(t, 0.2) - 0.6 * ready, shrug: 0.3 * keep - 0.3 * ready, drop: 2.5 * ready - 1 * keep, bow: -0.08 * keep };
+};
+const greet = (t: number) => hold(t, 0.4, 2.55, 0.6);
 const fuss = (t: number) => Math.sin(2 * Math.PI * t / 0.7) * hold(t, 0.2, 1.2, 0.4);
 
 export const HEAD_GESTURES: HeadGesture[] = [
@@ -50,7 +65,7 @@ export const HEAD_GESTURES: HeadGesture[] = [
   { id: 'peer', label: '身を乗り出す', seconds: 2.3, offset: t => ({ yaw: 0, pitch: -5 * peer(t - 0.06), roll: 4 * peer(t - 0.1) }), body: t => ({ bow: 0.85 * peer(t), lean: 2.5 * peer(t), shrug: 0.2 * peer(t), armOut: 5 * peer(t), elbowIn: 4 * peer(t - 0.08) }) },
   { id: 'slump', label: 'うなだれる', seconds: 2.8, offset: t => ({ yaw: 0, pitch: 22 * slump(t - 0.1) }), body: t => ({ bow: 0.5 * slump(t), shrug: -slump(t), drop: 8 * slump(t), armOut: -3 * slump(t), elbowIn: 4 * slump(t - 0.15) }) },
   { id: 'shrug', label: '肩をすくめる', seconds: 1.5, offset: t => ({ yaw: 0, pitch: 0, roll: 9 * shrug(t - 0.08) }), body: t => ({ shrug: shrug(t), lean: -shrug(t), armOut: 7 * shrug(t), elbowIn: -13 * shrug(t - 0.06) }) },
-  { id: 'wave', label: '手を振る', seconds: 3.1, offset: t => ({ yaw: 0, pitch: -2 * greet(t - 0.1), roll: -5 * greet(t - 0.1) }), body: t => ({ lean: 1.2 * greet(t), shrug: 0.12 * greet(t) }), hand: wave },
+  { id: 'wave', label: '手を振る', seconds: 3.7, offset: t => ({ yaw: 0, pitch: -2 * greet(t - 0.1) + 0.8 * stroke(t, 0.3), roll: -5 * greet(t - 0.1) + 1.2 * stroke(t, 0.3) }), body: waveBody, hand: wave },
   { id: 'rock', label: 'ゆらゆら', seconds: 3.2, offset: t => ({ yaw: 0, pitch: 0, roll: 7 * rock(t - 0.15) }), body: t => ({ lean: 7 * rock(t) }) },
   { id: 'fuss', label: 'いやいや', seconds: 2, offset: t => ({ yaw: 16 * fuss(t - 0.09), pitch: 4 * hold(t, 0.2, 1.2, 0.4) }), body: t => ({ twist: 10 * fuss(t), shrug: 0.3 * hold(t, 0.2, 1.2, 0.4), armOut: 4 * hold(t, 0.2, 1.2, 0.4), elbowIn: 8 * hold(t, 0.2, 1.2, 0.4) }) },
   { id: 'jump', label: 'ぴょんと跳ねる', seconds: 1.4, offset: t => ({ yaw: 0, pitch: -6 * hopCurve(t - 0.07) }), body: t => ({ drop: -30 * hopCurve(t), shrug: 2 * Math.max(0, hopCurve(t - 0.1)), armOut: 12 * hold(t - 0.18, 0.16, 0.12, 0.45), elbowIn: -9 * hold(t - 0.22, 0.16, 0.12, 0.45) }) },

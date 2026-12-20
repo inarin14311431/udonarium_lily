@@ -37,6 +37,8 @@ export interface PuppetTuning {
   bodyMood: number;        // 表情に合わせて姿勢が変わる強さ
   bodyGesture: number;     // しぐさ(お辞儀など)の大きさ
   bodyLag: number;         // 体の遅れ(大きいほどゆっくりついてくる)
+  gazeTurn: number;        // 視線に、頭と体が遅れてついてくる強さ(E14。puppet-gaze.ts。0 で動かさない)
+  gazeWander: number;      // 待機中に、目がときどき動く大きさ(0 で動かさない)
   armSwing: number;        // 腕が、体と弾みに遅れて揺れる強さ。腕が分かれた絵だけ(puppet-arm.ts)
 
   gazeAuto: number;        // 1: 目の形から視線の移動量を決める。0: 顔の幅だけで決める(以前の方式)
@@ -62,6 +64,11 @@ export interface PuppetTuning {
   mouthWidth: number;      // 口の幅の倍率
   jawFollow: number;       // 口の開きに合わせて顎を下げる強さ
 
+  // 表情と口(E14)。どれも 0 で以前と同じ
+  speechStyle: number;     // 話している間も、笑顔などの口元を残す割合
+  cameraSmile: number;     // カメラで読み取った笑顔・への字・目の見開きを、顔に伝える強さ
+  faceOrder: number;       // 表情が変わるとき、目・眉・口・頬の赤みの順にずらす強さ
+
   hairTilt: number;        // 首を傾けたとき、横に離れた髪をなだらかに動かす割合(0 で以前と同じ)
   hairSway: number;        // 毛束の揺れの強さ
   hairCommon: number;      // 前髪全体が一緒に動く量
@@ -73,10 +80,11 @@ export const TUNING: PuppetTuning = {
   yawLimit: 20, pitchLimit: 10, limitKnee: 0.6, chinShadow: 1, bodyBreath: 0, headBreath: 1,
   breathDepth: 0, breathSwell: 0, chestSway: 0, chestSoft: 1.2, shoulderFollow: 0, chestX: 0.3, chestY: 0.66, chestSize: 0.32,
   hopBeat: 0, hopPace: 1.1, hopReact: 0, hopSway: 0, hopLead: 1, hopSquash: 1, hopHair: 1,
-  bodyTurn: 0, bodyMood: 0, bodyGesture: 1, bodyLag: 1, armSwing: 1,
+  bodyTurn: 0, bodyMood: 0, bodyGesture: 1, bodyLag: 1, gazeTurn: 0, gazeWander: 0, armSwing: 1,
   gazeAuto: 1, gazeX: 1, gazeY: 1, eyeSphere: 1, pupilSize: 0, pupilExpression: 1, pupilFollow: 1,
   highlightFollow: 0.8, highlightX: 0, highlightY: 0, highlightOpacity: 1, lidFollow: 1, halfGaze: 1,
   mouthMode: 1, mouthAttack: 0.02, mouthRelease: 0.035, mouthNoise: 0.04, mouthSmile: 1, mouthCorner: 1, mouthWidth: 1, jawFollow: 1,
+  speechStyle: 0, cameraSmile: 0, faceOrder: 0,
   hairTilt: 1, hairSway: 1, hairCommon: 0.6, hairLocal: 0.7, hairRoot: 0.25,
 };
 
@@ -85,16 +93,18 @@ export const LEGACY_TUNING: Partial<PuppetTuning> = {
   bodyBreath: 1, gazeAuto: 0, eyeSphere: 0, pupilExpression: 0, pupilFollow: 1.05, highlightFollow: 1.1,
   lidFollow: 0, halfGaze: 0, mouthMode: 0, hairCommon: 0, hairLocal: 1, hairRoot: 0,
   breathDepth: 0, breathSwell: 0, chestSway: 0, shoulderFollow: 0, hopBeat: 0, hopReact: 0, hopSway: 0, bodyTurn: 0, bodyMood: 0, hairTilt: 0,
+  gazeTurn: 0, gazeWander: 0, speechStyle: 0, cameraSmile: 0, faceOrder: 0,
 };
 
 export const TUNING_RANGE: { [key in keyof PuppetTuning]: [number, number] } = {
   yawLimit: [0, 45], pitchLimit: [0, 45], limitKnee: [0, 0.95], chinShadow: [0, 1], bodyBreath: [0, 2], headBreath: [0, 2],
   breathDepth: [0, 6], breathSwell: [0, 0.08], chestSway: [0, 3], chestSoft: [0.3, 4], shoulderFollow: [0, 1], chestX: [0.1, 0.8], chestY: [0, 1.6], chestSize: [0.1, 0.8],
   hopBeat: [0, 30], hopPace: [0.3, 3], hopReact: [0, 60], hopSway: [0, 5], hopLead: [0, 2], hopSquash: [0, 3], hopHair: [0, 3],
-  bodyTurn: [0, 2], bodyMood: [0, 2], bodyGesture: [0, 1.5], bodyLag: [0.3, 3], armSwing: [0, 2],
+  bodyTurn: [0, 2], bodyMood: [0, 2], bodyGesture: [0, 1.5], bodyLag: [0.3, 3], gazeTurn: [0, 2], gazeWander: [0, 1.5], armSwing: [0, 2],
   gazeAuto: [0, 1], gazeX: [0, 4], gazeY: [0, 4], eyeSphere: [0, 2], pupilSize: [-1, 1], pupilExpression: [0, 2], pupilFollow: [0, 1.5],
   highlightFollow: [0, 1.5], highlightX: [-1, 1], highlightY: [-1, 1], highlightOpacity: [0, 1], lidFollow: [0, 2], halfGaze: [0, 1],
   mouthMode: [0, 4], mouthAttack: [0, 0.3], mouthRelease: [0, 0.3], mouthNoise: [0, 0.2], mouthSmile: [0, 1], mouthCorner: [0, 2], mouthWidth: [0.6, 1.4], jawFollow: [0, 2],
+  speechStyle: [0, 1], cameraSmile: [0, 1.5], faceOrder: [0, 2],
   hairTilt: [0, 1], hairSway: [0, 3], hairCommon: [0, 2], hairLocal: [0, 2], hairRoot: [0, 0.9],
 };
 

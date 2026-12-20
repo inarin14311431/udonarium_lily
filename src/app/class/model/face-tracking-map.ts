@@ -21,6 +21,9 @@ const TUNE = {
   headYawLimit: 35,
   headPitchLimit: 25,
   headRollLimit: 25,
+  smile: [0.15, 0.55], // 笑顔: この値から始まり、さらにこの幅で最大
+  frown: [0.12, 0.5],
+  wide: [0.15, 0.5],   // 目の見開き
   // 前の値に対して新しい値を混ぜる割合(小さいほどなめらか)
   smooth: { blink: 0.75, mouth: 0.65, brow: 0.35, eye: 0.5, head: 0.4 },
 };
@@ -66,6 +69,9 @@ export function toFaceMotion(reading: FaceReading, baseline: FaceReading): FaceM
   let ih = clamp(both('mouthSmile') + both('mouthStretch') - 0.3) * 0.8 * (1 - open) * (1 - ou);
   let aa = clamp(open - oh - ee);
 
+  // 口角と目の見開き(2Dの顔だけが使う。puppet-expression.ts の TRACKED_NAMES)
+  let beyond = (amount: number, [from, width]: number[]) => clamp((amount - from) / width);
+
   // 眉
   let inner = value('browInnerUp');
   let outer = both('browOuterUp');
@@ -86,6 +92,10 @@ export function toFaceMotion(reading: FaceReading, baseline: FaceReading): FaceM
       brow_surprised: clamp((inner + outer) / 2 * 1.6 - 0.1),
       brow_angry: clamp(both('browDown') * 1.8 - 0.15),
       brow_sad: clamp((inner - outer) * 1.8 - 0.15),
+      track_smile_L: beyond(value('mouthSmileLeft'), TUNE.smile),
+      track_smile_R: beyond(value('mouthSmileRight'), TUNE.smile),
+      track_frown: beyond(both('mouthFrown'), TUNE.frown),
+      track_wide: beyond(both('eyeWide'), TUNE.wide),
     },
     eyeYaw: (eye.yaw - neutralEye.yaw) * TUNE.eyeYawRange,
     eyePitch: (eye.pitch - neutralEye.pitch) * TUNE.eyePitchRange,

@@ -94,15 +94,16 @@ export class Body {
     this.hem = 0;
   }
 
+  // look: 視線につられて向く角度(度。puppet-gaze.ts)。
   // head: 首の向き(度。右・下・時計回りが正)。mood・gesture: 足す姿勢
-  step(delta: number, s: BodySettings, head: { yaw: number, pitch: number, roll: number }, mood: BodyPose, gesture: Partial<BodyPose>) {
+  step(delta: number, s: BodySettings, head: { yaw: number, pitch: number, roll: number }, mood: BodyPose, gesture: Partial<BodyPose>, look = { yaw: 0, pitch: 0 }) {
     let dt = Number.isFinite(delta) ? Math.min(0.1, Math.max(0, delta)) : 0.033;
     let count = Math.max(1, Math.ceil(dt * 120 - 1e-6)), h = dt / count, slow = h / Math.max(0.2, s.bodyLag);
     let finite = (value: number) => Number.isFinite(value) ? value : 0;
     for (let i = 0; i < count; i++) {
-      this.turns.step(finite(head.yaw) * 0.5 * s.bodyTurn, slow);
-      this.tilts.step((finite(head.roll) * 0.3 + finite(head.yaw) * 0.06) * s.bodyTurn, slow);
-      this.bows.step(finite(head.pitch) * 0.025 * s.bodyTurn, slow);
+      this.turns.step(finite(head.yaw) * 0.5 * s.bodyTurn + look.yaw, slow);
+      this.tilts.step((finite(head.roll) * 0.3 + finite(head.yaw) * 0.06) * s.bodyTurn + look.yaw * 0.28, slow);
+      this.bows.step(finite(head.pitch) * 0.025 * s.bodyTurn + look.pitch * 0.06, slow);
       for (let key of BODY_KEYS) {
         this.moods[key].step(finite(mood?.[key]) * s.bodyMood, h);
         this.acts[key].step(finite(gesture?.[key]) * s.bodyGesture, h);
@@ -117,7 +118,7 @@ export class Body {
     this.hem = this.hems.at - now.twist;
     limitBody(now);
     // 止まったら、ちょうど 0 にする(しぐさの後に、元の絵と同じに戻す)
-    let goal = s.bodyTurn && (head.yaw || head.pitch || head.roll) || BODY_KEYS.some(key => mood?.[key] && s.bodyMood || gesture?.[key]);
+    let goal = look.yaw || look.pitch || s.bodyTurn && (head.yaw || head.pitch || head.roll) || BODY_KEYS.some(key => mood?.[key] && s.bodyMood || gesture?.[key]);
     if (!goal && Math.abs(this.hem) < 0.004 && BODY_KEYS.every(key => Math.abs(now[key]) < 0.002)) this.reset();
   }
 }

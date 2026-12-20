@@ -66,6 +66,15 @@ const COMPARE: { [mode: string]: { label: string, study: Switches }[] } = {
     { label: '首の向きについてくるだけ', study: { bodyMood: 0 } },
     { label: '表情の姿勢も(いまの設定)', study: {} },
   ],
+  speech: [
+    { label: 'いままで', study: { speechStyle: 0, cameraSmile: 0, faceOrder: 0 } },
+    { label: '話しても表情を残す(自然)', study: { speechStyle: 0.75, cameraSmile: 1, faceOrder: 1 } },
+  ],
+  look: [
+    { label: '目だけ動く', study: { gazeTurn: 0 } },
+    { label: 'ひかえめについてくる', study: { gazeTurn: 0.6 } },
+    { label: '自然についてくる', study: { gazeTurn: 1 } },
+  ],
   hop: [
     { label: '全身が同時に上下', study: { hopSway: 0, hopLead: 0 } },
     { label: '腰→胸→頭と遅れて上下', study: { hopSway: 0 } },
@@ -105,6 +114,22 @@ const BODY_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
 const BODY_CONTROLS: [keyof PuppetTuning, string, number][] = [
   ['bodyTurn', '首の向きについてくる', 0.1], ['bodyMood', '表情に合わせた姿勢', 0.1], ['bodyGesture', 'しぐさの大きさ', 0.1], ['bodyLag', '体の遅れ', 0.1],
   ['armSwing', '腕の揺れ(腕を分けた絵だけ)', 0.1]];
+// 表情と口、視線についてくる動き(E14)
+const FACE_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
+  'なし': { speechStyle: 0, cameraSmile: 0, faceOrder: 0 },
+  '自然': { speechStyle: 0.75, cameraSmile: 1, faceOrder: 1 },
+  'しっかり': { speechStyle: 1, cameraSmile: 1.4, faceOrder: 1.5 },
+};
+const FACE_CONTROLS: [keyof PuppetTuning, string, number][] = [
+  ['speechStyle', '話していても口元の表情を残す', 0.05], ['cameraSmile', 'カメラの笑顔・への字を伝える', 0.1], ['faceOrder', '目→眉→口→赤みの順にずらす', 0.1]];
+const GAZE_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
+  'なし': { gazeTurn: 0, gazeWander: 0 },
+  'ひかえめ': { gazeTurn: 0.6, gazeWander: 0.6 },
+  '自然': { gazeTurn: 1, gazeWander: 1 },
+  'しっかり': { gazeTurn: 1.5, gazeWander: 1 },
+};
+const GAZE_CONTROLS: [keyof PuppetTuning, string, number][] = [
+  ['gazeTurn', '顔と体がついてくる強さ', 0.1], ['gazeWander', '待機中に目が動く大きさ', 0.1]];
 const HOP_CONTROLS: [keyof PuppetTuning, string, number][] = [
   ['hopBeat', '拍で沈む深さ', 0.5], ['hopPace', '弾む速さ(1秒に何回)', 0.05], ['hopReact', '話し始め・表情の変化ではねる大きさ', 1],
   ['hopSway', '左右に体重を移す(度)', 0.1], ['hopLead', '胸と頭の遅れ', 0.1],
@@ -252,12 +277,12 @@ export class Study {
   }
 
   private buildHop() {
-    for (let [box, presets] of [['hoppresets', HOP_PRESETS], ['bodypresets', BODY_PRESETS]] as [string, { [label: string]: Partial<PuppetTuning> }][]) for (let [label, values] of Object.entries(presets)) {
+    for (let [box, presets] of [['hoppresets', HOP_PRESETS], ['bodypresets', BODY_PRESETS], ['facepresets', FACE_PRESETS], ['gazepresets', GAZE_PRESETS]] as [string, { [label: string]: Partial<PuppetTuning> }][]) for (let [label, values] of Object.entries(presets)) {
       let button = Object.assign(document.createElement('button'), { textContent: label });
       button.onclick = () => this.patchTuning(values);
       $(box).append(button);
     }
-    for (let [box, controls] of [['hopcontrols', HOP_CONTROLS], ['bodycontrols', BODY_CONTROLS]] as [string, [keyof PuppetTuning, string, number][]][]) for (let [key, label, step] of controls) {
+    for (let [box, controls] of [['hopcontrols', HOP_CONTROLS], ['bodycontrols', BODY_CONTROLS], ['facecontrols', FACE_CONTROLS], ['gazecontrols', GAZE_CONTROLS]] as [string, [keyof PuppetTuning, string, number][]][]) for (let [key, label, step] of controls) {
       let row = Object.assign(document.createElement('label'), { className: 'row' }), [min, max] = TUNING_RANGE[key];
       let input = Object.assign(document.createElement('input'), { id: 'tune-' + key, type: 'range', min: String(min), max: String(max), step: String(step) });
       input.oninput = () => this.patchTuning({ [key]: Number(input.value) });

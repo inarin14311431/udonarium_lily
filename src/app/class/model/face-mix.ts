@@ -14,13 +14,14 @@ export function mixTracked(
   motion: FaceMotion,
   has: (name: string) => boolean,
   blocking: (name: string) => Blocking,
+  keepMouth = false, // 口を開けても、手動の口の形を弱めない(2Dの顔で、描画側が口角と開きを分けて扱うとき)
 ): { manual: { [name: string]: number }, motion: FaceMotion } {
   let names = Object.keys(manual);
   let eyesClosed = closesEyes(names);
   let blinkLeft = eyesClosed ? 0 : motion.blinkLeft;
   let blinkRight = eyesClosed ? 0 : motion.blinkRight;
   let blink = Math.max(blinkLeft, blinkRight);
-  let mouth = Math.min(1, VOWELS.reduce((sum, name) => sum + (motion.expressions[name] || 0), 0));
+  let mouth = keepMouth ? 0 : Math.min(1, VOWELS.reduce((sum, name) => sum + (motion.expressions[name] || 0), 0));
 
   let result: { [name: string]: number } = {};
   let add = (name: string, weight: number) => result[name] = Math.min(1, (result[name] || 0) + weight);

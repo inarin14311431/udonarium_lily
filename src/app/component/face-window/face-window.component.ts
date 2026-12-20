@@ -403,7 +403,7 @@ export class FaceWindowComponent implements OnInit, AfterViewInit, OnDestroy {
         // 形のない blink_smile_eye / shy_eye などに分解されて消えてしまう)
         ({ manual, motion } = mixTracked(manual, motion,
           name => hasPuppetShape(name),
-          () => ({ blink: true, mouth: true })));
+          () => ({ blink: true, mouth: true }), 0 < renderer.study.speechStyle));
       }
       renderer.draw(canvas, motion, { zoom: this.zoom / 100, time: time, delta: delta }, manual);
       return;

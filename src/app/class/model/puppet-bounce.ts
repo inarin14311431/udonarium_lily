@@ -51,6 +51,7 @@ export class Follower {
     this.speed += (w * w * (to - this.at) - 2 * this.z * w * this.speed) * h;
     this.at += this.speed * h;
   }
+  still(limit: number): boolean { return Math.abs(this.at) < limit && Math.abs(this.speed) < limit * 10; }
   reset() { this.at = this.speed = 0; }
 }
 

@@ -1,7 +1,7 @@
 // 2Dの顔の試験ページ。ユドナリウム本体と同じ描画エンジン(puppet-renderer)で、PSD や .p2d を手軽に試す。
 // PSD はこのブラウザの中で変換するだけで、どこにも送らない。
 import { IdleMotion, FaceMotion, PoseBlend } from '../../src/app/class/model/face-motion';
-import { puppetExpressions } from '../../src/app/class/model/puppet-expression';
+import { puppetExpressions, TRACKED_NAMES } from '../../src/app/class/model/puppet-expression';
 import { expressionLabel, isPresetSelected, listPresets, selectedPose, toggleExpression, togglePreset } from '../../src/app/class/model/face-expression';
 import { exposureSheet, findExposures } from './exposure';
 import { HEAD_GESTURES, withGesture } from '../../src/app/class/model/head-gesture-data';
@@ -96,6 +96,10 @@ const SLIDERS: [string, string, number, number, number][] = [
   ['ou', '口 う', 0, 1, 0],
   ['ee', '口 え', 0, 1, 0],
   ['oh', '口 お', 0, 1, 0],
+  ['track_smile_L', 'カメラの笑顔 本人の左', 0, 1, 0],
+  ['track_smile_R', 'カメラの笑顔 本人の右', 0, 1, 0],
+  ['track_frown', 'カメラのへの字', 0, 1, 0],
+  ['track_wide', 'カメラの目の見開き', 0, 1, 0],
 ];
 const values: { [id: string]: number } = {};
 
@@ -352,7 +356,7 @@ function frame(now: number) {
   let time = now / 1000;
   let motion: FaceMotion = {
     blinkLeft: values.blinkLeft, blinkRight: values.blinkRight,
-    expressions: { aa: values.aa, ih: values.ih, ou: values.ou, ee: values.ee, oh: values.oh },
+    expressions: { aa: values.aa, ih: values.ih, ou: values.ou, ee: values.ee, oh: values.oh, ...Object.fromEntries(TRACKED_NAMES.map(name => [name, values[name]])) },
     eyeYaw: values.eyeYaw, eyePitch: values.eyePitch,
     headYaw: values.headYaw, headPitch: values.headPitch, headRoll: values.headRoll,
   };
@@ -362,6 +366,7 @@ function frame(now: number) {
     let wiggle = idle.next(time, true, !!selectedPose(Object.keys(manual), available)?.calm);
     motion.blinkLeft = Math.max(motion.blinkLeft, wiggle.blinkLeft);
     motion.blinkRight = Math.max(motion.blinkRight, wiggle.blinkRight);
+    motion.idle = wiggle.idle;
     motion.headYaw += wiggle.headYaw; motion.headPitch += wiggle.headPitch; motion.headRoll += wiggle.headRoll;
   }
   if (!still && ($('follow') as HTMLInputElement).checked && pointer.inside) {

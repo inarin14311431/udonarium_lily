@@ -7,7 +7,8 @@
 // 閉じ目や口の形の絵がなくても動く。動きは VRM と同じ FaceMotion で受け取る。
 // 手動で選んだ表情は、口角・眉の角度・目の細めと三日月・頬の赤みとして重ねる(puppet-expression.ts)。
 import { FaceMotion } from './face-motion';
-import { emptyShape, expressionShape, ExpressionShape } from './puppet-expression';
+import { emptyShape, expressionShape, ExpressionShape, shapePace, speakingShape, withoutSmile } from './puppet-expression';
+import { GazeFollow } from './puppet-gaze';
 import { defaultGroup, Puppet, PuppetConfig, PuppetBone, PuppetLabSettings, PuppetLayer, PuppetMarks, PuppetRole, PuppetSide } from './puppet-format';
 import { Mesh, PuppetGL, PuppetWindow } from './puppet-gl';
 import { EyeShape, gazeTravel, inspectEye, lidOpen, pupilScale, rollEye, Travel } from './puppet-eye';
@@ -335,6 +336,9 @@ export class PuppetRenderer {
   private yawSpeed = 0;
   private lastPitch: number = null;
   private pitchSpeed = 0;
+  private chosenCorner = 1;         // 手動の表情だけの口角。カメラの微笑みでは、原画の(開いた)笑顔の口にせず、閉じたまま口角を上げる
+  private speaking = 0;             // 話しているか(0〜1)。speechStyle を使うときだけ
+  private gaze = new GazeFollow();  // 視線についてくる頭と体
   private shape: ExpressionShape = emptyShape(); // 表情は急に切り替えず、少し遅れて追いつく
   private config: PuppetConfig;
   private depthTable: { [role: string]: { z: number, bulge: number } };
@@ -596,13 +600,30 @@ export class PuppetRenderer {
     this.padSeams();
     if (this.generation !== gl.generation) this.upload(gl);
 
-    let goal = expressionShape(manual, motion?.expressions);
+    let tune = this.study;
+    if (tune.cameraSmile && motion) motion = { ...motion, expressions: withoutSmile(motion.expressions, tune.cameraSmile) };
+    let goal = expressionShape(manual, motion?.expressions, tune.cameraSmile);
+    this.chosenCorner = tune.cameraSmile ? expressionShape(manual).corner : 1;
     // delta が NaN だと rate も NaN になり、表情が二度と動かなくなるので有限な値に直す
     let delta = Number.isFinite(view.delta) ? Math.min(0.1, Math.max(0.001, view.delta)) : 0.033;
     let rate = 1 - Math.exp(-delta / 0.09);
+    if (tune.speechStyle) {
+      // 音節の切れ目で口元がちらつかないよう、話し終えてから少しの間は「話している」とみなす
+      let voice = Math.max(0, ...['aa', 'ih', 'ou', 'ee', 'oh'].map(name => motion?.expressions?.[name] || 0));
+      this.speaking = follow(this.speaking, 0.08 < voice ? 1 : 0, delta, 0.06, 0.35, 0);
+      if (this.speaking < 0.001) this.speaking = 0;
+      goal = speakingShape(goal, this.speaking, tune.speechStyle);
+    } else this.speaking = 0;
     for (let key of Object.keys(this.shape) as (keyof ExpressionShape)[]) {
       if (!Number.isFinite(this.shape[key])) this.shape[key] = goal[key]; // 壊れていたら目標へ戻す
-      else this.shape[key] += (goal[key] - this.shape[key]) * rate;
+      else this.shape[key] += (goal[key] - this.shape[key]) * (tune.faceOrder ? 1 - Math.exp(-delta / shapePace(key, tune.faceOrder)) : rate);
+    }
+    // 視線につられて、頭と体が遅れて向く(puppet-gaze.ts)
+    if (view.time && !view.reference) this.gaze.step(delta, tune, { yaw: motion?.eyeYaw || 0, pitch: motion?.eyePitch || 0 }, motion?.idle || 0);
+    else this.gaze.reset();
+    if (motion && (tune.gazeTurn || tune.gazeWander)) {
+      let g = this.gaze;
+      motion = { ...motion, eyeYaw: motion.eyeYaw + g.eyeYaw, eyePitch: motion.eyePitch + g.eyePitch, headYaw: motion.headYaw + g.headYaw, headPitch: motion.headPitch + g.headPitch };
     }
     let m = this.now = toParameters(motion, this.shape);
     let limited = (angle: number, full: number, max: number, limit: number) =>
@@ -1200,12 +1221,12 @@ export class PuppetRenderer {
   // 1コマごとに進める。頭は、体の傾きを少し打ち消して起こす
   private posing(m: Parameters, motion: FaceMotion, view: PuppetView, manual: { [name: string]: number }) {
     let s = this.study, b = this.body;
-    if (!this.heldBody && (!view.time || view.reference || !s.bodyTurn && !s.bodyMood && !motion?.body && !b.moving)) { b.reset(); return; }
+    if (!this.heldBody && (!view.time || view.reference || !s.bodyTurn && !s.bodyMood && !s.gazeTurn && !motion?.body && !b.moving)) { b.reset(); return; }
     let top = this.neck.y + this.neck.h, bottom = this.whole.y + this.whole.h, wide = this.headBounds.w;
     this.bodyFrame = { cx: this.neck.x + this.neck.w / 2, jaw: this.jaw, top: top, pelvis: Math.max(top + 0.5 * wide, Math.min(bottom, top + 1.9 * wide)), bottom: bottom, wide: wide, unit: this.unit };
     if (this.heldBody) { b.reset(); Object.assign(b.now, emptyBody(), this.heldBody); return; }
     let head = { yaw: m.yaw * this.yawMax * DEGREE, pitch: m.pitch * this.pitchMax * DEGREE, roll: m.roll * DEGREE };
-    b.step(view.delta, s, head, moodPose(manual, view.time), motion?.body);
+    b.step(view.delta, s, head, moodPose(manual, view.time), motion?.body, { yaw: this.gaze.bodyYaw, pitch: this.gaze.bodyPitch });
     m.roll -= b.now.lean * 0.45 / DEGREE;
   }
 
@@ -1819,13 +1840,14 @@ export class PuppetRenderer {
     mix.quiet = 0.08 < Math.max(spoken, open) ? 0 : mix.quiet + dt;
     let talking = mix.quiet < 0.5 ? 1 : 0;
     mix.talk = follow(mix.talk, talking, dt, 0.05, 0.2, 0);
-    mix.smile = follow(mix.smile, smooth((corner - 0.35) / 0.25), dt, 0.07, 0.07, 0); // 表情を替えたときに、口だけが先に跳ばないようにする
+    mix.smile = follow(mix.smile, smooth((Math.min(corner, this.chosenCorner) - 0.35) / 0.25), dt, 0.07, 0.07, 0); // 表情を替えたときに、口だけが先に跳ばないようにする
     let smile = tune.mouthSmile * mix.smile * (1 - mix.talk);
     let weights = mouthWeights(mix.keys, { aa: now.aa, ih: now.ih, ou: now.ou, ee: now.ee, oh: now.oh, open: open, smile: smile, form: corner * tune.mouthCorner });
     // 表情用に描いた絵(への字など)を使っている分は、口角の変形を減らす
     let drawn = 0, resting = smileKey(mix.keys);
     for (let [key, weight] of weights) if (key.form || key === resting) drawn += weight;
     let bend = corner * tune.mouthCorner * (1 - Math.min(1, drawn));
+    if (0 < bend) bend *= 1 + tune.speechStyle * this.speaking; // 開いた口では、上げた口角が見えにくい
     let shape = curveShape(bendShape(blendShape(weights), bend, Math.max(0.4, (1 + m.mouthWide) * tune.mouthWidth), this.unit), m.peak, m.wave, this.unit, m.side);
     return { weights: weights, shape: shape, open: Math.min(1.2, Math.max(0, (shape.gap - mix.rest) / (mix.largest - mix.rest))) };
   }

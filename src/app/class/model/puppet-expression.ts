@@ -19,6 +19,9 @@ export function puppetExpressions(): ExpressionInfo[] {
   return listExpressions(PUPPET_EXPRESSION_NAMES.map(name => ({ expressionName: name, isBinary: false })));
 }
 
+// カメラから読み取る、手動の表情には無い値(face-tracking-map.ts)。左右は本人から見た側。ボタンには出さない
+export const TRACKED_NAMES = ['track_smile_L', 'track_smile_R', 'track_frown', 'track_wide'];
+
 // 表情が顔の形に与える量。無指定なら全部 0 で、従来の描画と変わらない
 export interface ExpressionShape {
   corner: number;     // 口角。正で上がる(笑顔)、負で下がる。-1〜1
@@ -93,7 +96,7 @@ const SHAPES: { [name: string]: Partial<ExpressionShape> } = {
 
 // その名前の形があるか。カメラ併用時の部品分解で、形のない部品名(blink_smile_eye など)に化けないように使う
 export function hasPuppetShape(name: string): boolean {
-  return name in SHAPES || TOON_NAMES.includes(name);
+  return name in SHAPES || TOON_NAMES.includes(name) || TRACKED_NAMES.includes(name);
 }
 
 const LIMITS: { [key in keyof ExpressionShape]: [number, number] } = {
@@ -106,6 +109,7 @@ const LIMITS: { [key in keyof ExpressionShape]: [number, number] } = {
 export function expressionShape(
   manual: { [name: string]: number },
   tracked: { [name: string]: number } = {},
+  cameraSmile = 0, // カメラの笑顔・への字・見開きを使う強さ
 ): ExpressionShape {
   let shape = emptyShape();
   let add = (name: string, weight: number) => {
@@ -123,9 +127,54 @@ export function expressionShape(
       if (Number.isFinite(weight)) shape.browAngle += (SHAPES[name].browAngle || 0) * Math.min(1, Math.max(0, weight));
     }
   }
+  if (cameraSmile) addTracked(shape, manual || {}, tracked || {}, cameraSmile);
   for (let key of Object.keys(shape) as (keyof ExpressionShape)[]) {
     let [min, max] = LIMITS[key];
     shape[key] = Number.isFinite(shape[key]) ? Math.min(max, Math.max(min, shape[key])) : 0;
   }
   return shape;
+}
+
+// カメラの笑顔・への字・見開き。手動で口(目)の形を選んでいるときは、そちらを優先する
+function addTracked(shape: ExpressionShape, manual: { [name: string]: number }, tracked: { [name: string]: number }, strength: number) {
+  let value = (name: string) => Number.isFinite(tracked[name]) ? Math.min(1, Math.max(0, tracked[name])) * strength : 0;
+  let chosen = Object.keys(manual).filter(name => 0 < manual[name]);
+  let picks = (keys: (keyof ExpressionShape)[]) => chosen.some(name => keys.some(key => SHAPES[name]?.[key]));
+  if (!picks(['corner', 'peak', 'wave', 'side']) && !chosen.some(name => /^toon_.*_mouth$/.test(name))) {
+    let left = value('track_smile_L'), right = value('track_smile_R'), both = Math.min(left, right), frown = value('track_frown') * (1 - Math.min(1, both));
+    shape.corner += both * 0.9 - frown * 0.8;
+    shape.side += (left - right) * 0.9; // 本人の左の口角は、向かって右
+    shape.mouthWide += both * 0.06;
+    shape.cheek += both * 0.45;
+    if (!picks(['narrowL', 'narrowR', 'closeL', 'closeR'])) {
+      shape.narrowL += both * 0.2; shape.narrowR += both * 0.2;
+      shape.arcL += both * 0.35; shape.arcR += both * 0.35;
+    }
+  }
+  if (!picks(['narrowL', 'narrowR', 'closeL', 'closeR'])) {
+    let wide = value('track_wide') * 0.5;
+    shape.narrowL -= wide; shape.narrowR -= wide;
+  }
+}
+
+// 黙って笑うと「い」の値も上がる。笑顔として使う分は、口の開きから除く
+export function withoutSmile(expressions: { [name: string]: number }, cameraSmile: number): { [name: string]: number } {
+  let smile = Math.max(expressions?.['track_smile_L'] || 0, expressions?.['track_smile_R'] || 0) * Math.min(1, cameraSmile);
+  return 0 < smile && expressions['ih'] ? { ...expressions, ih: Math.max(0, expressions['ih'] - 0.5 * smile) } : expressions;
+}
+
+// 話している間の形。口の開きと閉じた口だけの形は声に任せ、口角と幅は keep の割合だけ残す
+export function speakingShape(shape: ExpressionShape, speaking: number, keep: number): ExpressionShape {
+  if (!(0 < speaking)) return shape;
+  let open = 1 - Math.min(1, speaking), style = 1 - Math.min(1, speaking) * (1 - keep);
+  return {
+    ...shape, mouthOpen: shape.mouthOpen * open, peak: shape.peak * open, wave: shape.wave * open,
+    corner: shape.corner * style, side: shape.side * style, mouthWide: shape.mouthWide * style,
+  };
+}
+
+// 表情が変わるときの、部位ごとの速さ(秒)。order を上げるほど、目が先に、口と頬の赤みが後になる
+const PACE: { [key in keyof ExpressionShape]?: number } = { browUp: -0.15, browAngle: -0.15, corner: 0.5, peak: 0.5, wave: 0.5, side: 0.5, mouthWide: 0.5, mouthOpen: 0.5, cheek: 0.9, blush: 3 };
+export function shapePace(key: keyof ExpressionShape, order: number): number {
+  return 0.09 * (1 + order * (PACE[key] ?? -0.4));
 }

@@ -147,6 +147,14 @@
     <div id="bodycontrols"></div>
     <div class="hint">しぐさ(押すと一度だけ動きます。「なし」のままでも使えます)</div>
     <div class="bar" id="bodygestures"></div>
+    <h2>視線についてくる動き</h2>
+    <div class="help">目が先に動き、顔、体の順に少し遅れて同じ方へ向きます。待機中は、ときどき横へ目をやります。「自然」を選び、「目線」のつまみを動かして見てください</div>
+    <div class="bar" id="gazepresets"></div>
+    <div id="gazecontrols"></div>
+    <h2>表情と口のつながり</h2>
+    <div class="help">話している間も笑顔の口元を残し、表情は目から順に変わります。カメラを使うと、笑顔・への字・目の見開きも伝わります。下の「カメラの〜」のつまみで、カメラなしでも試せます</div>
+    <div class="bar" id="facepresets"></div>
+    <div id="facecontrols"></div>
     <h2>首・目・口</h2>
     <div id="sliders"></div>
     <div class="bar" style="margin-top:6px"><div id="gestures"></div><button id="reset">全部もとに戻す</button></div>
@@ -320,7 +328,7 @@
     <label><input id="kf1tris" type="checkbox"> 形状キーの検査用の三角形(裏返りは赤)</label>
     <h2>並べて比べる</h2>
     <label><input id="compare" type="checkbox"> 3 つの状態を、同じ動きで並べる</label>
-    <select id="comparemode"><option value="e10">頭の向き: A 標準・B 形状キー・C 形状キー＋奥行き</option><option value="kf1">KF1: 現行・形状キー・髪合わせ</option><option value="kf1b">KF1: E8・改修(耳C)・改修(耳D)</option><option value="kf1ear">KF1 の耳: B・C・D</option><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="hop">全身の弾み: 同時・遅れ・体重移動</option><option value="body">体の動き: なし・首についてくる・表情の姿勢</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
+    <select id="comparemode"><option value="e10">頭の向き: A 標準・B 形状キー・C 形状キー＋奥行き</option><option value="kf1">KF1: 現行・形状キー・髪合わせ</option><option value="kf1b">KF1: E8・改修(耳C)・改修(耳D)</option><option value="kf1ear">KF1 の耳: B・C・D</option><option value="mouth">口: 切り替え・曲線・連続(E7)</option><option value="mouthways">口: つなぎ方の比較</option><option value="e6">E5 までといまの設定</option><option value="hop">全身の弾み: 同時・遅れ・体重移動</option><option value="body">体の動き: なし・首についてくる・表情の姿勢</option><option value="look">視線についてくる動き: 目だけ・ひかえめ・自然</option><option value="speech">話しているときの表情: いままで・残す</option><option value="gaze">視線の動き</option><option value="hair">髪の共通と個別</option><option value="range">可動範囲と影</option><option value="material">補正と視点別素材</option></select>
   </section>
 
   <!-- 口 -->

@@ -12,6 +12,7 @@ export interface FaceMotion {
   headYaw: number;    // 度。正は画面の右向き
   headPitch: number;  // 度。正は下向き
   headRoll: number;   // 度。正は時計回り
+  idle?: number;      // 待機の動きの割合。カメラで動かしているときは無し(2Dの顔の、待機中の目の動きに使う)
   body?: Partial<BodyPose>; // しぐさが足す体の姿勢(2Dの顔だけが使う)
 }
 
@@ -78,6 +79,7 @@ export class IdleMotion {
       headYaw: Math.sin(time * 0.43) * 1.2 * sway,
       headPitch: Math.sin(time * 0.61) * 0.7 * sway,
       headRoll: Math.sin(time * 0.29) * 0.6 * sway,
+      idle: calm ? 0.35 : 1,
     };
   }
 }

@@ -149,7 +149,14 @@ export function bendBody(f: BodyFrame, b: BodyPose, hem: number, x: number, y: n
     // 首の付け根の高さでの動きの割合。芯の流れがあれば、首から胸へ急に増えずに、なだらかにつながる
     let root = 0.22 + 0.4 * Math.min(1, flow);
     let height = y < f.top ? root * smooth((y - f.jaw) / Math.max(1, f.top - f.jaw)) : root + (1 - root) * smooth((y - f.top) / (0.6 * f.wide));
-    out[0] += 0.62 * f.wide * round * height * front * Math.sin(angle) - dx * (1 - Math.cos(angle)) * Math.min(1, 1.15 * f.wide / Math.max(1, aside));
+    let old = 0.62 * f.wide * round * height * front * Math.sin(angle) - dx * (1 - Math.cos(angle)) * Math.min(1, 1.15 * f.wide / Math.max(1, aside));
+    if (0 < flow) {
+      // 円柱の回転(E27): 胴を半径 R の筒とみて、前の面の点を筒の上で回す。近い側は広がり、遠い側は縮み、輪郭は動かない
+      let radius = 1.15 * f.wide, phi = Math.asin(Math.max(-1, Math.min(1, dx / radius)));
+      let moved = aside < radius ? radius * Math.sin(phi + 0.6 * angle * Math.cos(phi)) - dx : 0;
+      let mixed = Math.min(1, flow);
+      out[0] += mixed * moved * height * front + (1 - mixed) * old;
+    } else out[0] += old;
   }
 
   // お辞儀: 上体を短く見せ、近づく分だけ少し大きくする。肩から上は形を変えずに下げる

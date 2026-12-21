@@ -112,4 +112,19 @@ describe('体の曲げ方', () => {
     // 腰は動かない
     expect(Math.abs(move(1, 1000))).toBeLessThan(0.001);
   });
+
+  it('円柱のひねり(E27): 輪郭は動かず、近い側は広がり遠い側は縮み、網目は裏返らない', () => {
+    let at = (twist: number, x: number, y = 700) => { let out = [x, y]; bendBody(frame, { ...emptyBody(), twist }, 0, x, y, 1, out, 1); return out[0]; };
+    let edge = 500 + 1.15 * 265;
+    expect(at(12, edge)).toBeCloseTo(edge, 3); // 筒の端(輪郭)は動かない
+    expect(at(12, edge + 80)).toBeCloseTo(edge + 80, 3); // 外の腕などは動かない
+    // 右へ回すと、中心は右へ動き、左側(こちらを向いてくる側)の間隔は広がり、右側(奥へ行く側)は縮む
+    let right = at(12, 600) - at(12, 500), left = at(12, 500) - at(12, 400);
+    expect(at(12, 500)).toBeGreaterThan(505);
+    expect(left).toBeGreaterThan(right);
+    for (let twist of [15, -15]) for (let y = 520; y < 1000; y += 10) for (let x = 200; x < 800; x += 10) {
+      let a = at(twist, x, y), b = at(twist, x + 10, y);
+      expect(b - a).withContext(`${twist},${x},${y}`).toBeGreaterThan(2);
+    }
+  });
 });

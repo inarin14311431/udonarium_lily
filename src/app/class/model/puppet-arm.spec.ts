@@ -206,6 +206,12 @@ describe('上げた上腕の絵がある手のポーズ(E18)', () => {
     let hang = { raise: 0, fold: 1 }, elbow = move('wave_sleeve_L', [338, 1223], hang), cuff = move('wave_sleeve_L', [370, 774], hang);
     expect(Math.hypot(elbow[0] - 657, elbow[1] - 1419)).toBeLessThan(20); // 普通の腕の肘の位置
     expect(Math.abs(bearing(elbow, cuff) - bearing([657, 1419], [649, 1986]))).toBeLessThan(3); // 普通の前腕と同じ向き(真下)
+    // 肘のなめらかな曲げ(E19): 上腕側の点は肘で曲がらず、前腕側の点は全部曲がり、肘の近くは途中まで曲がる
+    let bent = (p: number[]) => { let out = [...p]; bendArm(hands.get(all.find(item => item.name === 'wave_sleeve_L')), { upper: 0, lower: 0, raise: 1, fold: 1 }, p[0], p[1], out); return Math.atan2(out[0] - 338, -(out[1] - 1223)) - Math.atan2(p[0] - 338, -(p[1] - 1223)); };
+    let far = bent([338 + 0.834 * 300, 1223 - 0.552 * 300]), near = bent([338 + 0.834 * 20 - 0.5 * 20, 1223 - 0.552 * 20 - 20]), tip = bent([370, 774]);
+    expect(Math.abs(far)).toBeLessThan(0.05); // 上腕の上の点
+    expect(Math.abs(tip)).toBeGreaterThan(2); // 前腕の先の点(約 133° を曲げる)
+    expect(Math.abs(near)).toBeLessThan(Math.abs(tip) * 0.9); // 肘の近くは、途中まで
     // 部品のつなぎ目は、どの組み合わせでも離れない
     let angles = { raise: 0.6, fold: 0.4, swing: 10, wrist: 20 };
     for (let [a, b, p] of [['wave_hand_L', 'wave_cuff_L', [370, 727]], ['wave_cuff_L', 'wave_sleeve_L', [370, 774]], ['wave_sleeve_L', 'wave_elbow_L', [338, 1223]], ['wave_elbow_L', 'arm_upper_L__wave', [338, 1223]]] as [string, string, number[]][]) {

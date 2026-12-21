@@ -230,12 +230,13 @@ describe('手を振る動き: 上げた上腕の絵(E18)', () => {
   const hand = HEAD_GESTURES.find(item => item.id === 'wave').hand;
   it('肩から上がり(行き過ぎて戻る)、少し遅れて前腕が立ち、終わりに下がった腕へ戻る', () => {
     expect(hand(0).raise).toBeCloseTo(0, 6);
-    expect(hand(0.2).fold).toBeGreaterThan(0.9);
+    expect(hand(0.2).fold).toBeGreaterThan(0.8);
     let peak = Math.max(...Array.from({ length: 40 }, (_, i) => hand(0.2 + i * 0.015).raise));
     expect(peak).toBeGreaterThan(1); expect(peak).toBeLessThan(1.12); // 約 7% 行き過ぎる
-    // 前腕が立つのは、腕が上がり始めたあと
+    // 肘は、腕が上がる半分までに曲がっている(肘が伸びたまま腕が横へ突き出ない)
     let firstBelow = (key: 'raise' | 'fold', level: number) => { for (let t = 0.1; t < 1; t += 0.01) if ((key === 'raise' ? hand(t).raise > level : hand(t).fold < level)) return t; };
-    expect(firstBelow('fold', 0.5)).toBeGreaterThan(firstBelow('raise', 0.5));
+    expect(firstBelow('fold', 0.5)).toBeLessThanOrEqual(firstBelow('raise', 0.5));
+    expect(hand(2.99 + 0.1).fold).toBeLessThan(0.3); // 下ろすときは、腕が下がってから肘が伸びる
     expect(Math.abs(hand(1.8).raise - 1)).toBeLessThan(0.05); expect(Math.abs(hand(1.8).fold)).toBeLessThan(0.1);
     let end = hand(3.69); expect(end.raise).toBeCloseTo(0, 1); expect(end.fold).toBeCloseTo(1, 1);
   });

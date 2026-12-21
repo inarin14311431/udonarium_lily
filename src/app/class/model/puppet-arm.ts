@@ -25,7 +25,7 @@ export interface HandPiece {
   //   flat: 肩を戻したとき、前腕を普通の前腕の向きにそろえる、肘での回転(度。負が反時計回り)
   drawn?: number; flat?: number;
   // 肘のなめらかな曲げ(E19): 肘を通り、上腕側と前腕側を分ける線に垂直な向き(前腕側が正)と、曲げが移り変わる幅の半分(px)
-  bend?: { mx: number, my: number, z: number };
+  bend?: { mx: number, my: number, z: number, bx: number, by: number }; // bx, by: 肘から袖口への向き(単位ベクトル)
   // 肩のなめらかな曲げ(E20): 肩から肘への向き(単位ベクトル)と、曲げが移り変わる幅の半分(px)。肩より胴の側は、腕を上げても動かさない
   shoulder?: { ux: number, uy: number, z: number };
 }
@@ -35,6 +35,7 @@ const wrap = (degrees: number, low: number) => ((degrees - low) % 360 + 360) % 3
 export function isHandPiece(name: string): boolean { return PIECE_NAME.test(name.normalize('NFKC').split('/').pop()); }
 const ELBOW_SHARE = 0.5; // 肘の部分は、袖の回転の半分だけ回す(上腕と袖のつなぎ目をなだらかにする)
 const SHOULDER_HALF = 0.25; // 肩の曲げが移り変わる幅の半分(肩から肘までの長さの割合)
+const FORESHORTEN = 0.35; // 前腕を倒している途中(カメラの方へ向く形)で、前腕を縮める最大の割合。腕が横へ長く突き出て見えないようにする
 const BEND_HALF = 0.15; // 肘の曲げが移り変わる幅の半分(肘から袖口までの長さの割合)
 const CUFF_SHARE = 0.1;  // カフスは、手の回転の 1/10 だけ手首で回る
 // 手のポーズの絵の手首: 中心と、ひじから指先への向き(単位ベクトル)、ひじからの長さ
@@ -116,7 +117,7 @@ export function handJoints(layers: PuppetLayer[], joints: Map<PuppetLayer, ArmJo
       let a = { x: base.shoulder.x - piece.elbow.x, y: base.shoulder.y - piece.elbow.y }, b = { x: piece.cuff.x - piece.elbow.x, y: piece.cuff.y - piece.elbow.y };
       let la = Math.hypot(a.x, a.y) || 1, lb = Math.hypot(b.x, b.y) || 1, mx = b.x / lb - a.x / la, my = b.y / lb - a.y / la, lm = Math.hypot(mx, my);
       let ls = Math.hypot(piece.elbow.x - base.shoulder.x, piece.elbow.y - base.shoulder.y) || 1;
-      piece = { ...piece, drawn: drawn, flat: wrap(hang - stood, -360), shoulder: { ux: (piece.elbow.x - base.shoulder.x) / ls, uy: (piece.elbow.y - base.shoulder.y) / ls, z: SHOULDER_HALF * ls }, ...(lm > 1e-3 ? { bend: { mx: mx / lm, my: my / lm, z: BEND_HALF * lb } } : {}) };
+      piece = { ...piece, drawn: drawn, flat: wrap(hang - stood, -360), shoulder: { ux: (piece.elbow.x - base.shoulder.x) / ls, uy: (piece.elbow.y - base.shoulder.y) / ls, z: SHOULDER_HALF * ls }, ...(lm > 1e-3 ? { bend: { mx: mx / lm, my: my / lm, z: BEND_HALF * lb, bx: b.x / lb, by: b.y / lb } } : {}) };
     }
     for (let kind of Object.keys(set) as PieceKind[]) hands.set(set[kind], { ...base, side: side, elbow: piece.elbow, cut: 0, handName: key.slice(0, -2), piece: { kind: kind, ...piece } });
     whole.add(key.slice(0, -2) + '_' + side);
@@ -200,12 +201,25 @@ export function bendArm(joint: ArmJoint, angles: ArmAngles, x: number, y: number
       let t = Math.min(1, Math.max(0, ((x - elbow.x) * bend.mx + (y - elbow.y) * bend.my + bend.z) / (2 * bend.z)));
       turn(elbow, lower * t * t * (3 - 2 * t), out);
     } else if (kind !== 'upper') turn(elbow, lower * (kind === 'elbow' ? ELBOW_SHARE : 1), out);
+    let beta = 1;
+    if (bend) {
+      let t = Math.min(1, Math.max(0, ((x - elbow.x) * bend.mx + (y - elbow.y) * bend.my + bend.z) / (2 * bend.z)));
+      beta = t * t * (3 - 2 * t);
+    }
     if (shoulder) {
       // 肩のなめらかな曲げ: 肩の関節より胴の側(肩のつけ根・脇)は上げても動かさず、腕の側は全部動かし、間はなだらかに移す
       let t = Math.min(1, Math.max(0, ((x - joint.shoulder.x) * shoulder.ux + (y - joint.shoulder.y) * shoulder.uy + shoulder.z) / (2 * shoulder.z)));
       upper *= t * t * (3 - 2 * t);
     }
     turn(joint.shoulder, upper, out);
+    // 前腕を倒す途中は、前腕がカメラの方へ向く形になる。絵では、前腕を前腕の向きに縮めて見せる(腕が横へ長く突き出ない)
+    let fold = Math.min(1, Math.max(0, angles.fold || 0)), keep = 1 - FORESHORTEN * 4 * fold * (1 - fold);
+    if (bend && drawn !== undefined && keep < 1) {
+      let e = [elbow.x, elbow.y], a = (lower + upper) * Math.PI / 180, dx = bend.bx * Math.cos(a) - bend.by * Math.sin(a), dy = bend.bx * Math.sin(a) + bend.by * Math.cos(a);
+      turn(joint.shoulder, upper, e);
+      let along = (out[0] - e[0]) * dx + (out[1] - e[1]) * dy;
+      out[0] -= (1 - keep) * along * beta * dx; out[1] -= (1 - keep) * along * beta * dy;
+    }
     return;
   }
   let move = (point: number[]) => { turn(joint.elbow, angles.lower, point); turn(joint.shoulder, angles.upper, point); };

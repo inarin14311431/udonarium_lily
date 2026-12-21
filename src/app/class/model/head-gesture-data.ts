@@ -45,7 +45,9 @@ const waveTurn = (t: number): number => {
 const RAISE_DEGREES = 50; // 絵に描いてある上げた形が、普通の腕から何度か(手首の遅れの計算の目安。ライラ R18 は約 50°)
 const FOLD_DEGREES = 133; // 立てた前腕を、普通の前腕の向きまで倒す回転の目安(同、約 133°)
 const waveRaise = (t: number) => overshoot(t - WAVE.raise - 0.05) - clamp01((t - WAVE.lower) / (WAVE.down - 0.1)) ** 1.6 + 0.02 * stroke(t, 0);
-const waveFold = (t: number) => 1 - overshoot(t - WAVE.raise - 0.14) + clamp01((t - WAVE.lower - 0.05) / (WAVE.down - 0.1)) ** 1.6;
+// 肘は、腕を上げる間ずっと曲げておく(上げるより先に曲がり、下ろすときは最後に伸びる)。肘が伸びたまま腕が横へ突き出る形(腕が長く見える)を通らない
+const smooth01 = (v: number) => { v = clamp01(v); return v * v * (3 - 2 * v); };
+const waveFold = (t: number) => 1 - smooth01((t - WAVE.raise) / 0.3) + smooth01((t - WAVE.lower - 0.06) / 0.26);
 const waveSwing = (t: number) => 16 * stroke(t, WAVE.lag);
 const waveBent = (t: number) => RAISE_DEGREES * (1 - waveRaise(t)) + FOLD_DEGREES * waveFold(t) + waveSwing(t); // 手の向きの合計の目安(下げる向きが正)
 const wave = (t: number): HandPose => {

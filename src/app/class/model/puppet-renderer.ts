@@ -20,7 +20,7 @@ import { baseMesh, BASE_GRID, BlendMesh, bendShape, blendShape, curveShape, foll
 import { PuppetTuning, tuningOf } from './puppet-tuning';
 import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from './puppet-variant';
 import { Bounce } from './puppet-bounce';
-import { armAngles, ArmAngles, ArmJoint, armJoints, Arms, bendArm, handJoints, HandPose } from './puppet-arm';
+import { armAngles, ArmAngles, ArmJoint, armJoints, Arms, bendArm, handJoints, HandPhysics, HandPose } from './puppet-arm';
 import { bendBody, Body, BodyFrame, BodyPose, emptyBody, moodPose } from './puppet-body';
 import { drawToon, isToonVariant, popScale, toonMotion, ToonSymbol, toonsOf } from './puppet-toon';
 import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
@@ -283,6 +283,8 @@ export class PuppetRenderer {
   private joints: Map<PuppetLayer, ArmJoint>; // 上腕・前腕に分かれた腕(無ければ空)
   private hands: Map<PuppetLayer, ArmJoint>; // 手のポーズの絵(E15。無ければ空)
   private handNow: HandPose = null;
+  private handPhysics = new HandPhysics();
+  private handSway = 0; // 袖の慣性の角度(E22)
   private armNow: { [side: string]: ArmAngles } = null; // いまの腕の角度。動いていなければ null
   heldBody: Partial<BodyPose> = null; // 点検用: 時刻によらず、体をこの姿勢に止める
   private seamList: Map<PuppetLayer, Seam[]> = null; // 髪の水平な境目(study.seams のとき、はじめに作る)
@@ -416,6 +418,20 @@ export class PuppetRenderer {
   hasHand(name: string): boolean { return [...this.hands.keys()].some(layer => this.isHand(layer, name)); }
   private isHand(layer: PuppetLayer, name: string): boolean { return this.hands.get(layer)?.handName === name; }
   // 上げた上腕の絵(E18)まである手のポーズか
+  // 手振りの疑似物理(E22): 上げた上腕の絵があるときだけ、腕の値をばねでならし、袖の慣性と髪へ渡す速さを求める
+  private physicalHand(view: PuppetView) {
+    let s = this.study, hand = this.handNow;
+    this.handSway = 0;
+    this.handKick = 0;
+    let piece = hand && [...this.hands.values()].find(joint => joint.piece?.drawn !== undefined && joint.handName === hand.name)?.piece;
+    if (!hand || !piece || !(s.armFollow || s.sleeveSway || s.armHair)) { this.handPhysics.reset(); return; }
+    let p = this.handPhysics;
+    p.step(view.delta, hand, s.armFollow, s.sleeveSway, piece.flat);
+    this.handNow = { ...hand, raise: p.raise, fold: p.fold, swing: p.swing, raisedWrist: p.wrist };
+    this.handSway = p.sway;
+    this.handKick = p.kick * s.armHair;
+  }
+  private handKick = 0;
   private handRaised(side: PuppetSide): boolean { return this.handOn(side) && [...this.hands.entries()].some(([layer, joint]) => layer.side === side && this.isHand(layer, this.handNow.name) && joint.piece?.drawn !== undefined); }
   private handOn(side: PuppetSide): boolean { return !!this.handNow && [...this.hands.keys()].some(layer => layer.side === side && this.isHand(layer, this.handNow.name)); }
 
@@ -651,6 +667,7 @@ export class PuppetRenderer {
     this.hopping(m, view, manual);
     this.posing(m, motion, view, manual);
     this.handNow = motion?.hand && view.time && !view.reference && this.hasHand(motion.hand.name) ? motion.hand : null;
+    this.physicalHand(view);
     this.swingArms(view);
     this.keyforms?.pose(m.yaw * this.yawMax * DEGREE, m.pitch * this.pitchMax * DEGREE);
     // 形状キーは pitch 正が上向き(エンジンは下向き)
@@ -1034,7 +1051,7 @@ export class PuppetRenderer {
     if (this.shaping && (this.study.hairFeature || this.study.earNear) && (role === 'ear' || HAIR.has(role) && role !== 'hairBack')) this.followFeatures(x, y, role, side, m, view, layer, out);
     let joint = this.armNow && layer && this.joints.get(layer), hand = this.handNow && layer && this.hands.get(layer);
     if (joint) bendArm(joint, this.armNow[joint.side], x, y, out);
-    else if (hand?.piece?.drawn !== undefined) bendArm(hand, { upper: 0, lower: 0, raise: this.handNow.raise, fold: this.handNow.fold, swing: this.handNow.swing, wrist: this.handNow.raisedWrist ?? (this.handNow.wrist || 0) }, x, y, out); // 上げた上腕の絵(E18)
+    else if (hand?.piece?.drawn !== undefined) bendArm(hand, { upper: 0, lower: 0, raise: this.handNow.raise, fold: this.handNow.fold, swing: this.handNow.swing, sway: this.handSway, wrist: this.handNow.raisedWrist ?? (this.handNow.wrist || 0) }, x, y, out); // 上げた上腕の絵(E18)
     else if (hand) bendArm(hand, { upper: this.armNow[hand.side].upper, lower: (hand.side === 'L' ? -1 : 1) * this.handNow.turn, wrist: (hand.side === 'L' ? -1 : 1) * (this.handNow.wrist || 0) }, x, y, out); // 上げた腕では、外へ倒す向きが逆になる
     if (this.breathing) this.carry(x, y, (layer?.group ?? defaultGroup(role)) === 'body', out);
     if (view.time && this.bounce.moving) this.lift(x, y, role, layer, out);
@@ -1972,7 +1989,7 @@ export class PuppetRenderer {
     this.lastPitch = Number.isFinite(m.pitch) ? m.pitch : null;
     this.pitchSpeed += (pitchSpeed - this.pitchSpeed) * Math.min(1, dt / 0.06);
     let lift = Math.max(-0.08, Math.min(0.08, -this.pitchSpeed * 0.006)); // うなずくと、横へ跳ねた毛が上下に遅れる
-    let sideways = -m.yaw * 0.04 + m.roll * 0.3 + drag + this.bounce.lean / DEGREE * this.study.hopHair + (this.body.now.lean - this.body.hem * 0.4) / DEGREE; // 髪が落ち着く向き(首を傾けた分は、頭の傾きを打ち消す側=真下へ垂れる)
+    let sideways = -m.yaw * 0.04 + m.roll * 0.3 + drag + this.bounce.lean / DEGREE * this.study.hopHair + (this.body.now.lean - this.body.hem * 0.4) / DEGREE + Math.max(-0.1, Math.min(0.1, this.handKick * 0.035)); // 髪が落ち着く向き(首を傾けた分は、頭の傾きを打ち消す側=真下へ垂れる)
     let step = (item: Swing, goal: number, stiffness: number, damping: number) => {
       item.speed += ((goal - item.angle) * stiffness - item.speed * damping) * dt;
       item.angle += item.speed * dt;

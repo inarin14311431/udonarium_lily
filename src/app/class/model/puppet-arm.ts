@@ -25,7 +25,7 @@ export interface HandPiece {
   //   flat: 肩を戻したとき、前腕を普通の前腕の向きにそろえる、肘での回転(度。負が反時計回り)
   drawn?: number; flat?: number;
   // 肘のなめらかな曲げ(E19): 肘を通り、上腕側と前腕側を分ける線に垂直な向き(前腕側が正)と、曲げが移り変わる幅の半分(px)
-  bend?: { mx: number, my: number, z: number, bx: number, by: number }; // bx, by: 肘から袖口への向き(単位ベクトル)
+  bend?: { mx: number, my: number, z: number, bx: number, by: number, len: number }; // bx, by: 肘から袖口への向き(単位ベクトル)
   // 肩のなめらかな曲げ(E20): 肩から肘への向き(単位ベクトル)と、曲げが移り変わる幅の半分(px)。肩より胴の側は、腕を上げても動かさない
   shoulder?: { ux: number, uy: number, z: number };
 }
@@ -56,7 +56,7 @@ export interface HandPose {
   swing?: number; // 前腕の往復(度。倒す向きが正)
   raisedWrist?: number; // 手首の角度(度)。この 3 つで動かすときは wrist のかわりに使う
 }
-export interface ArmAngles { upper: number; lower: number; wrist?: number; raise?: number; fold?: number; swing?: number; } // 画面で時計回りの度。lower は上腕に対する角度
+export interface ArmAngles { upper: number; lower: number; wrist?: number; raise?: number; fold?: number; swing?: number; sway?: number; } // sway: 前腕の袖が、慣性で遅れて振れる角度(度) // 画面で時計回りの度。lower は上腕に対する角度
 
 // 描き足しを頼んでいる範囲(外向きが正。度)
 export const ARM_LIMIT = { upper: [-8, 15], lower: [-20, 15] };
@@ -117,7 +117,7 @@ export function handJoints(layers: PuppetLayer[], joints: Map<PuppetLayer, ArmJo
       let a = { x: base.shoulder.x - piece.elbow.x, y: base.shoulder.y - piece.elbow.y }, b = { x: piece.cuff.x - piece.elbow.x, y: piece.cuff.y - piece.elbow.y };
       let la = Math.hypot(a.x, a.y) || 1, lb = Math.hypot(b.x, b.y) || 1, mx = b.x / lb - a.x / la, my = b.y / lb - a.y / la, lm = Math.hypot(mx, my);
       let ls = Math.hypot(piece.elbow.x - base.shoulder.x, piece.elbow.y - base.shoulder.y) || 1;
-      piece = { ...piece, drawn: drawn, flat: wrap(hang - stood, -360), shoulder: { ux: (piece.elbow.x - base.shoulder.x) / ls, uy: (piece.elbow.y - base.shoulder.y) / ls, z: SHOULDER_HALF * ls }, ...(lm > 1e-3 ? { bend: { mx: mx / lm, my: my / lm, z: BEND_HALF * lb, bx: b.x / lb, by: b.y / lb } } : {}) };
+      piece = { ...piece, drawn: drawn, flat: wrap(hang - stood, -360), shoulder: { ux: (piece.elbow.x - base.shoulder.x) / ls, uy: (piece.elbow.y - base.shoulder.y) / ls, z: SHOULDER_HALF * ls }, ...(lm > 1e-3 ? { bend: { mx: mx / lm, my: my / lm, z: BEND_HALF * lb, bx: b.x / lb, by: b.y / lb, len: lb } } : {}) };
     }
     for (let kind of Object.keys(set) as PieceKind[]) hands.set(set[kind], { ...base, side: side, elbow: piece.elbow, cut: 0, handName: key.slice(0, -2), piece: { kind: kind, ...piece } });
     whole.add(key.slice(0, -2) + '_' + side);
@@ -131,6 +131,44 @@ export function handJoints(layers: PuppetLayer[], joints: Map<PuppetLayer, ArmJo
     hands.set(layer, { ...base, elbow, cut: 0, handName: variantOf(layer.name).variant, wrist: { x: elbow.x + ux * length * WRIST_AT, y: elbow.y + uy * length * WRIST_AT, ux, uy, elbow, length } });
   }
   return hands;
+}
+
+// 手振りの疑似物理(E22)。ばね(ばねの硬さ f と減衰 z)で、腕を上げる・肘を倒す・前腕を振る・手首の動きを少しずつ遅らせ、止まるときに行き過ぎさせる。
+// 袖は前腕の角速度の逆向きへ振れ、遅れて戻る(慣性)。髪には、腕を上げる速さを渡す(hairKick)。どれも力 0 で、そのままの値を返す
+export class HandPhysics {
+  raise = 0; fold = 0; swing = 0; wrist = 0; sway = 0;
+  kick = 0; // 腕を上げる速さ(1 秒あたりの raise の変化。上げるとき正)
+  private raises = new Follower(3.4, 0.62);
+  private folds = new Follower(2.6, 0.5);
+  private swings = new Follower(4.2, 0.36);
+  private wrists = new Follower(5.2, 0.3);
+  private sways = new Follower(3.2, 0.35);
+  private last: { fold: number, swing: number, raise: number } = null;
+  private started = false;
+  reset() {
+    for (let item of [this.raises, this.folds, this.swings, this.wrists, this.sways]) item.reset();
+    this.raise = this.fold = this.swing = this.wrist = this.sway = this.kick = 0; this.last = null; this.started = false;
+  }
+  // pose: 目標(手のポーズ)。strength: ばねの遅れを掛ける強さ(0 で目標のまま)、sleeve: 袖の慣性の強さ
+  step(delta: number, pose: HandPose, strength: number, sleeve: number, flat: number) {
+    let dt = Number.isFinite(delta) ? Math.min(0.1, Math.max(0, delta)) : 0.033, count = Math.max(1, Math.ceil(dt * 120 - 1e-6)), h = dt / count;
+    let goal = { raise: pose.raise ?? 1, fold: pose.fold ?? 0, swing: pose.swing ?? 0, wrist: pose.raisedWrist ?? (pose.wrist || 0) };
+    if (!this.started) { // 入ってくるとき、ばねを目標の位置から始める(いきなり飛ばない)
+      this.raises.at = goal.raise; this.folds.at = goal.fold; this.swings.at = goal.swing; this.wrists.at = goal.wrist; this.started = true;
+    }
+    let before = this.raise, angle = (fold: number, swing: number) => (fold * Math.abs(flat) + swing);
+    let from = angle(this.fold, this.swing);
+    for (let i = 0; i < count; i++) {
+      this.raises.step(goal.raise, h); this.folds.step(goal.fold, h); this.swings.step(goal.swing, h); this.wrists.step(goal.wrist, h);
+    }
+    let mix = (goalValue: number, follower: Follower) => goalValue + Math.min(2, Math.max(0, strength)) * (follower.at - goalValue);
+    this.raise = mix(goal.raise, this.raises); this.fold = mix(goal.fold, this.folds); this.swing = mix(goal.swing, this.swings); this.wrist = mix(goal.wrist, this.wrists);
+    this.kick = dt > 0 ? (this.raise - before) / dt : 0;
+    // 袖: 前腕が回る向きと逆へ遅れて振れ、ばねで戻る
+    let speed = dt > 0 ? (angle(this.fold, this.swing) - from) / dt : 0, push = Math.max(-5, Math.min(5, -speed * 0.022)) * Math.min(2, Math.max(0, sleeve));
+    for (let i = 0; i < count; i++) this.sways.step(push, h);
+    this.sway = this.sways.at;
+  }
 }
 
 // 体に遅れてついてくる腕の揺れ
@@ -205,6 +243,11 @@ export function bendArm(joint: ArmJoint, angles: ArmAngles, x: number, y: number
     if (bend) {
       let t = Math.min(1, Math.max(0, ((x - elbow.x) * bend.mx + (y - elbow.y) * bend.my + bend.z) / (2 * bend.z)));
       beta = t * t * (3 - 2 * t);
+      // 袖の慣性(E22): 肘から袖口へ向かうほど大きく、同じ式を全部品に使う(継ぎ目はずれない)。肘の近くは動かさない
+      if (angles.sway && drawn !== undefined) {
+        let along = Math.min(1, Math.max(0, ((x - elbow.x) * bend.bx + (y - elbow.y) * bend.by) / bend.len));
+        turn(elbow, angles.sway * along * along * (Math.sign(flat) || -1), out);
+      }
     }
     if (shoulder) {
       // 肩のなめらかな曲げ: 肩の関節より胴の側(肩のつけ根・脇)は上げても動かさず、腕の側は全部動かし、間はなだらかに移す

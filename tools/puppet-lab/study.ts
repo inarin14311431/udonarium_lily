@@ -112,14 +112,14 @@ const BREATH_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
 };
 // 体の芯の動き(E13)
 const BODY_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
-  'なし': { bodyTurn: 0, bodyMood: 0 },
-  'ひかえめ': { bodyTurn: 0.5, bodyMood: 0.5, bodyLag: 1.2 },
-  '自然': { bodyTurn: 1, bodyMood: 1, bodyLag: 1 },
-  '大げさ': { bodyTurn: 1.5, bodyMood: 1.6, bodyLag: 0.8 },
+  'なし': { bodyTurn: 0, bodyMood: 0, armFollow: 0, sleeveSway: 0, armHair: 0 },
+  'ひかえめ': { bodyTurn: 0.5, bodyMood: 0.5, bodyLag: 1.2, armFollow: 0.5, sleeveSway: 0.5, armHair: 0.5 },
+  '自然': { bodyTurn: 1, bodyMood: 1, bodyLag: 1, armFollow: 1, sleeveSway: 1, armHair: 1 },
+  '大げさ': { bodyTurn: 1.5, bodyMood: 1.6, bodyLag: 0.8, armFollow: 1.6, sleeveSway: 1.6, armHair: 1.6 },
 };
 const BODY_CONTROLS: [keyof PuppetTuning, string, number][] = [
   ['bodyTurn', '首の向きについてくる', 0.1], ['bodyMood', '表情に合わせた姿勢', 0.1], ['bodyGesture', 'しぐさの大きさ', 0.1], ['bodyLag', '体の遅れ', 0.1],
-  ['armSwing', '腕の揺れ(腕を分けた絵だけ)', 0.1]];
+  ['armSwing', '腕の揺れ(腕を分けた絵だけ)', 0.1], ['armFollow', '手振りで、腕と手首が少し遅れてついてくる', 0.1], ['sleeveSway', '手振りで、袖が遅れて振れる', 0.1], ['armHair', '腕を上げる勢いに、髪が反応する', 0.1]];
 // 表情と口、視線についてくる動き(E14)
 const FACE_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
   'なし': { speechStyle: 0, cameraSmile: 0, faceOrder: 0 },

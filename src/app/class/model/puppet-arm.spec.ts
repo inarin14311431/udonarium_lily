@@ -1,5 +1,5 @@
 import { HEAD_GESTURES } from './head-gesture-data';
-import { armAngles, armJoints, armPartOf, Arms, bendArm, ARM_LIMIT, handJoints } from './puppet-arm';
+import { armAngles, armJoints, armPartOf, Arms, bendArm, ARM_LIMIT, handJoints, HandPhysics } from './puppet-arm';
 import { PuppetLayer } from './puppet-format';
 
 const layer = (name: string, side: string, box: number[], root?: number[]) => ({
@@ -239,5 +239,28 @@ describe('手を振る動き: 上げた上腕の絵(E18)', () => {
     expect(hand(2.99 + 0.1).fold).toBeLessThan(0.3); // 下ろすときは、腕が下がってから肘が伸びる
     expect(Math.abs(hand(1.8).raise - 1)).toBeLessThan(0.05); expect(Math.abs(hand(1.8).fold)).toBeLessThan(0.1);
     let end = hand(3.69); expect(end.raise).toBeCloseTo(0, 1); expect(end.fold).toBeCloseTo(1, 1);
+  });
+});
+
+describe('手振りの疑似物理(E22)', () => {
+  let wave = HEAD_GESTURES.find(gesture => gesture.id === 'wave').hand;
+  let run = (strength: number, sleeve: number, until: number) => {
+    let p = new HandPhysics(), rows: { raise: number, goal: number, sway: number, kick: number }[] = [];
+    for (let t = 0.2; t <= until; t += 1 / 60) { p.step(1 / 60, wave(t), strength, sleeve, -133); rows.push({ raise: p.raise, goal: wave(t).raise, sway: p.sway, kick: p.kick }); }
+    return rows;
+  };
+  it('力 0 では目標の値のまま、袖も動かない', () => {
+    for (let row of run(0, 0, 1.5)) { expect(row.raise).toBeCloseTo(row.goal, 6); expect(row.sway).toBe(0); }
+  });
+  it('力 1 では目標より遅れてついてきて、袖は前腕の動きの逆へ振れる', () => {
+    let rows = run(1, 1, 1.5), lagging = rows.slice(0, 40).some(row => row.raise < row.goal - 0.05);
+    expect(lagging).toBe(true);
+    expect(rows.some(row => Math.abs(row.sway) > 1)).toBe(true);
+    expect(rows.every(row => Number.isFinite(row.raise) && Math.abs(row.sway) < 8)).toBe(true);
+    expect(Math.max(...rows.map(row => row.kick))).toBeGreaterThan(1); // 腕を上げる速さが、髪へ渡る
+  });
+  it('終わるとリセットで 0 に戻る', () => {
+    let p = new HandPhysics(); p.step(1 / 60, wave(0.4), 1, 1, -133); p.reset();
+    expect(p.raise + p.fold + p.sway + p.kick).toBe(0);
   });
 });

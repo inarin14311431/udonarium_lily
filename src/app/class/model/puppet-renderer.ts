@@ -414,7 +414,7 @@ export class PuppetRenderer {
 
   get hasArms(): boolean { return 0 < this.joints.size; }
   hasHand(name: string): boolean { return [...this.hands.keys()].some(layer => this.isHand(layer, name)); }
-  private isHand(layer: PuppetLayer, name: string): boolean { return this.hands.has(layer) && variantOf(layer.name).variant === name; }
+  private isHand(layer: PuppetLayer, name: string): boolean { return this.hands.get(layer)?.handName === name; }
   private handOn(side: PuppetSide): boolean { return !!this.handNow && [...this.hands.keys()].some(layer => layer.side === side && this.isHand(layer, this.handNow.name)); }
 
   private shapeHead(relief: number) {

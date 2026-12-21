@@ -13,7 +13,16 @@ export interface ArmJoint {
   elbow: { x: number, y: number };
   cut: number; // 腕が絵の下端で切れているとき、その高さ。切り口を浮かせないために使う。切れていなければ 0
   wrist?: Wrist; // 手首(E16)。手のポーズの絵だけ。絵を手首で曲げる
+  handName?: string; // 手のポーズの絵の名前(wave など)
+  piece?: HandPiece; // 手のポーズが肘・袖・カフス・手に分かれているとき(E17)の、この絵の部分と、各関節
 }
+// 手のポーズを分けた絵(E17): wave_elbow_L / wave_sleeve_L / wave_cuff_L / wave_hand_L。それぞれの root_anchor が回る中心
+export type PieceKind = 'elbow' | 'sleeve' | 'cuff' | 'hand';
+export interface HandPiece { kind: PieceKind; elbow: { x: number, y: number }; cuff: { x: number, y: number }; hand: { x: number, y: number }; }
+const PIECE_NAME = /^(.+)_(elbow|sleeve|cuff|hand)_([LR])$/;
+export function isHandPiece(name: string): boolean { return PIECE_NAME.test(name.normalize('NFKC').split('/').pop()); }
+const ELBOW_SHARE = 0.5; // 肘の部分は、袖の回転の半分だけ回す(上腕と袖のつなぎ目をなだらかにする)
+const CUFF_SHARE = 0.1;  // カフスは、手の回転の 1/10 だけ手首で回る
 // 手のポーズの絵の手首: 中心と、ひじから指先への向き(単位ベクトル)、ひじからの長さ
 export interface Wrist { x: number; y: number; ux: number; uy: number; elbow: { x: number, y: number }; length: number; }
 const WRIST_AT = 0.72; // ひじから指先までのうち、手首がある位置(カフの所)
@@ -60,13 +69,29 @@ export function armJoints(layers: PuppetLayer[], bottom: number): Map<PuppetLaye
 // 手のポーズの絵。回る中心が無ければ、普通の前腕のひじを使う。分かれた腕が無い側では使えない
 export function handJoints(layers: PuppetLayer[], joints: Map<PuppetLayer, ArmJoint>): Map<PuppetLayer, ArmJoint> {
   let hands = new Map<PuppetLayer, ArmJoint>();
+  // 分けた絵(E17)。4 枚そろっていれば、同じ名前の 1 枚の絵(arm_lower_L__wave)より先に使う
+  let sets = new Map<string, { [kind: string]: PuppetLayer }>();
+  for (let layer of layers) {
+    let match = layer.hidden && PIECE_NAME.exec(layer.name.normalize('NFKC').split('/').pop());
+    if (!match) continue;
+    let key = match[1] + '_' + match[3];
+    sets.set(key, { ...(sets.get(key) || {}), [match[2]]: layer });
+  }
+  let whole = new Set<string>();
+  for (let [key, set] of sets) {
+    let side = key.slice(-1) as PuppetSide, base = [...joints.values()].find(joint => joint.side === side && joint.part === 'lower');
+    if (!base || !set.elbow || !set.sleeve || !set.cuff || !set.hand || !set.sleeve.root || !set.cuff.root || !set.hand.root) continue;
+    let piece = { elbow: set.sleeve.root, cuff: set.cuff.root, hand: set.hand.root };
+    for (let kind of Object.keys(set) as PieceKind[]) hands.set(set[kind], { ...base, side: side, elbow: piece.elbow, cut: 0, handName: key.slice(0, -2), piece: { kind: kind, ...piece } });
+    whole.add(key.slice(0, -2) + '_' + side);
+  }
   for (let layer of layers) {
     if (!layer.hidden || !layer.side || !variantOf(layer.name) || armPartOf({ ...layer, hidden: false }) !== 'lower') continue;
     let base = [...joints.values()].find(joint => joint.side === layer.side && joint.part === 'lower');
-    if (!base) continue;
+    if (!base || whole.has(variantOf(layer.name).variant + '_' + layer.side)) continue;
     let elbow = layer.root || base.elbow, tip = { x: layer.x + layer.w / 2, y: layer.y }, length = Math.hypot(tip.x - elbow.x, tip.y - elbow.y) || 1;
     let ux = (tip.x - elbow.x) / length, uy = (tip.y - elbow.y) / length; // 絵は上向きに描いてある。ひじから上端の中央を指先とする
-    hands.set(layer, { ...base, elbow, cut: 0, wrist: { x: elbow.x + ux * length * WRIST_AT, y: elbow.y + uy * length * WRIST_AT, ux, uy, elbow, length } });
+    hands.set(layer, { ...base, elbow, cut: 0, handName: variantOf(layer.name).variant, wrist: { x: elbow.x + ux * length * WRIST_AT, y: elbow.y + uy * length * WRIST_AT, ux, uy, elbow, length } });
   }
   return hands;
 }
@@ -122,6 +147,15 @@ function turn(center: { x: number, y: number }, degrees: number, out: number[]) 
 // (x, y) は元の位置、out はほかの動きを掛けた後の位置
 export function bendArm(joint: ArmJoint, angles: ArmAngles, x: number, y: number, out: number[]) {
   if (joint.part === 'upper') { turn(joint.shoulder, angles.upper, out); return; }
+  if (joint.piece) {
+    // 肘・袖・カフス・手は、それぞれの支点で回す。手は袖口に、袖口は袖に、袖は上腕についていく
+    let { kind, elbow, cuff, hand } = joint.piece, wrist = angles.wrist || 0;
+    if (kind === 'hand') turn(hand, wrist, out);
+    if (kind === 'hand' || kind === 'cuff') turn(cuff, wrist * CUFF_SHARE, out);
+    turn(elbow, angles.lower * (kind === 'elbow' ? ELBOW_SHARE : 1), out);
+    turn(joint.shoulder, angles.upper, out);
+    return;
+  }
   let move = (point: number[]) => { turn(joint.elbow, angles.lower, point); turn(joint.shoulder, angles.upper, point); };
   if (joint.wrist && angles.wrist) {
     // 手首より先ほど、手首のまわりに余計に回す(ひじ側は動かさず、間はなめらかに)

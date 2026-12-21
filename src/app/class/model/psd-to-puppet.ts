@@ -2,6 +2,7 @@
 // ag-psd は大きいので、使うときだけ読み込む。
 import { blendOf, defaultGroup, encodePuppet, PuppetLayer, PuppetMask, PuppetRole, roleOf, variantOf, isHairBase } from './puppet-format';
 import { overrideFor, PuppetManifest, resolveNames } from './puppet-manifest';
+import { isHandPiece } from './puppet-arm';
 import { PuppetViewMaterial } from './puppet-view';
 import { PuppetPictures, visiblePicture } from './puppet-window';
 
@@ -274,8 +275,8 @@ export function flattenPsdLayers(children: any[], reverse: boolean): FlatLayer[]
     for (let layer of list) {
       if (!layer.clipping) base = layer;
       let label = prefix ? `${prefix}/${layer.name || ''}` : layer.name || '';
-      // 非表示のレイヤーは使わない。ただし mouth__a のような表情差分は、非表示のまま読む
-      if (layer.hidden && (layer.children || !variantOf(label))) continue;
+      // 非表示のレイヤーは使わない。ただし mouth__a のような表情差分と、wave_sleeve_L のような手のポーズの部品は、非表示のまま読む
+      if (layer.hidden && (layer.children || !variantOf(label) && !isHandPiece(label))) continue;
       let alpha = opacity * (layer.opacity ?? 1);
       if (layer.children) walk(layer.children, label, alpha, masked || !!(layer.mask && !layer.mask.disabled));
       else if (layer.imageData && layer.imageData.width && layer.imageData.height) {

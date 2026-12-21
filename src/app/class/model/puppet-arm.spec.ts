@@ -147,3 +147,36 @@ describe('手のポーズ(E15)', () => {
     expect(Math.abs(gesture.hand(0.1).wrist) + Math.abs(gesture.hand(gesture.seconds).wrist)).toBeLessThan(1e-6);
   });
 });
+
+describe('分けた手のポーズ(E17)', () => {
+  const hid = (name: string, box: number[], root: number[]) => Object.assign(layer(name, 'L', box, root), { hidden: true });
+  const pieces = () => [hid('wave_elbow_L', [80, 450, 120, 100], [150, 550]), hid('wave_sleeve_L', [80, 150, 120, 400], [150, 550]),
+    hid('wave_hand_L', [90, 50, 80, 120], [140, 200]), hid('wave_cuff_L', [100, 180, 60, 40], [150, 215])];
+  const old = () => Object.assign(layer('arm_lower_L__wave', 'L', [80, 100, 120, 460]), { hidden: true });
+  const still = { upper: 0, lower: 0 };
+
+  it('4 枚そろえば分けた絵を使い、同じ名前の 1 枚の絵は使わない。そろわなければ 1 枚の絵のまま', () => {
+    let layers = [...set(), old(), ...pieces()], hands = handJoints(layers, armJoints(layers, 1000));
+    expect([...hands.keys()].map(item => item.name).sort()).toEqual(['wave_cuff_L', 'wave_elbow_L', 'wave_hand_L', 'wave_sleeve_L']);
+    expect([...hands.values()].every(joint => joint.handName === 'wave')).toBeTrue();
+    let few = [...set(), old(), ...pieces().slice(0, 3)];
+    expect([...handJoints(few, armJoints(few, 1000)).keys()].map(item => item.name)).toEqual(['arm_lower_L__wave']);
+  });
+
+  it('角度 0 では動かない。接合部の点は、隣り合う部品のどちらで動かしても離れない', () => {
+    let layers = [...set(), ...pieces()], hands = handJoints(layers, armJoints(layers, 1000));
+    let joint = (name: string) => hands.get(layers.find(item => item.name === name));
+    let move = (name: string, p: number[], angles: any) => { let out = [...p]; bendArm(joint(name), angles, p[0], p[1], out); return out; };
+    let zero = move('wave_hand_L', [130, 100], still);
+    expect(zero[0]).toBeCloseTo(130, 9); expect(zero[1]).toBeCloseTo(100, 9);
+    let angles = { upper: 8, lower: -25, wrist: -30 };
+    for (let [a, b, p] of [['wave_hand_L', 'wave_cuff_L', [140, 200]], ['wave_cuff_L', 'wave_sleeve_L', [150, 215]], ['wave_sleeve_L', 'wave_elbow_L', [150, 550]]] as [string, string, number[]][]) {
+      let x = move(a, p, angles), y = move(b, p, angles);
+      expect(Math.hypot(x[0] - y[0], x[1] - y[1])).withContext(a + '-' + b).toBeLessThan(0.5); // 手とカフスの支点は同じ点を指す
+    }
+    // 手首の角度は手だけを大きく回し、袖は回さない
+    let tip = [130, 60], withWrist = move('wave_hand_L', tip, { ...still, wrist: 30 }), sleeve = move('wave_sleeve_L', [130, 400], { ...still, wrist: 30 });
+    expect(Math.hypot(withWrist[0] - tip[0], withWrist[1] - tip[1])).toBeGreaterThan(20);
+    expect(sleeve).toEqual([130, 400]);
+  });
+});

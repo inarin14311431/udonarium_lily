@@ -130,7 +130,8 @@ const smooth = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * 
 
 // (x, y) は元の位置、out はほかの動きを掛けた後の位置。元の位置だけで量を決めるので、重なったレイヤーは同じだけ動く。
 // front は、体の前の面に乗る割合(1: 胴・前に垂れた髪、0: 後ろ髪や頭)。ひねりの奥行きだけに使う
-export function bendBody(f: BodyFrame, b: BodyPose, hem: number, x: number, y: number, front: number, out: number[]) {
+// flow: 背骨に沿った「芯」の流れ(E26。0 で従来どおり)。ひねりが腰から肩へ少しずつ増え、動き始めは下が遅れる
+export function bendBody(f: BodyFrame, b: BodyPose, hem: number, x: number, y: number, front: number, out: number[], flow = 0) {
   let long = Math.max(1, f.pelvis - f.top), h = (f.pelvis - y) / long, up = Math.min(1, Math.max(0, h)), dx = x - f.cx, aside = Math.abs(dx);
 
   // 肩: 外側の肩だけを上下させる。頭は、その分わずかに沈む
@@ -142,8 +143,12 @@ export function bendBody(f: BodyFrame, b: BodyPose, hem: number, x: number, y: n
 
   // ひねり: 胴を丸い筒とみて、前の面を横へ回す。腰は動かさず、首の付け根では奥行きを小さくして襟と首を離さない
   if (b.twist) {
-    let angle = b.twist * Math.PI / 180 * smooth(h * 1.4), round = Math.max(0, 1 - (dx / (1.15 * f.wide)) ** 2);
-    let height = y < f.top ? 0.22 * smooth((y - f.jaw) / Math.max(1, f.top - f.jaw)) : 0.22 + 0.78 * smooth((y - f.top) / (0.6 * f.wide));
+    let along = smooth(h * 1.4) * (1 - 0.5 * flow) + 0.5 * flow * up; // 芯の流れがあれば、腰から胸へ角度がなだらかに増える
+    let twist = b.twist + flow * hem * (1 - smooth(h * 1.4)) * 2; // 向きを変え始めは下側が少し遅れ、S字に流れる
+    let angle = twist * Math.PI / 180 * along, round = Math.max(0, 1 - (dx / (1.15 * f.wide)) ** 2);
+    // 首の付け根の高さでの動きの割合。芯の流れがあれば、首から胸へ急に増えずに、なだらかにつながる
+    let root = 0.22 + 0.4 * Math.min(1, flow);
+    let height = y < f.top ? root * smooth((y - f.jaw) / Math.max(1, f.top - f.jaw)) : root + (1 - root) * smooth((y - f.top) / (0.6 * f.wide));
     out[0] += 0.62 * f.wide * round * height * front * Math.sin(angle) - dx * (1 - Math.cos(angle)) * Math.min(1, 1.15 * f.wide / Math.max(1, aside));
   }
 

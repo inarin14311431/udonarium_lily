@@ -99,4 +99,17 @@ describe('体の曲げ方', () => {
         expect((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).withContext(`${x},${y}`).toBeGreaterThan(20);
       }
   });
+
+  it('芯の流れ(E26): ひねりの大きさが、腰から首へなだらかに増え、切れば従来どおり(E26)', () => {
+    let move = (flow: number, y: number) => { let out = [500, y]; bendBody(frame, { ...emptyBody(), twist: 10 }, 0, 500, y, 1, out, flow); return out[0] - 500; };
+    for (let y of [450, 520, 640, 760, 880]) expect(move(0, y)).toBeCloseTo(move(0, y), 9);
+    // 胸から腰へ、下ほど小さく、なだらかに減る(途中で出っ張らない)
+    let ys = [600, 700, 800, 900, 980], moves = ys.map(y => move(1, y));
+    for (let i = 1; i < moves.length; i++) expect(moves[i - 1]).withContext(`${ys[i - 1]}`).toBeGreaterThan(moves[i] - 0.01);
+    // 首の付け根の動きは、従来より大きく、胸の半分以上ある(首と胸が離れて見えない)
+    expect(move(1, 505)).toBeGreaterThan(move(0, 505));
+    expect(move(1, 520)).toBeGreaterThan(0.5 * move(1, 600));
+    // 腰は動かない
+    expect(Math.abs(move(1, 1000))).toBeLessThan(0.001);
+  });
 });

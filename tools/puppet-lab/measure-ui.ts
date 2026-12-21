@@ -26,6 +26,7 @@ const GROUPS: { label: string, keys: (keyof PuppetTuning)[], body?: boolean }[] 
   { label: '全身の弾み', keys: ['hopBeat', 'hopReact', 'hopSway'] },
   { label: '首や表情への体の追従', keys: ['bodyTurn', 'bodyMood', 'gazeTurn', 'gazeWander'] },
   { label: '腕の遅れ・袖・物理', keys: ['armSwing', 'armFollow', 'sleeveSway', 'armHair'] },
+  { label: '体の芯の流れ', keys: ['spineFlow'] },
   { label: '髪の揺れ', keys: ['hairSway', 'hairCommon', 'hairLocal'] },
   { label: 'しぐさの体の動き', keys: [], body: true },
 ];
@@ -84,7 +85,7 @@ async function net(renderer: PuppetRenderer, id: string, noBody: boolean, progre
 }
 
 const LABEL: { [name: string]: string } = {
-  neck: '首の付け根', chestC: '胸の中心', chestL: '胸の左端(輪郭。画面の左)', chestR: '胸の右端(輪郭)', shoulderL: '左肩(画面の左)', shoulderR: '右肩',
+  neck: '首の付け根', chestU: '芯: 胸の上', chestC: '胸の中心', chestM: '芯: 腹', chestL: '胸の左端(輪郭。画面の左)', chestR: '胸の右端(輪郭)', shoulderL: '左肩(画面の左)', shoulderR: '右肩',
   waist: '腰', hemL: '裾の左', hemR: '裾の右', head: '顔の中心',
 };
 const fixed = (value: number) => (Math.round(value * 100) / 100).toFixed(2);

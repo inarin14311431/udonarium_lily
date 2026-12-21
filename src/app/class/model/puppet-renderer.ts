@@ -1057,7 +1057,7 @@ export class PuppetRenderer {
     if (view.time && this.bounce.moving) this.lift(x, y, role, layer, out);
     if ((view.time || this.heldBody) && this.body.moving) {
       let front = role === 'hairBack' || role === 'ear' ? 0 : 1;
-      bendBody(this.bodyFrame, this.body.now, layer && (this.joints.has(layer) || this.hands.has(layer)) ? 0 : this.body.hem, x, y, front, out); // 腕は、裾の代わりに肩から揺れる
+      bendBody(this.bodyFrame, this.body.now, layer && (this.joints.has(layer) || this.hands.has(layer)) ? 0 : this.body.hem, x, y, front, out, this.study.spineFlow); // 腕は、裾の代わりに肩から揺れる
     }
   }
 
@@ -1267,7 +1267,7 @@ export class PuppetRenderer {
     let body = this.layers.find(layer => layer.role === 'body') || null, head = this.headBounds;
     let at = (x: number, y: number, role: PuppetRole, layer: PuppetLayer) => { let out = [x, y]; this.warp(x, y, role, this.now, this.lastView, out, layer); return out; };
     let spots: [string, number, number][] = [
-      ['neck', 0, 0], ['chestC', 0, 0.3], ['chestL', -1.0 * wide, 0.3], ['chestR', 1.0 * wide, 0.3], // 胸の左右は、体の輪郭のあたり(顔の幅の 1 倍)
+      ['neck', 0, 0], ['chestU', 0, 0.12], ['chestC', 0, 0.3], ['chestM', 0, 0.55], ['chestL', -1.0 * wide, 0.3], ['chestR', 1.0 * wide, 0.3], // 胸の左右は、体の輪郭のあたり(顔の幅の 1 倍)
       ['shoulderL', -0.5 * wide, 0.04], ['shoulderR', 0.5 * wide, 0.04], ['waist', 0, 0.8], ['hemL', -0.5 * wide, 1], ['hemR', 0.5 * wide, 1],
     ];
     let points: { [name: string]: number[] } = {};

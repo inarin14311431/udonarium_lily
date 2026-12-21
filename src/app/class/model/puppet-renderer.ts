@@ -1354,15 +1354,22 @@ export class PuppetRenderer {
     out[0] += c.carryX * w;
     out[1] += c.carryY * w;
     if (!body) return;
-    let swell = this.study.breathSwell * c.full, near = 0;
+    let calm = this.calmBreath, swell = this.study.breathSwell * c.full * calm, near = 0;
     for (let [cx, cy] of guide.centers) {
       let d = Math.hypot(x - cx, y - cy), g = 1 - smooth(d / Math.max(1, guide.r));
       out[0] += (x - cx) * swell * g;
       out[1] += (y - cy) * swell * g;
       near = Math.max(near, 1 - smooth(d / Math.max(1, guide.r * 1.25)));
     }
-    out[0] += c.swayX * near;
-    out[1] += c.swayY * near;
+    out[0] += c.swayX * near * calm;
+    out[1] += c.swayY * near * calm;
+  }
+
+  // 体を大きく回しているときは、胸の膨らみと揺れを弱める。胸の中心は正面の位置で決めているので、回した絵では、ずれた所が膨らんで見える(E34)
+  private get calmBreath(): number {
+    let k = this.study.turnBreath;
+    if (!k || !this.bodyTurn || !this.study.bodyArt) return 1;
+    return 1 - k * smooth(Math.abs(this.body.now.twist) / 36);
   }
 
   // ---- 全身の弾む動き(E11。動きそのものは puppet-bounce.ts) ----

@@ -180,3 +180,52 @@ describe('分けた手のポーズ(E17)', () => {
     expect(sleeve).toEqual([130, 400]);
   });
 });
+
+describe('上げた上腕の絵がある手のポーズ(E18)', () => {
+  const hid = (name: string, box: number[], root: number[]) => Object.assign(layer(name, 'L', box, root), { hidden: true });
+  // ライラ R18 の位置
+  const layers = () => [layer('arm_lower_L', 'L', [509, 1345, 280, 641], [657, 1419]), layer('arm_upper_L', 'L', [526, 889, 338, 553], [707, 979]),
+    layer('garment_body', '', [200, 200, 1500, 1800]),
+    hid('arm_upper_L__wave', [257, 880, 596, 485], [707, 979]), hid('wave_elbow_L', [241, 1121, 221, 194], [338, 1223]), hid('wave_sleeve_L', [239, 754, 236, 490], [338, 1223]),
+    hid('wave_hand_L', [290, 466, 208, 292], [370, 727]), hid('wave_cuff_L', [317, 725, 111, 55], [370, 774])];
+  const bearing = (a: number[], b: number[]) => Math.atan2(b[0] - a[0], -(b[1] - a[1])) * 180 / Math.PI;
+
+  it('上げた形から、普通の腕へ戻す回転と、前腕を倒す回転を、絵の位置から求める', () => {
+    let all = layers(), hands = handJoints(all, armJoints(all, 2048));
+    expect(hands.size).toBe(5);
+    let piece = hands.get(all.find(item => item.name === 'wave_sleeve_L')).piece;
+    expect(piece.drawn).toBeGreaterThan(45); expect(piece.drawn).toBeLessThan(56);
+    expect(piece.flat).toBeLessThan(-120); expect(piece.flat).toBeGreaterThan(-145);
+  });
+
+  it('raise=1・fold=0 では描いたままで、raise=0・fold=1 では普通の腕と同じ位置・向きになる', () => {
+    let all = layers(), hands = handJoints(all, armJoints(all, 2048));
+    let move = (name: string, p: number[], angles: any) => { let out = [...p]; bendArm(hands.get(all.find(item => item.name === name)), { upper: 0, lower: 0, ...angles }, p[0], p[1], out); return out; };
+    let same = move('wave_cuff_L', [370, 774], { raise: 1, fold: 0 });
+    expect(same[0]).toBeCloseTo(370, 6); expect(same[1]).toBeCloseTo(774, 6);
+    let hang = { raise: 0, fold: 1 }, elbow = move('wave_sleeve_L', [338, 1223], hang), cuff = move('wave_sleeve_L', [370, 774], hang);
+    expect(Math.hypot(elbow[0] - 657, elbow[1] - 1419)).toBeLessThan(20); // 普通の腕の肘の位置
+    expect(Math.abs(bearing(elbow, cuff) - bearing([657, 1419], [649, 1986]))).toBeLessThan(3); // 普通の前腕と同じ向き(真下)
+    // 部品のつなぎ目は、どの組み合わせでも離れない
+    let angles = { raise: 0.6, fold: 0.4, swing: 10, wrist: 20 };
+    for (let [a, b, p] of [['wave_hand_L', 'wave_cuff_L', [370, 727]], ['wave_cuff_L', 'wave_sleeve_L', [370, 774]], ['wave_sleeve_L', 'wave_elbow_L', [338, 1223]], ['wave_elbow_L', 'arm_upper_L__wave', [338, 1223]]] as [string, string, number[]][]) {
+      let x = move(a, p, angles), y = move(b, p, angles);
+      expect(Math.hypot(x[0] - y[0], x[1] - y[1])).withContext(a + '-' + b).toBeLessThan(0.5);
+    }
+  });
+});
+
+describe('手を振る動き: 上げた上腕の絵(E18)', () => {
+  const hand = HEAD_GESTURES.find(item => item.id === 'wave').hand;
+  it('肩から上がり(行き過ぎて戻る)、少し遅れて前腕が立ち、終わりに下がった腕へ戻る', () => {
+    expect(hand(0).raise).toBeCloseTo(0, 6);
+    expect(hand(0.2).fold).toBeGreaterThan(0.9);
+    let peak = Math.max(...Array.from({ length: 40 }, (_, i) => hand(0.2 + i * 0.015).raise));
+    expect(peak).toBeGreaterThan(1); expect(peak).toBeLessThan(1.12); // 約 7% 行き過ぎる
+    // 前腕が立つのは、腕が上がり始めたあと
+    let firstBelow = (key: 'raise' | 'fold', level: number) => { for (let t = 0.1; t < 1; t += 0.01) if ((key === 'raise' ? hand(t).raise > level : hand(t).fold < level)) return t; };
+    expect(firstBelow('fold', 0.5)).toBeGreaterThan(firstBelow('raise', 0.5));
+    expect(Math.abs(hand(1.8).raise - 1)).toBeLessThan(0.05); expect(Math.abs(hand(1.8).fold)).toBeLessThan(0.1);
+    let end = hand(3.69); expect(end.raise).toBeCloseTo(0, 1); expect(end.fold).toBeCloseTo(1, 1);
+  });
+});

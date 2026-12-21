@@ -41,14 +41,24 @@ const waveTurn = (t: number): number => {
   let rise = overshoot(t - WAVE.raise - 0.05), fall = clamp01((t - WAVE.lower) / (WAVE.down - 0.1)) ** 1.6;
   return WAVE_FLAT * (1 - rise) + WAVE_FLAT * fall + 13 * stroke(t, WAVE.lag);
 };
+// 上げた上腕の絵があるとき(E18)の動き: 肩から腕が上がり(行き過ぎて戻る)、少し遅れて前腕が立ち、肘から先が往復する
+const RAISE_DEGREES = 50; // 絵に描いてある上げた形が、普通の腕から何度か(手首の遅れの計算の目安。ライラ R18 は約 50°)
+const FOLD_DEGREES = 133; // 立てた前腕を、普通の前腕の向きまで倒す回転の目安(同、約 133°)
+const waveRaise = (t: number) => overshoot(t - WAVE.raise - 0.05) - clamp01((t - WAVE.lower) / (WAVE.down - 0.1)) ** 1.6 + 0.02 * stroke(t, 0);
+const waveFold = (t: number) => 1 - overshoot(t - WAVE.raise - 0.14) + clamp01((t - WAVE.lower - 0.05) / (WAVE.down - 0.1)) ** 1.6;
+const waveSwing = (t: number) => 16 * stroke(t, WAVE.lag);
+const waveBent = (t: number) => RAISE_DEGREES * (1 - waveRaise(t)) + FOLD_DEGREES * waveFold(t) + waveSwing(t); // 手の向きの合計の目安(下げる向きが正)
 const wave = (t: number): HandPose => {
   // 手首: 前腕に遅れてついてくる(速く動くほど大きく遅れ、振りではもう一つ遅れて返す)
   let drag = Math.min(30, Math.max(-30, waveTurn(t - 0.045) - waveTurn(t)));
+  let drag2 = Math.min(30, Math.max(-30, waveBent(t - 0.045) - waveBent(t)));
   return {
     name: 'wave',
+    raise: waveRaise(t), fold: waveFold(t), swing: waveSwing(t),
     show: clamp01((t - WAVE.raise) / 0.08) * (1 - clamp01((t - WAVE.lower - WAVE.down + 0.1) / 0.08)),
     turn: waveTurn(t),
     wrist: drag + 11 * stroke(t, WAVE.lag + 0.07),
+    raisedWrist: drag2 + 11 * stroke(t, WAVE.lag + 0.07),
     upper: 10 * hold(t - 0.04, 0.34, WAVE.lower - 0.3, 0.5) + 2.2 * stroke(t, 0),
     lift: hold(t, WAVE.raise + 0.04, WAVE.lower - 0.2, 0.2),
   };
@@ -56,7 +66,7 @@ const wave = (t: number): HandPose => {
 // 構える(肩を少し落とす)→ 腕を上げる勢いで肩が上がる → 振る間、体が遅れて小さく釣り合う
 const waveBody = (t: number): Partial<BodyPose> => {
   let ready = hold(t, 0.1, 0.02, 0.1), keep = hold(t - 0.06, 0.4, WAVE.lower - 0.2, 0.55);
-  return { lean: 1.5 * keep + 0.7 * stroke(t, 0.2) - 0.6 * ready, shrug: 0.3 * keep - 0.3 * ready, drop: 2.5 * ready - 1 * keep, bow: -0.08 * keep };
+  return { lean: 1.5 * keep + 0.7 * stroke(t, 0.2) - 0.6 * ready, shrug: 0.45 * keep - 0.3 * ready, drop: 2.5 * ready - 1 * keep, bow: -0.08 * keep };
 };
 const greet = (t: number) => hold(t, 0.4, 2.55, 0.6);
 const fuss = (t: number) => Math.sin(2 * Math.PI * t / 0.7) * hold(t, 0.2, 1.2, 0.4);

@@ -57,6 +57,7 @@ export interface PuppetLayer {
   variantOf?: string;     // 差分の系統('mouth'、'eye_R' など)
   variant?: string;       // 差分の名前('a'、'closed' など)
   replaces?: string[];    // この差分を描くとき、描かないレイヤーの名前
+  turn?: { direction: 'R' | 'L', degrees?: number, full?: boolean, above?: string, below?: string }; // 体を回した絵(名前が 〜__turn_R、〜__turn_R24 など)。degrees が無ければ、対応点の最初の段階
   depth?: { z: number, bulge: number }; // 奥行きの上書き
   root?: { x: number, y: number }; // 揺れの根元(絵の座標)。省略時はレイヤーの上端
   mask?: number;          // PSD のレイヤーマスク(header.masks の番号)。絵とは別に持ち、描くときに掛ける

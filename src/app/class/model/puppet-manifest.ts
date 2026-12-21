@@ -29,6 +29,10 @@ export interface LayerOverride {
   sway?: PuppetSway; // 髪の揺れ方
   root?: { x: number, y: number };
   mouth?: MouthHint; // 口の差分の形(座標は PSD の座標)
+  turn?: { direction: 'R' | 'L', degrees: number }; // 体を回した絵(E31)。無ければ、名前(〜__turn_R24)から読む
+  fullReplace?: boolean; // 回した絵が、元の絵を完全に入れ替える(襟など)か、上に重ねるか
+  drawAbove?: string; // 回した絵を、このレイヤーの直後に描く
+  drawBelow?: string; // 回した絵を、このレイヤーの直前に描く
 }
 
 export interface PuppetManifest {
@@ -80,6 +84,10 @@ export function parseManifest(source: any): PuppetManifest {
       override.mouth = hint;
       if (unknown.length) manifest.warnings.push(`${key}: mouth の ${unknown.join('、')} は、知らない項目か書き方が違うので使いません`);
     }
+    if (item.turn && (item.turn.direction === 'R' || item.turn.direction === 'L') && Number.isFinite(item.turn.degrees) && 0 < item.turn.degrees) override.turn = { direction: item.turn.direction, degrees: Number(item.turn.degrees) };
+    if (typeof item.full_replace === 'boolean') override.fullReplace = item.full_replace;
+    if (typeof item.draw_above === 'string' && item.draw_above) override.drawAbove = item.draw_above;
+    if (typeof item.draw_below === 'string' && item.draw_below) override.drawBelow = item.draw_below;
     if (Number.isFinite(item.follow)) override.follow = Math.min(1, Math.max(0, item.follow));
     manifest.layers[key] = override;
   }

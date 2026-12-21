@@ -17,6 +17,12 @@ describe('psd-to-puppet のレイヤーの並び', () => {
     expect(flattenPsdLayers(children, true).map(item => item.name)).toEqual(['torso', 'hair_back_L', 'neck', 'face', 'iris_L', 'bang_center']);
   });
 
+  it('体を回した絵・補完が上にまとめて足されても、並びの判定は変わらない(E31)', () => {
+    let turned = ['neck_skin__turn_R24', 'arm_lower_L__turn_R24', 'arm_upper_L__turn_R24', 'garment_chest__turn_R24', 'neck_guard__turn_R', 'garment_body__cover', 'arm_upper_R__cover', 'arm_upper_L__cover'];
+    let children = [...turned, ...turned, layer('bang_center'), layer('iris_L'), layer('face'), layer('neck'), layer('hair_back_L'), layer('torso')].map(item => typeof item === 'string' ? layer(item) : item);
+    expect(isFrontFirst(flattenPsdLayers(children, false))).toBe(true);
+  });
+
   it('判定できる部位が片方しかなければ、反転しない', () => {
     expect(isFrontFirst(flattenPsdLayers([layer('bang_center'), layer('iris_L')], false))).toBe(false);
   });

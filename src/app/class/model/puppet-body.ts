@@ -19,6 +19,7 @@ export interface BodySettings {
   bodyMood: number;    // 表情に合わせた姿勢の強さ
   bodyGesture: number; // しぐさの大きさ
   bodyLag: number;     // 体の遅れ(1 が標準。大きいほどゆっくりついてくる)
+  bodyTwistMax?: number; // ひねりの上限(度。省略は 15)。回した絵が大きい角度まであるときの試験用
 }
 
 export const BODY_KEYS = ['twist', 'lean', 'bow', 'shrug', 'drop', 'shake', 'armOut', 'elbowIn'] as const;
@@ -70,8 +71,11 @@ export function moodPose(manual: { [name: string]: number }, time = 0): BodyPose
   return limitBody(pose);
 }
 
-export function limitBody(pose: BodyPose): BodyPose {
-  for (let key of BODY_KEYS) pose[key] = Number.isFinite(pose[key]) ? Math.min(LIMIT[key], Math.max(-LIMIT[key], pose[key])) : 0;
+export function limitBody(pose: BodyPose, twistMax = LIMIT.twist): BodyPose {
+  for (let key of BODY_KEYS) {
+    let limit = key === 'twist' && twistMax > LIMIT.twist ? twistMax : LIMIT[key];
+    pose[key] = Number.isFinite(pose[key]) ? Math.min(limit, Math.max(-limit, pose[key])) : 0;
+  }
   return pose;
 }
 
@@ -116,7 +120,7 @@ export class Body {
     now.lean += this.tilts.at;
     now.bow += this.bows.at;
     this.hem = this.hems.at - now.twist;
-    limitBody(now);
+    limitBody(now, s.bodyTwistMax);
     // 止まったら、ちょうど 0 にする(しぐさの後に、元の絵と同じに戻す)
     let goal = look.yaw || look.pitch || s.bodyTurn && (head.yaw || head.pitch || head.roll) || BODY_KEYS.some(key => mood?.[key] && s.bodyMood || gesture?.[key]);
     if (!goal && Math.abs(this.hem) < 0.004 && BODY_KEYS.every(key => Math.abs(now[key]) < 0.002)) this.reset();

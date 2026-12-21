@@ -121,9 +121,15 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
     }
   }
   // 体を回した絵(〜__turn_R / 〜__turn_L)が置き換える、正面のレイヤー(E30)。replace_ids の名前を、実際のレイヤー名にする
+  // 名前が 〜__turn_R / 〜__turn_R24 のものは、回した絵。向き・角度・入れ替え方・描く順(E31)も、ここで決める(manifest の turn などが優先)
   for (let layer of layers) {
-    if (!/__turn_[LR]$/.test(layer.name)) continue;
-    let ids = overrideFor(manifest, layer.name)?.replaces;
+    let found = /__turn_([LR])(\d*)$/.exec(layer.name);
+    if (!found) continue;
+    let override = overrideFor(manifest, layer.name);
+    let direction = override?.turn?.direction ?? found[1] as 'R' | 'L';
+    let degrees = override?.turn?.degrees ?? (found[2] ? Number(found[2]) : undefined);
+    layer.turn = { direction: direction, ...(degrees ? { degrees: degrees } : {}), ...(override?.fullReplace !== undefined ? { full: override.fullReplace } : {}), ...(override?.drawAbove ? { above: override.drawAbove } : {}), ...(override?.drawBelow ? { below: override.drawBelow } : {}) };
+    let ids = override?.replaces;
     if (!ids) continue;
     let resolved = resolveNames(ids, names);
     layer.replaces = resolved.names;
@@ -307,6 +313,8 @@ const FRONT_ROLES = new Set(['hairFront', 'hairHighlight', 'brow', 'lashUpper', 
 export function isFrontFirst(flat: { name: string }[]): boolean {
   let back: number[] = [], front: number[] = [];
   flat.forEach((item, index) => {
+    // 体を回した絵(〜__turn_R24)と補完(〜__cover)は、まとめて上に足されるので、順の判定に使わない(数が多いと、判定が逆になる)
+    if (/__(turn_[LR]\d*|cover)$/.test(item.name)) return;
     let role = roleOf(item.name).role;
     if (BACK_ROLES.has(role)) back.push(index);
     else if (FRONT_ROLES.has(role)) front.push(index);

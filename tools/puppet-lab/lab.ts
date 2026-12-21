@@ -126,7 +126,7 @@ function autoTests(): AutoTest[] {
     }
     return { steps, end: at };
   };
-  let others = HEAD_GESTURES.map(item => item.id).filter(id => id !== 'wave');
+  let others = HEAD_GESTURES.map(item => item.id).filter(id => id !== 'wave' && !/^turn\d/.test(id));
   let g1 = gestureSteps(others), g2 = gestureSteps(['wave']);
   add('gestures', 'しぐさ', g1.steps, g1.end);
   add('wave', '手を振る', g2.steps, g2.end);

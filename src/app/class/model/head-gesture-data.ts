@@ -89,6 +89,8 @@ export const HEAD_GESTURES: HeadGesture[] = [
   { id: 'rock', label: 'ゆらゆら', seconds: 3.2, offset: t => ({ yaw: 0, pitch: 0, roll: 7 * rock(t - 0.15) }), body: t => ({ lean: 7 * rock(t) }) },
   { id: 'fuss', label: 'いやいや', seconds: 2, offset: t => ({ yaw: 16 * fuss(t - 0.09), pitch: 4 * hold(t, 0.2, 1.2, 0.4) }), body: t => ({ twist: 10 * fuss(t), shrug: 0.3 * hold(t, 0.2, 1.2, 0.4), armOut: 4 * hold(t, 0.2, 1.2, 0.4), elbowIn: 8 * hold(t, 0.2, 1.2, 0.4) }) },
   { id: 'turn', label: '体を回す', seconds: 3.2, offset: t => ({ yaw: 0, pitch: 0 }), body: t => ({ twist: 12 * Math.sin(2 * Math.PI * t / 3.2) }) }, // 体の回転だけの試験用。頭は動かさない(E29)
+  // 体を大きく回す試験用(E31)。回した絵が大きい角度まであるときだけ見られる(研究用のつまみ「体のひねりの上限」を、試験ページが上げる)
+  ...[24, 36, 48, 60, 75, 90].map(degrees => ({ id: 'turn' + degrees, label: `体を回す(${degrees}°)`, seconds: 3.2 + degrees / 20, offset: (t: number) => ({ yaw: 0, pitch: 0 }), body: (t: number) => ({ twist: degrees * Math.sin(2 * Math.PI * t / (3.2 + degrees / 20)) }) })),
   { id: 'jump', label: 'ぴょんと跳ねる', seconds: 1.4, offset: t => ({ yaw: 0, pitch: -6 * hopCurve(t - 0.07) }), body: t => ({ drop: -30 * hopCurve(t), shrug: 2 * Math.max(0, hopCurve(t - 0.1)), armOut: 12 * hold(t - 0.18, 0.16, 0.12, 0.45), elbowIn: -9 * hold(t - 0.22, 0.16, 0.12, 0.45) }) },
 ];
 

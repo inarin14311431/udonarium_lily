@@ -134,6 +134,16 @@
     <div class="bar"><button id="autoall" class="main">ぜんぶ自動で見る</button><button id="autostop">止める</button></div>
     <div id="autonow" class="hint" style="min-height:1.4em"></div>
     <div class="bar" id="autotests"></div>
+    <details id="measurebox">
+      <summary>動きの測定(違和感の原因を、数字で探す)</summary>
+      <div class="help">実際の時間を使わず、1/60 秒ずつ決まった刻みで動かして、体の目印(肩・胸・裾など)の動きを測ります。録画のコマ落ちに左右されません。数字は顔の幅に対する % です</div>
+      <label class="row"><span>測る動作</span><select id="measuregesture"></select><span></span></label>
+      <div class="bar"><button id="measurego" class="main">測る</button><button id="measurecause">原因を探す(動かす要素を一つずつ切って、測り直す)</button></div>
+      <div id="measurenow" class="hint" style="min-height:1.4em"></div>
+      <div id="measureout"></div>
+      <label class="row"><span>グラフにする目印</span><select id="measurepoint"></select><span></span></label>
+      <canvas id="measuregraph" width="440" height="120" style="width:100%;background:#fff;border:1px solid #ddd"></canvas>
+    </details>
     <h2>見た目</h2>
     <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
     <label class="row"><span>背景</span><select id="background"><option value="">白</option><option value="#222">黒</option><option value="#8fa6c4">青灰</option><option value="#00b140">緑</option><option value="#ff00ff">マゼンタ(すき間が目立つ)</option><option value="checker">市松(透明が分かる)</option></select><span></span></label>

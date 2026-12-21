@@ -15,6 +15,7 @@ import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { visiblePicture } from '../../src/app/class/model/puppet-window';
 import { isDepthProfile, isShapeKeys, isShapeTuning, sha256, ShapeStudy } from './shapes';
 import { Study } from './study';
+import { initMeasure, isMeasuring } from './measure-ui';
 import { isLayerTuning, LayerEditor, makeGrid } from './editor';
 import { isMarks, MarkEditor } from './marks';
 import { updateOverlayPointer } from './pointer';
@@ -439,6 +440,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   let delta = (now - last) / 1000;
   last = now;
+  if (isMeasuring()) return;
   frames++;
   if (1000 <= now - fpsAt) { $('fps').textContent = `${Math.round(frames * 1000 / (now - fpsAt))} fps`; frames = 0; fpsAt = now; }
   if (!renderer) return;
@@ -500,6 +502,7 @@ function frame(now: number) {
 
 function start() {
   buildControls();
+  initMeasure({ renderer: () => renderer, tuning: () => study.tuningNow, patch: values => study.patchTuning(values), gestureChoices: () => HEAD_GESTURES.map(item => ({ id: item.id, label: item.label })) });
   study = new Study({
     // つまみの首 左右 ±30 / 上下 ±20 が、エンジンの最大角に当たる
     setAngle: (yaw, pitch) => {

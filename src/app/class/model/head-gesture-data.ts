@@ -68,7 +68,8 @@ const wave = (t: number): HandPose => {
 // 構える(肩を少し落とす)→ 腕を上げる勢いで肩が上がる → 振る間、体が遅れて小さく釣り合う
 const waveBody = (t: number): Partial<BodyPose> => {
   let ready = hold(t, 0.1, 0.02, 0.1), keep = hold(t - 0.06, 0.4, WAVE.lower - 0.2, 0.55);
-  return { lean: 1.5 * keep + 0.35 * stroke(t, 0.2) - 0.6 * ready, shrug: 0.45 * keep - 0.3 * ready, drop: 2.5 * ready - 1 * keep, bow: -0.08 * keep };
+  // 手を振るとき、肩はほとんど動かない(E25)。腕を上げる勢いで体がわずかに傾くだけ
+  return { lean: 0.5 * keep + 0.12 * stroke(t, 0.2) - 0.25 * ready, shrug: 0.08 * keep - 0.08 * ready, drop: 0.8 * ready - 0.3 * keep, bow: -0.03 * keep };
 };
 const greet = (t: number) => hold(t, 0.4, 2.55, 0.6);
 const fuss = (t: number) => Math.sin(2 * Math.PI * t / 0.7) * hold(t, 0.2, 1.2, 0.4);

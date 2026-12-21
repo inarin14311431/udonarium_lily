@@ -72,4 +72,18 @@ describe('puppet-bounce', () => {
     lively.step(NaN, LIVELY, 0, '');
     expect(Number.isFinite(lively.hip + lively.head + lively.lag + lively.tilt)).toBeTrue();
   });
+
+  it('しぐさの間は、いまの拍を終えて元の位置で止まり、終わると再開する(E25)', () => {
+    let bounce = new Bounce(), settings = { ...LIVELY, hopReact: 0 };
+    run(bounce, 3.3, 1 / 60, settings); // 拍の途中まで
+    let hold: number[] = [];
+    for (let i = 0; i < 180; i++) { bounce.step(1 / 60, settings, 0, '', 1, true); hold.push(bounce.hip); }
+    expect(Math.abs(hold[hold.length - 1])).toBeLessThan(0.02); // 元の位置で止まっている
+    expect(Math.abs(hold[hold.length - 1] - hold[hold.length - 30])).toBeLessThan(0.005); // 動かない
+    // 止める間に、拍と逆向きに急に動くことはない(いまの拍はそのまま戻る)
+    let steps = hold.slice(1).map((value, i) => value - hold[i]);
+    expect(Math.max(...steps.map(Math.abs))).toBeLessThan(1.2);
+    let after = run(bounce, 2, 1 / 60, settings);
+    expect(Math.min(...after.map(frame => frame.hip))).toBeLessThan(-3); // 再開すると、また沈む
+  });
 });

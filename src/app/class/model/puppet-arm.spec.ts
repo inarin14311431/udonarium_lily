@@ -139,9 +139,11 @@ describe('手のポーズ(E15)', () => {
     // 上腕の振りの山より、手の振りの山のほうが遅れる
     let top = (read: (t: number) => number) => { let best = 0.6; for (let t = 0.6; t < 1.4; t += 0.005) if (read(t) > read(best)) best = t; return best; };
     expect(top(t => gesture.hand(t).turn) - top(t => gesture.hand(t).upper)).toBeGreaterThan(0.04);
-    // 体も付き合う: 傾きが振りに合わせて動く
-    let leans = []; for (let t = 0.6; t < 2.8; t += 0.01) leans.push(gesture.body(t).lean);
-    expect(Math.max(...leans) - Math.min(...leans)).toBeGreaterThan(0.5); // 振る間の体のゆれは、肩がプルプルして見えないよう小さい(E24)
+    // 肩はほとんど動かない(E25): 肩のすくめ・体の傾き・沈みは、ごくわずか
+    let bodies = []; for (let t = 0; t < 3.7; t += 0.01) bodies.push(gesture.body(t));
+    expect(Math.max(...bodies.map(body => Math.abs(body.shrug)))).toBeLessThan(0.12);
+    expect(Math.max(...bodies.map(body => Math.abs(body.lean)))).toBeLessThan(0.8);
+    expect(Math.max(...bodies.map(body => Math.abs(body.drop)))).toBeLessThan(1);
     // 手首は前腕に遅れる: 前腕が速く振り上がる間は、手が外へ遅れて曲がり、止まった所では曲がらない
     expect(Math.max(...[0.2, 0.22, 0.25, 0.28].map(t => gesture.hand(t).wrist))).toBeGreaterThan(15);
     expect(Math.abs(gesture.hand(0.1).wrist) + Math.abs(gesture.hand(gesture.seconds).wrist)).toBeLessThan(1e-6);

@@ -93,7 +93,8 @@ export class Bounce {
   }
 
   // mouth: 口の開き 0〜1。face: 選んでいる表情(変わったらはねる)。mood: 0(沈んだ表情)〜1
-  step(delta: number, s: BounceSettings, mouth: number, face: string, mood = 1) {
+  // calm: しぐさの間。いまの拍は最後まで動いて、元の位置(拍の切れ目)で止まる。次の拍は、しぐさが終わるまで始めない(止める動きで、体が余計に動かないように)
+  step(delta: number, s: BounceSettings, mouth: number, face: string, mood = 1, calm = false) {
     let dt = Number.isFinite(delta) ? Math.min(0.1, Math.max(0, delta)) : 0.033;
     if (s.hopReact) {
       if (this.face !== null && this.face !== face && face) this.hop();
@@ -104,7 +105,11 @@ export class Bounce {
     // コマ数が変わっても同じ動きになるように刻む
     let count = Math.max(1, Math.ceil(dt * 120 - 1e-6)), h = dt / count;
     for (let i = 0; i < count; i++) {
-      this.phase = (this.phase + h * s.hopPace) % 2;
+      if (!calm) this.phase = (this.phase + h * s.hopPace) % 2;
+      else if (1e-9 < Math.abs(this.phase - Math.round(this.phase))) {
+        let to = Math.ceil(this.phase), next = this.phase + h * s.hopPace;
+        this.phase = (to <= next ? to : next) % 2;
+      }
       this.hopAt += h;
       this.amount += (mood - this.amount) * (1 - Math.exp(-h / 0.4));
       let jump = this.hopAt < Infinity ? hopCurve(this.hopAt) : 0;

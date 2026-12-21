@@ -664,7 +664,7 @@ export class PuppetRenderer {
       m.yaw = hold(m.yaw, motion?.headYaw, 30, this.yawMax * DEGREE, this.study.yawLimit, reach(yaws));
       m.pitch = hold(m.pitch, motion?.headPitch, 20, this.pitchMax * DEGREE, this.study.pitchLimit, reach(pitches));
     }
-    this.hopping(m, view, manual);
+    this.hopping(m, view, manual, !!(motion?.body || motion?.hand));
     this.posing(m, motion, view, manual);
     this.handNow = motion?.hand && view.time && !view.reference && this.hasHand(motion.hand.name) ? motion.hand : null;
     this.physicalHand(view);
@@ -1158,7 +1158,7 @@ export class PuppetRenderer {
     let s = this.study, c = this.chest, u = this.unit, guide = this.chestGuide;
     let inhale = -Math.sin(view.time * 1.6); // 頭の呼吸(headBreath)と同じ周期・向き。正で吸う(上がる)
     let yaw = m.yaw * this.yawMax * DEGREE, pitch = m.pitch * this.pitchMax * DEGREE;
-    c.carryX = s.shoulderFollow * yaw * 0.5 * u;
+    c.carryX = s.shoulderFollow * yaw * 0.2 * u; // 首を振るときの肩の横の移動は小さく(輪郭ごと動くと、ひねりでなく横揺れに見える。E25)
     c.carryY = -s.breathDepth * u * inhale + s.shoulderFollow * Math.max(0, pitch) * 0.15 * u;
     c.tilt = s.shoulderFollow * 0.2 * (m.roll || 0);
     let dt = Number.isFinite(view.delta) ? Math.min(0.1, Math.max(0, view.delta)) : 0.033;
@@ -1214,11 +1214,12 @@ export class PuppetRenderer {
   hop() { if (this.study.hopReact) this.bounce.hop(); }
 
   // 1コマごとに進める。頭の遅れは、うなずきと、傾きの打ち消しにする。時刻 0(点の編集・計測)と原画の表示では、弾ませない
-  private hopping(m: Parameters, view: PuppetView, manual: { [name: string]: number }) {
+  // gesture: 体や手のしぐさの間は、拍の弾みを、いまの拍の切れ目で止める(肩や体が、しぐさと関係なく上下しないように。E25)
+  private hopping(m: Parameters, view: PuppetView, manual: { [name: string]: number }, gesture = false) {
     let s = this.study, b = this.bounce;
     if (!s.hopBeat && !s.hopReact && !s.hopSway || !view.time || view.reference) { b.reset(); return; }
     let face = Object.keys(manual || {}).filter(name => 0.3 < manual[name]).sort().join();
-    b.step(view.delta, s, m.mouth, face, 1 + Math.min(0, m.corner) * 0.8); // 口角の下がった表情では控えめに
+    b.step(view.delta, s, m.mouth, face, 1 + Math.min(0, m.corner) * 0.8, gesture); // 口角の下がった表情では控えめに。しぐさの間は、いまの拍を終えて止める
     // 体が沈むと顎が残って上がり、止まると前へうなずく(pitch は正が下)
     let full = this.pitchMax * DEGREE, reach = Math.min(full, s.limit ? s.pitchLimit : full, ...(this.hybrid ? this.hybridKeys.data.pitches.filter(Boolean).map(Math.abs) : []));
     let nod = Math.max(-3, Math.min(3, (b.chest - b.head) * 0.6));
@@ -1247,6 +1248,32 @@ export class PuppetRenderer {
     let late = Math.max(-limit, Math.min(limit, b.lag * u * Math.min(2, Math.max(0, layer.swing ?? 1)))) * t * t;
     if (late < 0) late *= smooth((bottom - y) / (0.2 * long)); // 下へ遅れる毛先が、絵の下端からはみ出さないように
     out[1] -= late;
+  }
+
+  // ---- 動きの測定(E25。試験ページの「動きの測定」) ----
+
+  // 動きの状態(弾み・体・腕・呼吸のばね)を、止まった状態へ戻す。測定を、毎回同じ状態から始めるため
+  resetMotion() {
+    this.bounce.reset(); this.body.reset(); this.arms.reset(); this.handPhysics.reset(); this.gaze.reset();
+    this.chest.ready = false;
+    this.handNow = null; this.armNow = null; this.handSway = 0; this.handKick = 0;
+  }
+
+  // 最後に描いた姿勢での、体の目印の点の位置(元絵の座標)と、顔の幅(測る単位)。描いていなければ null
+  probe(): { unit: number, points: { [name: string]: number[] } } | null {
+    if (!this.now || !this.lastView || !this.headBounds || !this.neck) return null;
+    let top = this.neck.y + this.neck.h, bottom = this.whole.y + this.whole.h, wide = this.headBounds.w, cx = this.neck.x + this.neck.w / 2;
+    let pelvis = Math.max(top + 0.5 * wide, Math.min(bottom, top + 1.9 * wide)), long = pelvis - top;
+    let body = this.layers.find(layer => layer.role === 'body') || null, head = this.headBounds;
+    let at = (x: number, y: number, role: PuppetRole, layer: PuppetLayer) => { let out = [x, y]; this.warp(x, y, role, this.now, this.lastView, out, layer); return out; };
+    let spots: [string, number, number][] = [
+      ['neck', 0, 0], ['chestC', 0, 0.3], ['chestL', -1.0 * wide, 0.3], ['chestR', 1.0 * wide, 0.3], // 胸の左右は、体の輪郭のあたり(顔の幅の 1 倍)
+      ['shoulderL', -0.5 * wide, 0.04], ['shoulderR', 0.5 * wide, 0.04], ['waist', 0, 0.8], ['hemL', -0.5 * wide, 1], ['hemR', 0.5 * wide, 1],
+    ];
+    let points: { [name: string]: number[] } = {};
+    for (let [name, dx, k] of spots) points[name] = at(cx + dx, top + k * long, 'body', body);
+    points.head = at(head.x + head.w / 2, head.y + head.h / 2, 'face', this.layers.find(layer => layer.role === 'face') || null);
+    return { unit: wide, points: points };
   }
 
   // ---- 体の芯の動き(E13。動きと曲げ方は puppet-body.ts) ----

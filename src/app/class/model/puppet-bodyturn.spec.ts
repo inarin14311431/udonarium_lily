@@ -136,6 +136,10 @@ describe('体を回した絵の対応点(E30)', () => {
     expect(turnStrength(1)).toBe(1);
     expect(turnStrength(0.5)).toBeGreaterThan(0);
     expect(turnStrength(0.5)).toBeLessThan(1);
+    // 幅を狭くすると、中間のごく近くだけで切り替わる
+    expect(turnStrength(0.4, 0.1)).toBe(0);
+    expect(turnStrength(0.6, 0.1)).toBe(1);
+    expect(turnStrength(0.5, 0.1)).toBeCloseTo(0.5, 5);
   });
 
   it('manifest の body_turn と、回した絵の項目を読める', () => {

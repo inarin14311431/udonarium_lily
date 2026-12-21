@@ -558,7 +558,7 @@ export class PuppetRenderer {
       let { from, to, amount } = turnBracket(s, list.map(item => item.degrees));
       let a = list.find(item => item.degrees === from), b = to === undefined ? null : list.find(item => item.degrees === to);
       let high = to ?? stages.find(stage => stage > s); // 次の段階(最後を越えていれば、無い)
-      let strength = b ? turnStrength(amount) : 0;
+      let strength = b ? turnStrength(amount, this.study.turnFade) : 0;
       let fade = b?.full ? 1 - smooth((strength - 0.75) / 0.25) : 1; // 全体を入れ替える絵へは、混ざっている間は下の絵を残し(透けない)、ほぼ入れ替わってから消す
       if (a.layer !== base) {
         now.draws.set(a.layer, fade);

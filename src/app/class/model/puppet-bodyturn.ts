@@ -152,8 +152,9 @@ export class BodyTurnField {
   }
 }
 
-// 回した絵を混ぜる濃さ。量が小さい間は、元の絵だけ(約 1/3 から混ざり始め、2/3 で全部)
-export function turnStrength(amount: number): number { return smooth((amount - 1 / 3) / (1 / 3)); }
+// 回した絵を混ぜる濃さ。量が小さい間は、元の絵だけ(中間 0.5 を中心に、幅 width の間だけ混ざる。標準は 1/3 で、約 1/3 から混ざり始め、2/3 で全部)。
+// 幅を狭くすると、二つの絵が重なって見える(二重像)時間が短くなり、そのかわり切り替わりが急になる(E33)
+export function turnStrength(amount: number, width = 1 / 3): number { let w = Math.min(0.9, Math.max(0.02, width)); return smooth((amount - (0.5 - w / 2)) / w); }
 
 // ひねり(度、絶対値)に対して、使う絵の組を決める。arts は、絵の角度の小さい順(正面の 0 を含む)。
 // from: いま下に描く絵の角度、to: その次の角度(無ければ undefined)、amount: from から to への進み具合(0〜1)

@@ -212,6 +212,11 @@ describe('上げた上腕の絵がある手のポーズ(E18)', () => {
     expect(Math.abs(far)).toBeLessThan(0.05); // 上腕の上の点
     expect(Math.abs(tip)).toBeGreaterThan(2); // 前腕の先の点(約 133° を曲げる)
     expect(Math.abs(near)).toBeLessThan(Math.abs(tip) * 0.9); // 肘の近くは、途中まで
+    // 肩のなめらかな曲げ(E20): 胴の側の点は上げても動かず、腕の側の点は全部動き、間は途中まで動く
+    let lifted = (p: number[]) => { let out = [...p]; bendArm(hands.get(all.find(item => item.name === 'arm_upper_L__wave')), { upper: 0, lower: 0, raise: 0, fold: 0 }, p[0], p[1], out); return Math.hypot(out[0] - p[0], out[1] - p[1]); };
+    expect(lifted([707 + 140, 979 - 20])).toBeLessThan(lifted([707, 979]) + 1); // 胴の側の点は、肩の点以下しか動かない
+    expect(lifted([707, 979])).toBeLessThan(1e-6); // 肩の点そのものは動かない
+    expect(lifted([707 - 50, 979 + 440])).toBeGreaterThan(300); // 腕の側(肘のあたり)は大きく動く
     // 部品のつなぎ目は、どの組み合わせでも離れない
     let angles = { raise: 0.6, fold: 0.4, swing: 10, wrist: 20 };
     for (let [a, b, p] of [['wave_hand_L', 'wave_cuff_L', [370, 727]], ['wave_cuff_L', 'wave_sleeve_L', [370, 774]], ['wave_sleeve_L', 'wave_elbow_L', [338, 1223]], ['wave_elbow_L', 'arm_upper_L__wave', [338, 1223]]] as [string, string, number[]][]) {

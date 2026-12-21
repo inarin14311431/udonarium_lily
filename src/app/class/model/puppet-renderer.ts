@@ -1267,7 +1267,7 @@ export class PuppetRenderer {
     let body = this.layers.find(layer => layer.role === 'body') || null, head = this.headBounds;
     let at = (x: number, y: number, role: PuppetRole, layer: PuppetLayer) => { let out = [x, y]; this.warp(x, y, role, this.now, this.lastView, out, layer); return out; };
     let spots: [string, number, number][] = [
-      ['neck', 0, 0], ['chestU', 0, 0.12], ['chestC', 0, 0.3], ['chestM', 0, 0.55], ['chestL', -1.0 * wide, 0.3], ['chestR', 1.0 * wide, 0.3], // 胸の左右は、体の輪郭のあたり(顔の幅の 1 倍)
+      ['neck', 0, 0], ['chestU', 0, 0.12], ['chestC', 0, 0.3], ['chestM', 0, 0.55], ['chestL', -1.4 * wide, 0.3], ['chestR', 1.4 * wide, 0.3], // 胸の左右は、体の輪郭のあたり(肩幅。顔の幅の 1.4 倍)
       ['shoulderL', -0.5 * wide, 0.04], ['shoulderR', 0.5 * wide, 0.04], ['waist', 0, 0.8], ['hemL', -0.5 * wide, 1], ['hemR', 0.5 * wide, 1],
     ];
     let points: { [name: string]: number[] } = {};

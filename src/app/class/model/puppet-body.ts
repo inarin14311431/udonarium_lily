@@ -143,7 +143,7 @@ export function bendBody(f: BodyFrame, b: BodyPose, hem: number, x: number, y: n
 
   // ひねり: 胴を丸い筒とみて、前の面を横へ回す。腰は動かさず、首の付け根では奥行きを小さくして襟と首を離さない
   if (b.twist) {
-    let along = smooth(h * 1.4) * (1 - 0.5 * flow) + 0.5 * flow * up; // 芯の流れがあれば、腰から胸へ角度がなだらかに増える
+    let along = smooth(h * 1.4); // 胸は一つの塊として同じ角度で回り、腰のあたりでだけ角度が減る
     let twist = b.twist + flow * hem * (1 - smooth(h * 1.4)) * 2; // 向きを変え始めは下側が少し遅れ、S字に流れる
     let angle = twist * Math.PI / 180 * along, round = Math.max(0, 1 - (dx / (1.15 * f.wide)) ** 2);
     // 首の付け根の高さでの動きの割合。芯の流れがあれば、首から胸へ急に増えずに、なだらかにつながる
@@ -151,11 +151,13 @@ export function bendBody(f: BodyFrame, b: BodyPose, hem: number, x: number, y: n
     let height = y < f.top ? root * smooth((y - f.jaw) / Math.max(1, f.top - f.jaw)) : root + (1 - root) * smooth((y - f.top) / (0.6 * f.wide));
     let old = 0.62 * f.wide * round * height * front * Math.sin(angle) - dx * (1 - Math.cos(angle)) * Math.min(1, 1.15 * f.wide / Math.max(1, aside));
     if (0 < flow) {
-      // 円柱の回転(E27): 胴を半径 R の筒とみて、前の面の点を筒の上で回す。近い側は広がり、遠い側は縮み、輪郭は動かない
-      let radius = 1.15 * f.wide, phi = Math.asin(Math.max(-1, Math.min(1, dx / radius)));
-      let moved = aside < radius ? radius * Math.sin(phi + 0.6 * angle * Math.cos(phi)) - dx : 0;
+      // 円柱の回転(E27・E28): 胴(肩幅)を半径 R の筒とみて、前の面の点を筒の上で回す。近い側は広がり、遠い側は縮み、輪郭は動かない
+      let radius = 1.5 * f.wide, phi = Math.asin(Math.max(-1, Math.min(1, dx / radius)));
+      let moved = aside < radius ? radius * Math.sin(phi + 0.4 * angle * Math.cos(phi)) - dx : 0;
       let mixed = Math.min(1, flow);
       out[0] += mixed * moved * height * front + (1 - mixed) * old;
+      // 筒の奥行きの変わり方で、横の線が弓なりに曲がる(少し見下ろす向き。近づく側は下がり、遠ざかる側は上がる)
+      if (aside < radius) out[1] += mixed * 0.3 * (radius * (Math.cos(phi + 0.4 * angle * Math.cos(phi)) - Math.cos(phi))) * height * front;
     } else out[0] += old;
   }
 
@@ -178,7 +180,7 @@ export function bendBody(f: BodyFrame, b: BodyPose, hem: number, x: number, y: n
   }
 
   // 裾と袖口: 体の向きに遅れて揺れる
-  if (hem) out[0] += Math.max(-12, Math.min(12, hem * 1.1)) * f.unit * smooth((y - (f.pelvis - 0.7 * f.wide)) / f.wide);
+  if (hem) out[0] += Math.max(-12, Math.min(12, hem * 1.1 * (1 - 0.6 * Math.min(1, flow)))) * f.unit * smooth((y - (f.pelvis - 0.7 * f.wide)) / f.wide);
   out[0] += b.shake * f.unit;
   out[1] += b.drop * f.unit;
 }

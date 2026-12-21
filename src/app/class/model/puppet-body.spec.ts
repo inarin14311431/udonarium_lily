@@ -104,18 +104,18 @@ describe('体の曲げ方', () => {
     let move = (flow: number, y: number) => { let out = [500, y]; bendBody(frame, { ...emptyBody(), twist: 10 }, 0, 500, y, 1, out, flow); return out[0] - 500; };
     for (let y of [450, 520, 640, 760, 880]) expect(move(0, y)).toBeCloseTo(move(0, y), 9);
     // 胸から腰へ、下ほど小さく、なだらかに減る(途中で出っ張らない)
-    let ys = [600, 700, 800, 900, 980], moves = ys.map(y => move(1, y));
+    let ys = [700, 800, 900, 980], moves = ys.map(y => move(1, y));
     for (let i = 1; i < moves.length; i++) expect(moves[i - 1]).withContext(`${ys[i - 1]}`).toBeGreaterThan(moves[i] - 0.01);
     // 首の付け根の動きは、従来より大きく、胸の半分以上ある(首と胸が離れて見えない)
     expect(move(1, 505)).toBeGreaterThan(move(0, 505));
-    expect(move(1, 520)).toBeGreaterThan(0.5 * move(1, 600));
+    expect(move(1, 520)).toBeGreaterThan(0.5 * move(1, 700));
     // 腰は動かない
     expect(Math.abs(move(1, 1000))).toBeLessThan(0.001);
   });
 
   it('円柱のひねり(E27): 輪郭は動かず、近い側は広がり遠い側は縮み、網目は裏返らない', () => {
     let at = (twist: number, x: number, y = 700) => { let out = [x, y]; bendBody(frame, { ...emptyBody(), twist }, 0, x, y, 1, out, 1); return out[0]; };
-    let edge = 500 + 1.15 * 265;
+    let edge = 500 + 1.5 * 265;
     expect(at(12, edge)).toBeCloseTo(edge, 3); // 筒の端(輪郭)は動かない
     expect(at(12, edge + 80)).toBeCloseTo(edge + 80, 3); // 外の腕などは動かない
     // 右へ回すと、中心は右へ動き、左側(こちらを向いてくる側)の間隔は広がり、右側(奥へ行く側)は縮む

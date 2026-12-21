@@ -286,6 +286,7 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
     study.closeCompare();
     renderer?.dispose();
     renderer = new PuppetRenderer(next);
+    (window as any).__renderer = renderer; // 点検用(画面の動きを手で確かめるとき)
     puppet = next;
     exportBlob = blob;
     fileName = name;

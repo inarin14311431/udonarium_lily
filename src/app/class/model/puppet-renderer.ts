@@ -1441,10 +1441,22 @@ export class PuppetRenderer {
     if (!this.heldBody && (!view.time || view.reference || !s.bodyTurn && !s.bodyMood && !s.gazeTurn && !motion?.body && !b.moving)) { b.reset(); return; }
     let top = this.neck.y + this.neck.h, bottom = this.whole.y + this.whole.h, wide = this.headBounds.w;
     this.bodyFrame = { cx: this.neck.x + this.neck.w / 2, jaw: this.jaw, top: top, pelvis: Math.max(top + 0.5 * wide, Math.min(bottom, top + 1.9 * wide)), bottom: bottom, wide: wide, unit: this.unit };
-    if (this.heldBody) { b.reset(); Object.assign(b.now, emptyBody(), this.heldBody); return; }
+    if (this.heldBody) { b.reset(); Object.assign(b.now, emptyBody(), this.heldBody); this.headFollows(m, s); return; }
     let head = { yaw: m.yaw * this.yawMax * DEGREE, pitch: m.pitch * this.pitchMax * DEGREE, roll: m.roll * DEGREE };
     b.step(view.delta, s, head, moodPose(manual, view.time), motion?.body, { yaw: this.gaze.bodyYaw, pitch: this.gaze.bodyPitch });
     m.roll -= b.now.lean * 0.45 / DEGREE;
+    this.headFollows(m, s);
+  }
+
+  // 体が回ると、顔も同じ向きへ少しついていく(E32)。顔の向きの上限(yawLimit、素材の範囲)の中で止め、ついていった分だけ目をカメラ側へ戻す
+  private headFollows(m: Parameters, s: PuppetTuning & { limit: boolean }) {
+    let twist = this.body.now.twist;
+    if (!s.bodyHead || !twist) return;
+    let max = this.yawMax * DEGREE, cap = (s.limit ? Math.min(s.yawLimit, max) : max) / max;
+    if (this.hybrid) { let yaws = this.hybridKeys.data.yaws; cap = Math.min(cap, Math.min(-yaws[0], yaws[yaws.length - 1]) / max); }
+    let before = m.yaw;
+    m.yaw = Math.min(cap, Math.max(-cap, m.yaw + s.bodyHead * twist / max));
+    if (s.bodyEyes) m.gazeX = Math.min(1, Math.max(-1, m.gazeX - s.bodyEyes * (m.yaw - before) * max / 25));
   }
 
   // 腕(puppet-arm.ts)。体の姿勢に、体と弾みからの遅れを足す。体も弾みも止まっていれば、元の絵のまま

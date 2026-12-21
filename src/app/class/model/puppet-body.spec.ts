@@ -127,4 +127,18 @@ describe('体の曲げ方', () => {
       expect(b - a).withContext(`${twist},${x},${y}`).toBeGreaterThan(2);
     }
   });
+
+  it('「体を回す」は、頭を動かさず、体のひねりだけを動かす(E29)', () => {
+    let turn = HEAD_GESTURES.find(item => item.id === 'turn');
+    expect(turn.body).toBeTruthy();
+    let max = 0;
+    for (let t = 0; t <= turn.seconds; t += 0.05) {
+      expect(turn.offset(t)).toEqual({ yaw: 0, pitch: 0 });
+      expect(Object.keys(turn.body(t))).toEqual(['twist']);
+      max = Math.max(max, Math.abs(turn.body(t).twist));
+    }
+    expect(max).toBeGreaterThan(10);
+    expect(Math.abs(turn.body(0).twist)).toBeLessThan(1e-9);
+    expect(Math.abs(turn.body(turn.seconds).twist)).toBeLessThan(1e-9);
+  });
 });

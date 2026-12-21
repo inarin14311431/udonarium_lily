@@ -34,9 +34,10 @@ const bearing = (dx: number, dy: number) => Math.atan2(dx, -dy) * 180 / Math.PI;
 const wrap = (degrees: number, low: number) => ((degrees - low) % 360 + 360) % 360 + low; // low 以上 low+360 未満にする
 export function isHandPiece(name: string): boolean { return PIECE_NAME.test(name.normalize('NFKC').split('/').pop()); }
 const ELBOW_SHARE = 0.5; // 肘の部分は、袖の回転の半分だけ回す(上腕と袖のつなぎ目をなだらかにする)
-const SHOULDER_HALF = 0.25; // 肩の曲げが移り変わる幅の半分(肩から肘までの長さの割合)
+const SHOULDER_HALF = 0.16; // 肩の曲げが移り変わる幅の半分(肩から肘までの長さの割合)
 const FORESHORTEN = 0.35; // 前腕を倒している途中(カメラの方へ向く形)で、前腕を縮める最大の割合。腕が横へ長く突き出て見えないようにする
-const BEND_HALF = 0.15; // 肘の曲げが移り変わる幅の半分(肘から袖口までの長さの割合)
+const BEND_HALF = 0.15;
+const SWING_ZONE = 0.3; // 前腕の往復(swing)を曲げる幅は、肘の曲げ(BEND_HALF)のこの割合。往復では袖がゴムのように歪まず、ほぼ剛体で回る(E23) // 肘の曲げが移り変わる幅の半分(肘から袖口までの長さの割合)
 const CUFF_SHARE = 0.1;  // カフスは、手の回転の 1/10 だけ手首で回る
 // 手のポーズの絵の手首: 中心と、ひじから指先への向き(単位ベクトル)、ひじからの長さ
 export interface Wrist { x: number; y: number; ux: number; uy: number; elbow: { x: number, y: number }; length: number; }
@@ -140,8 +141,8 @@ export class HandPhysics {
   kick = 0; // 腕を上げる速さ(1 秒あたりの raise の変化。上げるとき正)
   private raises = new Follower(3.4, 0.62);
   private folds = new Follower(2.6, 0.5);
-  private swings = new Follower(4.2, 0.36);
-  private wrists = new Follower(5.2, 0.3);
+  private swings = new Follower(4.2, 0.55);
+  private wrists = new Follower(5.2, 0.5);
   private sways = new Follower(3.2, 0.35);
   private last: { fold: number, swing: number, raise: number } = null;
   private started = false;
@@ -165,7 +166,7 @@ export class HandPhysics {
     this.raise = mix(goal.raise, this.raises); this.fold = mix(goal.fold, this.folds); this.swing = mix(goal.swing, this.swings); this.wrist = mix(goal.wrist, this.wrists);
     this.kick = dt > 0 ? (this.raise - before) / dt : 0;
     // 袖: 前腕が回る向きと逆へ遅れて振れ、ばねで戻る
-    let speed = dt > 0 ? (angle(this.fold, this.swing) - from) / dt : 0, push = Math.max(-5, Math.min(5, -speed * 0.022)) * Math.min(2, Math.max(0, sleeve));
+    let speed = dt > 0 ? (angle(this.fold, this.swing) - from) / dt : 0, push = Math.max(-3, Math.min(3, -speed * 0.014)) * Math.min(2, Math.max(0, sleeve));
     for (let i = 0; i < count; i++) this.sways.step(push, h);
     this.sway = this.sways.at;
   }
@@ -224,12 +225,13 @@ export function bendArm(joint: ArmJoint, angles: ArmAngles, x: number, y: number
   if (joint.part === 'upper') { turn(joint.shoulder, angles.upper, out); return; }
   if (joint.piece) {
     // 肘・袖・カフス・手は、それぞれの支点で回す。手は袖口に、袖口は袖に、袖は上腕についていく
-    let { kind, elbow, cuff, hand, drawn, flat, bend, shoulder } = joint.piece, wrist = angles.wrist || 0, lower = angles.lower, upper = angles.upper;
+    let { kind, elbow, cuff, hand, drawn, flat, bend, shoulder } = joint.piece, wrist = angles.wrist || 0, lower = angles.lower, upper = angles.upper, swung = 0;
     if (drawn !== undefined) {
       // 上げた上腕の絵(E18): 肩で、描いた形から下がった形へ戻した分だけ回し、前腕は肘で、立てた形から倒した分だけ回す
       let toward = Math.sign(flat) || -1;
       upper = -(1 - (angles.raise ?? 1)) * drawn;
-      lower = toward * ((angles.fold || 0) * Math.abs(flat) + (angles.swing || 0));
+      lower = toward * (angles.fold || 0) * Math.abs(flat);
+      swung = toward * (angles.swing || 0);
       wrist *= toward;
     }
     if (kind === 'hand') turn(hand, wrist, out);
@@ -238,7 +240,11 @@ export function bendArm(joint: ArmJoint, angles: ArmAngles, x: number, y: number
       // 肘のなめらかな曲げ: 上腕側は曲げず、前腕側は全部曲げ、間は曲げる角度をなだらかに移す(どの部品も同じ式なので、継ぎ目がずれない)
       let t = Math.min(1, Math.max(0, ((x - elbow.x) * bend.mx + (y - elbow.y) * bend.my + bend.z) / (2 * bend.z)));
       turn(elbow, lower * t * t * (3 - 2 * t), out);
-    } else if (kind !== 'upper') turn(elbow, lower * (kind === 'elbow' ? ELBOW_SHARE : 1), out);
+      if (swung) { // 往復は、狭い幅で曲げる
+        let n = Math.min(1, Math.max(0, ((x - elbow.x) * bend.mx + (y - elbow.y) * bend.my + bend.z * SWING_ZONE) / (2 * bend.z * SWING_ZONE)));
+        turn(elbow, swung * n * n * (3 - 2 * n), out);
+      }
+    } else if (kind !== 'upper') turn(elbow, (lower + swung) * (kind === 'elbow' ? ELBOW_SHARE : 1), out);
     let beta = 1;
     if (bend) {
       let t = Math.min(1, Math.max(0, ((x - elbow.x) * bend.mx + (y - elbow.y) * bend.my + bend.z) / (2 * bend.z)));
@@ -258,7 +264,7 @@ export function bendArm(joint: ArmJoint, angles: ArmAngles, x: number, y: number
     // 前腕を倒す途中は、前腕がカメラの方へ向く形になる。絵では、前腕を前腕の向きに縮めて見せる(腕が横へ長く突き出ない)
     let fold = Math.min(1, Math.max(0, angles.fold || 0)), keep = 1 - FORESHORTEN * 4 * fold * (1 - fold);
     if (bend && drawn !== undefined && keep < 1) {
-      let e = [elbow.x, elbow.y], a = (lower + upper) * Math.PI / 180, dx = bend.bx * Math.cos(a) - bend.by * Math.sin(a), dy = bend.bx * Math.sin(a) + bend.by * Math.cos(a);
+      let e = [elbow.x, elbow.y], a = (lower + swung + upper) * Math.PI / 180, dx = bend.bx * Math.cos(a) - bend.by * Math.sin(a), dy = bend.bx * Math.sin(a) + bend.by * Math.cos(a);
       turn(joint.shoulder, upper, e);
       let along = (out[0] - e[0]) * dx + (out[1] - e[1]) * dy;
       out[0] -= (1 - keep) * along * beta * dx; out[1] -= (1 - keep) * along * beta * dy;

@@ -44,7 +44,7 @@ const waveTurn = (t: number): number => {
 // 上げた上腕の絵があるとき(E18)の動き: 肩から腕が上がり(行き過ぎて戻る)、少し遅れて前腕が立ち、肘から先が往復する
 const RAISE_DEGREES = 50; // 絵に描いてある上げた形が、普通の腕から何度か(手首の遅れの計算の目安。ライラ R18 は約 50°)
 const FOLD_DEGREES = 133; // 立てた前腕を、普通の前腕の向きまで倒す回転の目安(同、約 133°)
-const waveRaise = (t: number) => overshoot(t - WAVE.raise - 0.05) - clamp01((t - WAVE.lower) / (WAVE.down - 0.1)) ** 1.6 + 0.02 * stroke(t, 0);
+const waveRaise = (t: number) => overshoot(t - WAVE.raise - 0.05) - clamp01((t - WAVE.lower) / (WAVE.down - 0.1)) ** 1.6 + 0.005 * stroke(t, 0);
 // 肘は、腕を上げる間ずっと曲げておく(上げるより先に曲がり、下ろすときは最後に伸びる)。肘が伸びたまま腕が横へ突き出る形(腕が長く見える)を通らない
 const smooth01 = (v: number) => { v = clamp01(v); return v * v * (3 - 2 * v); };
 const waveFold = (t: number) => 1 - smooth01((t - WAVE.raise) / 0.3) + smooth01((t - WAVE.lower - 0.06) / 0.26);
@@ -68,7 +68,7 @@ const wave = (t: number): HandPose => {
 // 構える(肩を少し落とす)→ 腕を上げる勢いで肩が上がる → 振る間、体が遅れて小さく釣り合う
 const waveBody = (t: number): Partial<BodyPose> => {
   let ready = hold(t, 0.1, 0.02, 0.1), keep = hold(t - 0.06, 0.4, WAVE.lower - 0.2, 0.55);
-  return { lean: 1.5 * keep + 0.7 * stroke(t, 0.2) - 0.6 * ready, shrug: 0.45 * keep - 0.3 * ready, drop: 2.5 * ready - 1 * keep, bow: -0.08 * keep };
+  return { lean: 1.5 * keep + 0.35 * stroke(t, 0.2) - 0.6 * ready, shrug: 0.45 * keep - 0.3 * ready, drop: 2.5 * ready - 1 * keep, bow: -0.08 * keep };
 };
 const greet = (t: number) => hold(t, 0.4, 2.55, 0.6);
 const fuss = (t: number) => Math.sin(2 * Math.PI * t / 0.7) * hold(t, 0.2, 1.2, 0.4);

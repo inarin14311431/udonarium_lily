@@ -7,6 +7,7 @@
 import { PuppetDepthProfile } from './puppet-depth';
 import { ShapeKeyData } from './puppet-shape';
 import { KeyformData } from './puppet-keyform';
+import { BodyTurnData } from './puppet-bodyturn';
 import { MouthHint } from './puppet-mouth';
 import { PuppetTuning } from './puppet-tuning';
 import { PuppetViewMaterial } from './puppet-view';
@@ -133,6 +134,7 @@ export interface PuppetHeader {
   config?: PuppetConfig;
   masks?: PuppetMask[];
   keyforms?: KeyformData; // キャラクター固有の角度別の補正(puppet-keyform.ts)
+  bodyTurn?: BodyTurnData; // 体を回した絵と正面の絵をつなぐ対応点(puppet-bodyturn.ts)
   views?: PuppetViewMaterial[]; // 視点別の描画素材(研究用。puppet-view.ts)
   shapes?: ShapeKeyData; // 多視点の形状キー(研究用。puppet-shape.ts)。無ければ従来のまま
   depth?: PuppetDepthProfile; // キャラクター固有の奥行き(研究用。puppet-depth.ts)。shapes と一緒に使う。無ければ使わない

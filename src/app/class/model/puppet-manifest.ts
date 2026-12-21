@@ -10,6 +10,7 @@
 // いちばん外側に "keyforms" を置くと、角度別の補正も一緒に渡せる(書き方は puppet-keyform.ts)。
 // "view_materials" を置くと、視点別の描画素材も読む(研究用。書き方は puppet-view.ts)
 import { KeyformData, parseKeyforms } from './puppet-keyform';
+import { BodyTurnData, parseBodyTurn } from './puppet-bodyturn';
 import { MouthHint } from './puppet-mouth';
 import { cleanTuning } from './puppet-tuning';
 import { parseViewMaterials, ViewMaterialData } from './puppet-view';
@@ -34,6 +35,7 @@ export interface PuppetManifest {
   layers: { [name: string]: LayerOverride };
   config?: PuppetConfig;
   keyforms?: KeyformData;
+  bodyTurn?: BodyTurnData; // 体を回した絵の対応点("body_turn")
   views?: ViewMaterialData; // 視点別の描画素材
   warnings: string[];
 }
@@ -89,6 +91,11 @@ export function parseManifest(source: any): PuppetManifest {
   if (source?.keyforms) {
     let read = parseKeyforms(source.keyforms);
     if (read.data) manifest.keyforms = read.data;
+    manifest.warnings.push(...read.warnings);
+  }
+  if (source?.body_turn) {
+    let read = parseBodyTurn(source.body_turn);
+    if (read.data) manifest.bodyTurn = read.data;
     manifest.warnings.push(...read.warnings);
   }
   if (source?.view_materials) {

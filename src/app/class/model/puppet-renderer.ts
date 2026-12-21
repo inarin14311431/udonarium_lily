@@ -22,6 +22,7 @@ import { holdVariant, ORIGINAL_MOUTH, pickEyeVariant, pickMouthVariant } from '.
 import { Bounce } from './puppet-bounce';
 import { armAngles, ArmAngles, ArmJoint, armJoints, Arms, bendArm, handJoints, HandPhysics, HandPose } from './puppet-arm';
 import { bendBody, Body, BodyFrame, BodyPose, emptyBody, moodPose } from './puppet-body';
+import { BodyTurnData, BodyTurnField, parseBodyTurn, TurnDirection, turnAmount, turnStrength } from './puppet-bodyturn';
 import { drawToon, isToonVariant, popScale, toonMotion, ToonSymbol, toonsOf } from './puppet-toon';
 import { Contour, contourShift, makeContour, PuppetViewMaterial, viewWeights } from './puppet-view';
 import { layerWindow, PuppetPictures, visiblePicture } from './puppet-window';
@@ -283,6 +284,10 @@ export class PuppetRenderer {
   private joints: Map<PuppetLayer, ArmJoint>; // 上腕・前腕に分かれた腕(無ければ空)
   private hands: Map<PuppetLayer, ArmJoint>; // 手のポーズの絵(E15。無ければ空)
   private handNow: HandPose = null;
+  private bodyTurn: BodyTurnField = null; // 体を回した絵の対応点(E30。無ければ使わない)
+  private turnLayers = new Map<PuppetLayer, TurnDirection>(); // 回した絵のレイヤー(名前が 〜__turn_R / 〜__turn_L)
+  private turnCovered = new Set<string>(); // 回した絵に置き換わる、正面のレイヤーの名前
+  private turnNow: { direction: TurnDirection, amount: number, strength: number, pose: BodyPose } = { direction: 'R', amount: 0, strength: 0, pose: emptyBody() };
   private handPhysics = new HandPhysics();
   private handSway = 0; // 袖の慣性の角度(E22)
   private armNow: { [side: string]: ArmAngles } = null; // いまの腕の角度。動いていなければ null
@@ -386,6 +391,7 @@ export class PuppetRenderer {
     this.unit = Math.max(0.2, headBox.w / 265);
     this.joints = armJoints(this.layers, this.whole.y + this.whole.h);
     this.hands = handJoints(this.layers, this.joints);
+    this.findTurnLayers();
     // 顔に髪・帽子を少し足した範囲をアップの構図にする
     let around = boxes(layer => !['body', 'neck', 'hairBack', 'hairSide'].includes(layer.role)) || headBox;
     this.head = expand(merge(headBox, { x: headBox.x, y: around.y, w: headBox.w, h: headBox.y + headBox.h - around.y }), 0.18);
@@ -408,6 +414,7 @@ export class PuppetRenderer {
     this.mouth = this.makeMouth();
     this.makePatches();
     if (puppet.header.keyforms) this.setKeyforms(puppet.header.keyforms);
+    if (puppet.header.bodyTurn) this.setBodyTurn(puppet.header.bodyTurn);
     if (puppet.header.shapes) this.setShapeKeys(puppet.header.shapes);
     if (puppet.header.depth) this.setDepthProfile(puppet.header.depth);
     this.sides = (puppet.header.views || []).map((material, index) =>
@@ -447,6 +454,52 @@ export class PuppetRenderer {
     this.makePatches();
     if (this.keyforms) this.setKeyforms(this.keyforms.data);
     this.setDepthProfile(this.depthData); // 推定したときと立体の強さが違えば、使わない(戻せばまた使う)
+  }
+
+  // 体を回した絵のレイヤーを探す(名前が 〜__turn_R / 〜__turn_L。普段は描かない)。回した絵は、置き換わる正面の絵と同じ役割・グループにする
+  private findTurnLayers() {
+    this.turnLayers.clear();
+    this.turnCovered.clear();
+    for (let layer of this.layers) {
+      let found = /^(.*)__turn_([LR])$/.exec(layer.name);
+      if (!found) continue;
+      let base = (layer.replaces || []).map(name => this.layers.find(item => item.name === name)).find(Boolean) || this.layers.find(item => item.name === found[1]);
+      if (!base) continue;
+      layer.hidden = true;
+      layer.role = base.role;
+      if (base.group) layer.group = base.group;
+      this.turnLayers.set(layer, found[2] as TurnDirection);
+      this.turnCovered.add(base.name);
+      for (let name of layer.replaces || []) this.turnCovered.add(name);
+    }
+  }
+
+  // 体を回した絵の対応点を入れ替える。null で無くす。戻り値は注意書き
+  setBodyTurn(source: BodyTurnData | any): string[] {
+    this.bodyTurn = null;
+    if (!source) return [];
+    let { data, warnings } = parseBodyTurn(source);
+    if (!data) return warnings;
+    if (!this.turnLayers.size) return [...warnings, '体を回した絵のレイヤー(〜__turn_R、〜__turn_L)が無いので、対応点は使いません'];
+    this.bodyTurn = new BodyTurnField(data, this.size.w / data.canvas[0]);
+    return warnings;
+  }
+
+  // 体を回した絵を使うか(研究用の bodyArt が入っていて、対応点と、その向きの絵があるとき)。いまのひねりから、量と濃さを決める
+  private turning() {
+    let now = this.turnNow, field = this.bodyTurn;
+    now.amount = 0;
+    now.strength = 0;
+    if (!field || !(0 < this.study.bodyArt) || !this.body.moving) return;
+    let { direction, amount } = turnAmount(this.body.now.twist, field.degrees);
+    if (!field.has(direction) || ![...this.turnLayers.values()].includes(direction)) return;
+    now.direction = direction;
+    now.amount = amount;
+    now.strength = turnStrength(amount);
+    // 回した絵が受け持つ分を引いた、残りのひねり(絵の範囲を越えた分)だけを、いままでの変形で動かす
+    Object.assign(now.pose, this.body.now);
+    let twist = this.body.now.twist;
+    now.pose.twist = Math.sign(twist) * Math.max(0, Math.abs(twist) - field.degrees);
   }
 
   // 角度別の補正を入れ替える。null で無くす。戻り値は注意書き
@@ -666,6 +719,7 @@ export class PuppetRenderer {
     }
     this.hopping(m, view, manual, !!(motion?.body || motion?.hand));
     this.posing(m, motion, view, manual);
+    this.turning();
     this.handNow = motion?.hand && view.time && !view.reference && this.hasHand(motion.hand.name) ? motion.hand : null;
     this.physicalHand(view);
     this.swingArms(view);
@@ -762,6 +816,7 @@ export class PuppetRenderer {
         // 非表示のレイヤー(差分)は、選ばれた口・目の差分だけを描く
         let picked = role === 'mouthShape' ? variant && part.layer.variant === variant
           : role === 'eyeShape' ? eyeChoice[side] && part.layer.variant === eyeChoice[side]
+          : this.turnLayers.has(part.layer) ? this.turnLayers.get(part.layer) === this.turnNow.direction && 0 < this.turnNow.strength
           : this.hands.has(part.layer) ? this.handNow && 0 < this.handNow.show && this.isHand(part.layer, this.handNow.name) : marks.has(part.layer.variant);
         if (!picked) continue;
       } else if (replaced?.has(part.layer.name)) {
@@ -779,6 +834,9 @@ export class PuppetRenderer {
       } else if (MOUTH.has(role) && this.mouth && !this.flatMouth) {
         if (!done.mouth) this.drawMouthInside(gl, m, view);
         done.mouth = true;
+      } else if (this.turnLayers.has(part.layer)) {
+        // 体を回した絵: 正面の絵の上に、ひねりの量に合わせて混ぜる
+        this.paint(gl, part, this.warpFor(part.layer, m, view), undefined, undefined, this.turnNow.strength);
       } else if (this.handNow && (this.hands.has(part.layer) || (this.joints.get(part.layer)?.part === 'lower' && this.handOn(part.layer.side) || this.joints.get(part.layer)?.part === 'upper' && this.handRaised(part.layer.side)))) {
         // 手のポーズ: 普通の前腕と、手のポーズの絵を、短い間に入れ替える
         let strength = Math.min(1, 2 * (part.layer.hidden ? this.handNow.show : 1 - this.handNow.show)); // 途中で腕全体が透けないよう、どちらかは必ず濃く描く
@@ -1057,7 +1115,13 @@ export class PuppetRenderer {
     if (view.time && this.bounce.moving) this.lift(x, y, role, layer, out);
     if ((view.time || this.heldBody) && this.body.moving) {
       let front = role === 'hairBack' || role === 'ear' ? 0 : 1;
-      bendBody(this.bodyFrame, this.body.now, layer && (this.joints.has(layer) || this.hands.has(layer)) ? 0 : this.body.hem, x, y, front, out, this.study.spineFlow); // 腕は、裾の代わりに肩から揺れる
+      let turned = 0 < this.turnNow.amount && layer && (this.turnLayers.has(layer) || this.turnCovered.has(layer.name));
+      if (turned) {
+        // 回した絵がある所は、対応点で動かす(回した絵は正面の形へ、正面の絵は回した形へ)
+        if (this.turnLayers.has(layer)) this.bodyTurn.add(this.turnNow.direction, false, x, y, 1 - this.turnNow.amount, out);
+        else this.bodyTurn.add(this.turnNow.direction, true, x, y, this.turnNow.amount, out);
+      }
+      bendBody(this.bodyFrame, turned ? this.turnNow.pose : this.body.now, layer && (this.joints.has(layer) || this.hands.has(layer)) ? 0 : this.body.hem, x, y, front, out, this.study.spineFlow); // 腕は、裾の代わりに肩から揺れる
     }
   }
 

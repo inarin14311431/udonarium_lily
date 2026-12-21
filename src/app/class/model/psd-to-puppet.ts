@@ -120,6 +120,15 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
         && (layer.role === 'mouthShape' || other.side === layer.side)).map(other => other.name);
     }
   }
+  // 体を回した絵(〜__turn_R / 〜__turn_L)が置き換える、正面のレイヤー(E30)。replace_ids の名前を、実際のレイヤー名にする
+  for (let layer of layers) {
+    if (!/__turn_[LR]$/.test(layer.name)) continue;
+    let ids = overrideFor(manifest, layer.name)?.replaces;
+    if (!ids) continue;
+    let resolved = resolveNames(ids, names);
+    layer.replaces = resolved.names;
+    if (resolved.missing.length) warnings.push(`${layer.name} の replace_ids に、見つからないレイヤーがあります: ${resolved.missing.join('、')}`);
+  }
   let eyes = layers.filter(layer => layer.role === 'eyeShape');
   if (eyes.length) warnings.push(`目の差分を ${eyes.length} 枚読みました(${eyes.map(layer => layer.name.split('/').pop()).join('、')})。閉じ目・半目・笑い目で切り替えます`);
   let shapes = layers.filter(layer => layer.role === 'mouthShape');
@@ -165,7 +174,7 @@ export async function convertPsd(file: File, name: string, manifest: PuppetManif
   let header = {
     ...(views.length ? { views: views } : {}),
     name: name, width: width, height: height, layers: layers, masks: masks,
-    ...(manifest?.config ? { config: manifest.config } : {}), ...(manifest?.keyforms ? { keyforms: manifest.keyforms } : {}),
+    ...(manifest?.config ? { config: manifest.config } : {}), ...(manifest?.keyforms ? { keyforms: manifest.keyforms } : {}), ...(manifest?.bodyTurn ? { bodyTurn: manifest.bodyTurn } : {}),
   };
   // マスクは、WebP の圧縮で縁がにじまないよう PNG にする
   let maskImages = await Promise.all(maskPictures.map(canvas => new Promise<Blob>(resolve => canvas.toBlob(resolve, 'image/png'))));

@@ -9,6 +9,7 @@ import { decodePuppet, defaultGroup, Puppet, PuppetLayer, replaceHeader } from '
 import { parseManifest, PuppetManifest } from '../../src/app/class/model/puppet-manifest';
 import { convertPsd } from '../../src/app/class/model/psd-to-puppet';
 import { KeyformData } from '../../src/app/class/model/puppet-keyform';
+import { parseBodyTurn } from '../../src/app/class/model/puppet-bodyturn';
 import { isTuning } from '../../src/app/class/model/puppet-tuning';
 import { isViewMaterials, parseViewMaterials, ViewMaterialData } from '../../src/app/class/model/puppet-view';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
@@ -312,7 +313,7 @@ async function open(name: string, data: ArrayBuffer, source: 'psd' | 'p2d', keyf
 async function openFiles(files: FileList | File[]) {
   let list = Array.from(files);
   let main = list.find(file => /\.(psd|p2d)$/i.test(file.name));
-  let keyforms: any = null, added = false, viewsAdded = false, tuning: any = null, shapeSource: any = null, layerTuning: any = null, markSource: any = null, depthSource: any = null;
+  let keyforms: any = null, bodyTurnSource: any = null, added = false, viewsAdded = false, tuning: any = null, shapeSource: any = null, layerTuning: any = null, markSource: any = null, depthSource: any = null;
   for (let json of list.filter(file => /\.json$/i.test(file.name))) {
     try {
       let source = JSON.parse(await json.text());
@@ -330,6 +331,7 @@ async function openFiles(files: FileList | File[]) {
         continue;
       }
       if (source?.format === 'p2d-keyforms' || Array.isArray(source?.forms)) { keyforms = source; continue; }
+      if (source?.format === 'p2d-body-turn') { bodyTurnSource = source; continue; }
       manifest = parseManifest(source);
       manifestHash = await sha256(await json.arrayBuffer());
       added = true;
@@ -337,6 +339,11 @@ async function openFiles(files: FileList | File[]) {
     } catch (e) {
       $('manifest').textContent = `${json.name} を読めませんでした: ` + (e as Error).message;
     }
+  }
+  if (bodyTurnSource) {
+    let read = parseBodyTurn(bodyTurnSource);
+    $('status').textContent = read.data ? `体の回転の対応点を読みました(${read.data.points.length} 点)` : read.warnings.join(' / ');
+    if (read.data) { manifest = manifest || parseManifest({}); manifest.bodyTurn = read.data; added = true; }
   }
   if (shapeSource) shapes.select(shapeSource);
   if (main) await open(main.name, await main.arrayBuffer(), /\.p2d$/i.test(main.name) ? 'p2d' : 'psd', keyforms);

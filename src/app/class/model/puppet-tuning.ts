@@ -45,6 +45,7 @@ export interface PuppetTuning {
   bodyArt: number;         // 体を回した絵(〜__turn_R / 〜__turn_L)と対応点を使う(E30。0 で使わない)
   turnFade: number;        // 回した絵の切り替えの幅(E33。段階の間の、どれだけの幅で混ぜるか。標準 0.33。小さいと二重像は短いが、切り替わりが急)
   headSwing: number;       // 頭を回したとき、首の軸からの距離の分だけ、目鼻を輪郭より大きく横へ動かす割合(E41。0 で、顔の中心で回すだけ。1 で、20° のとき目鼻が顔の幅の約 8%。輪郭は約 2〜3%、首は動かさない)
+  turnMix: number;         // 回した絵を、正面の絵の補正(対応点での変形)へ、重ねる割合(E44。1 で、回した絵だけ。0 で、正面の補正だけ。間は、2 つを混ぜる。描いた絵の質感のずれを、正面の絵で薄める)
   turnColor: number;       // 回した絵の色・明るさを、置き換わる元の絵に合わせる割合(E43。0 で、絵のまま。1 で、平均の色と、明暗の幅を、そろえる。AI 画像生成の絵は、段階ごとに色味が少しずれるため)
   turnWarp: number;        // 回した絵を、次の段階の形へ寄せる(対応点で動かす)割合(E37。1 で、これまでどおり。0 で、寄せずに、絵そのものを重ねて混ぜるだけ)
   turnBreath: number;      // 体を回した絵を使っている間、胸の呼吸(膨らみ・揺れ)をどれだけ弱めるか(E34。0 で弱めない、1 で、ひねりが約 36° に達すると止める)
@@ -93,7 +94,7 @@ export const TUNING: PuppetTuning = {
   yawLimit: 20, pitchLimit: 10, limitKnee: 0.6, chinShadow: 1, bodyBreath: 0, headBreath: 1,
   breathDepth: 0, breathSwell: 0, chestSway: 0, chestSoft: 1.2, shoulderFollow: 0, chestX: 0.3, chestY: 0.66, chestSize: 0.32,
   hopBeat: 0, hopPace: 1.1, hopReact: 0, hopSway: 0, hopLead: 1, hopSquash: 1, hopHair: 1,
-  bodyTurn: 0, bodyMood: 0, bodyGesture: 1, bodyLag: 1, gazeTurn: 0, gazeWander: 0, armSwing: 1, armFollow: 0, sleeveSway: 0, armHair: 0, spineFlow: 0, bodyArt: 0, turnFade: 0.33, headSwing: 0, turnWarp: 1, turnColor: 0, turnBreath: 0, bodyHead: 0, bodyEyes: 0, bodyTwistMax: 15,
+  bodyTurn: 0, bodyMood: 0, bodyGesture: 1, bodyLag: 1, gazeTurn: 0, gazeWander: 0, armSwing: 1, armFollow: 0, sleeveSway: 0, armHair: 0, spineFlow: 0, bodyArt: 0, turnFade: 0.33, headSwing: 0, turnWarp: 1, turnColor: 0, turnMix: 1, turnBreath: 0, bodyHead: 0, bodyEyes: 0, bodyTwistMax: 15,
   gazeAuto: 1, gazeX: 1, gazeY: 1, eyeSphere: 1, pupilSize: 0, pupilExpression: 1, pupilFollow: 1,
   highlightFollow: 0.8, highlightX: 0, highlightY: 0, highlightOpacity: 1, lidFollow: 1, halfGaze: 1,
   mouthMode: 1, mouthAttack: 0.02, mouthRelease: 0.035, mouthNoise: 0.04, mouthSmile: 1, mouthCorner: 1, mouthWidth: 1, jawFollow: 1,
@@ -113,7 +114,7 @@ export const TUNING_RANGE: { [key in keyof PuppetTuning]: [number, number] } = {
   yawLimit: [0, 45], pitchLimit: [0, 45], limitKnee: [0, 0.95], chinShadow: [0, 1], bodyBreath: [0, 2], headBreath: [0, 2],
   breathDepth: [0, 6], breathSwell: [0, 0.08], chestSway: [0, 3], chestSoft: [0.3, 4], shoulderFollow: [0, 1], chestX: [0.1, 0.8], chestY: [0, 1.6], chestSize: [0.1, 0.8],
   hopBeat: [0, 30], hopPace: [0.3, 3], hopReact: [0, 60], hopSway: [0, 5], hopLead: [0, 2], hopSquash: [0, 3], hopHair: [0, 3],
-  bodyTurn: [0, 2], bodyMood: [0, 2], bodyGesture: [0, 1.5], bodyLag: [0.3, 3], gazeTurn: [0, 2], gazeWander: [0, 1.5], armSwing: [0, 2], armFollow: [0, 2], sleeveSway: [0, 2], armHair: [0, 2], spineFlow: [0, 2], bodyArt: [0, 1], turnFade: [0.05, 0.66], headSwing: [0, 2], turnWarp: [0, 1], turnColor: [0, 1], turnBreath: [0, 1], bodyHead: [0, 1], bodyEyes: [0, 1], bodyTwistMax: [15, 100],
+  bodyTurn: [0, 2], bodyMood: [0, 2], bodyGesture: [0, 1.5], bodyLag: [0.3, 3], gazeTurn: [0, 2], gazeWander: [0, 1.5], armSwing: [0, 2], armFollow: [0, 2], sleeveSway: [0, 2], armHair: [0, 2], spineFlow: [0, 2], bodyArt: [0, 1], turnFade: [0.05, 0.66], headSwing: [0, 2], turnWarp: [0, 1], turnColor: [0, 1], turnMix: [0, 1], turnBreath: [0, 1], bodyHead: [0, 1], bodyEyes: [0, 1], bodyTwistMax: [15, 100],
   gazeAuto: [0, 1], gazeX: [0, 4], gazeY: [0, 4], eyeSphere: [0, 2], pupilSize: [-1, 1], pupilExpression: [0, 2], pupilFollow: [0, 1.5],
   highlightFollow: [0, 1.5], highlightX: [-1, 1], highlightY: [-1, 1], highlightOpacity: [0, 1], lidFollow: [0, 2], halfGaze: [0, 1],
   mouthMode: [0, 4], mouthAttack: [0, 0.3], mouthRelease: [0, 0.3], mouthNoise: [0, 0.2], mouthSmile: [0, 1], mouthCorner: [0, 2], mouthWidth: [0.6, 1.4], jawFollow: [0, 2],

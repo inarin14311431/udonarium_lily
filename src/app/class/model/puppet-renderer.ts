@@ -581,6 +581,12 @@ export class PuppetRenderer {
         now.draws.set(b.layer, b.full ? Math.min(1, strength / 0.75) : strength); // 全体を入れ替える絵は、下の絵が消え始める(0.75)までに、不透明にする。さもないと、混ざり終わりに、一瞬、透けて細く見える(E42)
         now.moves.set(b.layer, { from: b.degrees, to: a.degrees, fraction: warp * (1 - (s - a.degrees) / (b.degrees - a.degrees)) });
       }
+      let mix = this.study.turnMix;
+      if (mix < 1) { // 回した絵を薄め、その下に、正面の絵(補正で変形したもの)を、不透明で残す(E44)
+        if (a.layer !== base) now.draws.set(a.layer, now.draws.get(a.layer) * mix);
+        if (b && now.draws.has(b.layer)) now.draws.set(b.layer, now.draws.get(b.layer) * mix);
+        now.alpha.set(base, 1);
+      }
       if (a.layer !== base || 0 < strength) now.covers = s <= stages[0] + 1e-6; // 補完(〜__cover)は、最初の段階(12°)までの形に合わせて描かれているので、それより大きく回すときは敷かない
     }
     if (!now.moves.size) return;

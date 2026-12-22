@@ -144,6 +144,17 @@
       <label class="row"><span>グラフにする目印</span><select id="measurepoint"></select><span></span></label>
       <canvas id="measuregraph" width="440" height="120" style="width:100%;background:#fff;border:1px solid #ddd"></canvas>
     </details>
+    <details id="scanbox">
+      <summary>体の回転を 1 度ずつ調べる(止めた絵で、急に変わる角度を探す)</summary>
+      <div class="help">時間も揺れも使わず、体を決まった角度に止めた絵を描きます。同じ角度は、いつ見ても同じ絵です。◀ ▶ で 1 度ずつ見られます。「1 度ずつ調べる」は、0° から順に描いて、前の角度からの変化・緑と赤の面積・輪郭の幅を、グラフにします(山になった角度が、急に変わる所。グラフを押すと、その角度の絵が見られます)</div>
+      <div class="bar"><button id="scanprev">◀ 1°</button><input id="scandeg" type="range" min="0" max="60" step="1" value="0" style="flex:1"><button id="scannext">1° ▶</button><b id="scanlabel" style="min-width:3em">0°</b></div>
+      <div class="bar"><label>調べる範囲(0〜 度) <input id="scanto" type="number" min="12" max="60" value="48" style="width:4em"></label><button id="scanrun" class="main">1 度ずつ調べる</button></div>
+      <div id="scaninfo" class="hint" style="min-height:1.4em"></div>
+      <canvas id="scanview" width="576" height="631" style="width:100%;background:#fff;border:1px solid #ddd"></canvas>
+      <canvas id="scangraph1" width="440" height="110" style="width:100%;background:#fff;border:1px solid #ddd;margin-top:4px"></canvas>
+      <canvas id="scangraph2" width="440" height="110" style="width:100%;background:#fff;border:1px solid #ddd;margin-top:4px"></canvas>
+      <canvas id="scangraph3" width="440" height="110" style="width:100%;background:#fff;border:1px solid #ddd;margin-top:4px"></canvas>
+    </details>
     <h2>見た目</h2>
     <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
     <label class="row"><span>背景</span><select id="background"><option value="">白</option><option value="#222">黒</option><option value="#8fa6c4">青灰</option><option value="#00b140">緑</option><option value="#ff00ff">マゼンタ(すき間が目立つ)</option><option value="checker">市松(透明が分かる)</option></select><span></span></label>

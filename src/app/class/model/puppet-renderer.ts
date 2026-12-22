@@ -1538,6 +1538,7 @@ export class PuppetRenderer {
       out[0] = x + dx * blend;
       out[1] = y + (out[1] - y - Math.abs(m.yaw) * 8 * u) * blend // 横向きでは少し持ち上げ、顎の付け根の隙間を塞ぐ
         + breath * this.headBob * 1.2 * u * smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.jaw));
+      this.headArc(m, blend, out);
       return;
     }
     // 顎より下は、頭の動きへの追随を弱める。肩にかかる後ろ髪・横髪や耳・顎まわりを下ほど控えめにして、首周りが一緒に動く感じを減らす
@@ -1578,7 +1579,17 @@ export class PuppetRenderer {
         !hairing && this.study.hairTilt && (role === 'hairBack' || role === 'hairSide') ? this.tiltFollow(restX, restY, role, follow) : follow);
     }
     if (this.shaping && this.study.seams && layer && !this.stitching && HAIR.has(role)) this.stitch(layer, restX, restY, m, view, out);
+    this.headArc(m, follow, out);
     out[1] += breath * this.headBob * 1.2 * u;
+  }
+
+  // 頭の弧(E41)。本物の頭は、首の軸(顔の後ろ・下)を中心に回るので、顔は輪郭ごと、横へ滑りながら、わずかに上がる。weight は、頭への追随率(首は、上端だけ追う)
+  private headArc(m: Parameters, weight: number, out: number[]) {
+    let k = this.study.headSwing;
+    if (!k || !weight) return;
+    let angle = m.yaw * this.yawMax * DEGREE, wide = this.headBounds.w;
+    out[0] += k * weight * 0.234 * wide * Math.sin(angle);
+    out[1] -= k * weight * 0.12 * wide * (1 - Math.cos(angle));
   }
 
   // ---- 多視点の形状キー(研究用。仕組みは puppet-shape.ts) ----

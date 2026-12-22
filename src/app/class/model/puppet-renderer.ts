@@ -239,6 +239,12 @@ interface Seam { upper: PuppetLayer; y: number; x0: number; x1: number; } // 水
 interface Strand { x: number; y: number; dx: number; dy: number; length: number; phase: number; root: Swing; tip: Swing; chain?: Chain; }
 // 節のある骨(layer.bone)。xs・ys は節の位置(上から下へ)、auto は絵の中心線から決めた位置。th・px・py は、いまの節ごとの曲がり(累積の角度)と位置
 interface Chain { layer: PuppetLayer; xs: number[]; ys: number[]; auto: number[][]; swings: Swing[]; stiff: number; contact: number; joints: number; th: number[]; px: number[]; py: number[]; }
+// 頭の弧で動く割合(役割ごと。目鼻は 1、輪郭は小さく。ここに無い役割は 0.35)
+const ARC: { [role: string]: number } = {
+  eyeWhite: 1, iris: 1, pupil: 1, eyeHighlight: 1, lashUpper: 1, lashLower: 1, crease: 1, brow: 1, nose: 1, blush: 1,
+  lipUpper: 1, lipLower: 1, teethUpper: 1, teethLower: 1, tongue: 1, mouthInside: 1, mouthShape: 1, eyeShape: 1,
+  face: 0.3, hairShadow: 0.3, ear: 0.5, hairFront: 0.5, hairHighlight: 0.5, hairSide: 0.35, hairBack: 0.1, hat: 0.35,
+};
 const BODY_CELL = 20; // 体・首の網目の粗さ(基準の長さ ×単位)。14 → 20 で頂点が約半分、絵の差は縁の 0.1〜0.2% の画素(E39)
 export interface Swing { angle: number; speed: number; }
 interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; window?: PuppetWindow; }
@@ -1538,7 +1544,6 @@ export class PuppetRenderer {
       out[0] = x + dx * blend;
       out[1] = y + (out[1] - y - Math.abs(m.yaw) * 8 * u) * blend // 横向きでは少し持ち上げ、顎の付け根の隙間を塞ぐ
         + breath * this.headBob * 1.2 * u * smooth((bottomOfNeck - y) / Math.max(1, bottomOfNeck - this.jaw));
-      this.headArc(m, blend, out);
       return;
     }
     // 顎より下は、頭の動きへの追随を弱める。肩にかかる後ろ髪・横髪や耳・顎まわりを下ほど控えめにして、首周りが一緒に動く感じを減らす
@@ -1579,11 +1584,12 @@ export class PuppetRenderer {
         !hairing && this.study.hairTilt && (role === 'hairBack' || role === 'hairSide') ? this.tiltFollow(restX, restY, role, follow) : follow);
     }
     if (this.shaping && this.study.seams && layer && !this.stitching && HAIR.has(role)) this.stitch(layer, restX, restY, m, view, out);
-    this.headArc(m, follow, out);
+    this.headArc(m, follow * (ARC[role] ?? 0.35), out);
     out[1] += breath * this.headBob * 1.2 * u;
   }
 
-  // 頭の弧(E41)。本物の頭は、首の軸(顔の後ろ・下)を中心に回るので、顔は輪郭ごと、横へ滑りながら、わずかに上がる。weight は、頭への追随率(首は、上端だけ追う)
+  // 頭の弧(E41)。本物の頭は、首の軸(顔の後ろ・下)を中心に回るので、顔の表面にある目鼻は、軸から手前に離れた分だけ、大きく横へ動く。
+  // 輪郭(顔の面・髪・耳)は、軸に近い分だけ、動きが小さい。首は動かさない(動かすと、首が伸びる)。weight は、頭への追随率に、役割ごとの割合(ARC)を掛けたもの
   private headArc(m: Parameters, weight: number, out: number[]) {
     let k = this.study.headSwing;
     if (!k || !weight) return;

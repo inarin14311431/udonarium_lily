@@ -148,7 +148,7 @@ const HOP_CONTROLS: [keyof PuppetTuning, string, number][] = [
 
 // 調整値のつまみ。[項目, 表示名, 刻み]
 const CONTROLS: [string, [keyof PuppetTuning, string, number][]][] = [
-  ['頭部・胴体', [['yawLimit', '左右の範囲(度)', 1], ['pitchLimit', '上下の範囲(度)', 1], ['limitKnee', '抑え始める所(範囲の割合)', 0.05], ['chinShadow', '顎の下に足す影', 0.05], ['headSwing', '頭を回すと、首の付け根を軸に、頭ごと横へ滑る割合(1 で、20° のとき顔の幅の約 8%。0 で、顔の中心で回すだけ)', 0.1],
+  ['頭部・胴体', [['yawLimit', '左右の範囲(度)', 1], ['pitchLimit', '上下の範囲(度)', 1], ['limitKnee', '抑え始める所(範囲の割合)', 0.05], ['chinShadow', '顎の下に足す影', 0.05], ['headSwing', '頭を回すと、目鼻を輪郭より大きく横へ動かす割合(首の軸からの距離の分。1 で、20° のとき目鼻が顔の幅の約 8%、輪郭は約 2〜3%。首は動かさない。0 で、顔の中心で回すだけ)', 0.1],
     ['bodyBreath', '胴体・衣装の呼吸(0 で固定)', 0.1], ['headBreath', '頭の呼吸', 0.1]]],
   ['体の呼吸(E9。0 で動かさない)', [['breathDepth', '肩・胸が上がる量', 0.1], ['breathSwell', '胸の膨らみ', 0.002], ['chestSway', '胸がついてくる揺れ', 0.05],
     ['chestSoft', '胸の柔らかさ(Hz。小さいほど遅れる)', 0.05], ['shoulderFollow', '肩が首についてくる割合', 0.05],

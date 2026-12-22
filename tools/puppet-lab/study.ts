@@ -113,9 +113,9 @@ const BREATH_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
 // 体の芯の動き(E13)
 const BODY_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
   'なし': { bodyTurn: 0, bodyMood: 0, armFollow: 0, sleeveSway: 0, armHair: 0, spineFlow: 0, bodyArt: 0, turnFade: 0.33, turnWarp: 1, turnBreath: 0, bodyHead: 0, bodyEyes: 0, bodyTwistMax: 100 },
-  'ひかえめ': { bodyTurn: 0.5, bodyMood: 0.5, bodyLag: 1.2, armFollow: 0.5, sleeveSway: 0.5, armHair: 0.5, spineFlow: 0.5, bodyArt: 1, turnFade: 0.22, turnWarp: 1, turnBreath: 0.7, bodyHead: 0.5, bodyEyes: 0.5, bodyTwistMax: 100 },
-  '自然': { bodyTurn: 1, bodyMood: 1, bodyLag: 1, armFollow: 1, sleeveSway: 1, armHair: 1, spineFlow: 1, bodyArt: 1, turnFade: 0.15, turnWarp: 1, turnBreath: 1, bodyHead: 0.8, bodyEyes: 0.6, bodyTwistMax: 100 },
-  '大げさ': { bodyTurn: 1.5, bodyMood: 1.6, bodyLag: 0.8, armFollow: 1.6, sleeveSway: 1.6, armHair: 1.6, spineFlow: 1.6, bodyArt: 1, turnFade: 0.12, turnWarp: 1, turnBreath: 1, bodyHead: 1, bodyEyes: 0.6, bodyTwistMax: 100 },
+  'ひかえめ': { bodyTurn: 0.5, bodyMood: 0.5, bodyLag: 1.2, armFollow: 0.5, sleeveSway: 0.5, armHair: 0.5, spineFlow: 0.5, bodyArt: 1, turnFade: 0.66, turnWarp: 1, turnBreath: 0.7, bodyHead: 0.5, bodyEyes: 0.5, bodyTwistMax: 100 },
+  '自然': { bodyTurn: 1, bodyMood: 1, bodyLag: 1, armFollow: 1, sleeveSway: 1, armHair: 1, spineFlow: 1, bodyArt: 1, turnFade: 0.66, turnWarp: 1, turnBreath: 1, bodyHead: 0.8, bodyEyes: 0.6, bodyTwistMax: 100 },
+  '大げさ': { bodyTurn: 1.5, bodyMood: 1.6, bodyLag: 0.8, armFollow: 1.6, sleeveSway: 1.6, armHair: 1.6, spineFlow: 1.6, bodyArt: 1, turnFade: 0.66, turnWarp: 1, turnBreath: 1, bodyHead: 1, bodyEyes: 0.6, bodyTwistMax: 100 },
 };
 const BODY_CONTROLS: [keyof PuppetTuning, string, number][] = [
   ['bodyTurn', '首の向きについてくる', 0.1], ['bodyMood', '表情に合わせた姿勢', 0.1], ['bodyGesture', 'しぐさの大きさ', 0.1], ['bodyLag', '体の遅れ', 0.1],

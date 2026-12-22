@@ -547,7 +547,7 @@ export class PuppetRenderer {
     let twist = this.body.now.twist, s = Math.abs(twist), direction: TurnDirection = 0 < twist ? 'R' : 'L';
     let stages = field.stagesOf(direction);
     if (!(0 < s) || !stages.length) return;
-    let last = stages[stages.length - 1];
+    let last = stages[stages.length - 1], warp = this.study.turnWarp;
     now.direction = direction;
     for (let [base, chain] of this.turnChains) {
       let arts = chain[direction];
@@ -562,15 +562,15 @@ export class PuppetRenderer {
       let fade = b?.full ? 1 - smooth((strength - 0.75) / 0.25) : 1; // 全体を入れ替える絵へは、混ざっている間は下の絵を残し(透けない)、ほぼ入れ替わってから消す
       if (a.layer !== base) {
         now.draws.set(a.layer, fade);
-        if (high !== undefined) now.moves.set(a.layer, { from: a.degrees, to: high, fraction: (s - a.degrees) / (high - a.degrees) });
+        if (high !== undefined) now.moves.set(a.layer, { from: a.degrees, to: high, fraction: warp * (s - a.degrees) / (high - a.degrees) });
         now.alpha.set(base, a.full ? 0 : 1); // 全体を入れ替える絵なら、元の絵は描かない。上に重ねる絵なら、元の絵を下に残す
       } else if (b?.full) now.alpha.set(base, fade);
       // 元の絵(下に残すとき)は、正面から、次の段階の形へ
       let top = high ?? last;
-      now.moves.set(base, { from: 0, to: top, fraction: Math.min(1, s / top) });
+      now.moves.set(base, { from: 0, to: top, fraction: warp * Math.min(1, s / top) });
       if (b && 0 < strength) {
         now.draws.set(b.layer, strength);
-        now.moves.set(b.layer, { from: b.degrees, to: a.degrees, fraction: 1 - (s - a.degrees) / (b.degrees - a.degrees) });
+        now.moves.set(b.layer, { from: b.degrees, to: a.degrees, fraction: warp * (1 - (s - a.degrees) / (b.degrees - a.degrees)) });
       }
       if (a.layer !== base || 0 < strength) now.covers = s <= stages[0] + 1e-6; // 補完(〜__cover)は、最初の段階(12°)までの形に合わせて描かれているので、それより大きく回すときは敷かない
     }

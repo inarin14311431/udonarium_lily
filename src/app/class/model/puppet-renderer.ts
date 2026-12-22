@@ -308,6 +308,8 @@ export class PuppetRenderer {
   private stitching = false;
   private featureCache: { key: string, value: { eyes: { x: number, excess: number[] }[], face: number[], ears: { [side: string]: number[] } } } = null; // 目に合わせる量(study.hairFeature・earNear)
   private earGrids: { side: string, x0: number, y0: number, step: number, w: number, h: number, weight: Float32Array }[] = null; // 耳に重なる重み(study.hairEar)
+  private turnPlain = new Map<number, ImageBitmap>(); // 色を合わせる前の、回した絵(E43。study.turnColor を 0 にしたら戻す)
+  private turnColorDone = 0;
   private plainImages: ImageBitmap[] = null; // 境目の下の毛束を上へ延ばす前の絵(study.seams を切ったら戻す)
   private holeSamples: { layer: PuppetLayer, x: number, y: number }[] = null; // 中立の髪の芯の点(穴の検査用) // 耳の付け根など(形状キーを入れたときに作る)
   private earMaps = new Map<string, EarMap>(); // いまの角度での耳の写し方(study.earMode が 1 以上のとき)
@@ -758,6 +760,8 @@ export class PuppetRenderer {
   dispose() {
     this.release();
     if (this.plainImages) this.images = this.plainImages;
+    for (let [index, image] of this.turnPlain) { this.images[index] = image; }
+    this.turnPlain.clear();
     for (let image of [...this.images, ...this.pictures.maskImages, ...this.sides.map(side => side.image)]) (image as ImageBitmap).close?.();
     this.images = [];
   }
@@ -770,6 +774,7 @@ export class PuppetRenderer {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
     this.padSeams();
+    this.matchTurnColors();
     if (this.generation !== gl.generation) this.upload(gl);
 
     let tune = this.study;
@@ -1708,6 +1713,54 @@ export class PuppetRenderer {
       out[1] += (upper[1] - own[1]) * w;
     }
     this.stitching = false;
+  }
+
+  // 回した絵(〜__turn_R5 など)の色・明るさを、置き換わる元の絵に合わせる(E43)。
+  // 不透明な画素の、明るさの平均と幅、色の偏りの平均を、元の絵にそろえる(割合 study.turnColor)。AI 画像生成で段階ごとに描いた絵の、色味のずれを消す
+  private matchTurnColors() {
+    let amount = this.turnLayers.size ? this.study.turnColor : 0;
+    if (amount === this.turnColorDone) return;
+    this.turnColorDone = amount;
+    let stats = (data: ImageData) => {
+      let d = data.data, n = 0, y = 0, yy = 0, r = 0, b = 0;
+      for (let i = 0; i < d.length; i += 16) {
+        if (d[i + 3] < 200) continue;
+        let l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        n++; y += l; yy += l * l; r += d[i] - l; b += d[i + 2] - l;
+      }
+      if (n < 50) return null;
+      let m = y / n;
+      return { y: m, s: Math.sqrt(Math.max(1, yy / n - m * m)), r: r / n, b: b / n };
+    };
+    for (let [layer, info] of this.turnLayers) {
+      let index = this.layers.indexOf(layer);
+      if (!this.turnPlain.has(index)) this.turnPlain.set(index, this.plainImages ? this.plainImages[index] : this.images[index]);
+      let plain = this.turnPlain.get(index), result: ImageBitmap = plain;
+      let target = amount > 0 && pixels(this.plainImages ? this.plainImages[this.layers.indexOf(info.base)] : this.images[this.layers.indexOf(info.base)]);
+      let source = target && pixels(plain);
+      let to = source && stats(target), from = source && stats(source);
+      if (to && from) {
+        let scale = 1 + (Math.min(1.33, Math.max(0.75, to.s / from.s)) - 1) * amount;
+        let d = source.data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (!d[i + 3]) continue;
+          let l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          let l2 = l + ((l - from.y) * scale + from.y - l) + (to.y - from.y) * amount;
+          let dr = (d[i] - l) + (to.r - from.r) * amount, db = (d[i + 2] - l) + (to.b - from.b) * amount, dg = (d[i + 1] - l) - (0.299 * (to.r - from.r) + 0.114 * (to.b - from.b)) / 0.587 * amount;
+          d[i] = Math.max(0, Math.min(255, l2 + dr));
+          d[i + 1] = Math.max(0, Math.min(255, l2 + dg));
+          d[i + 2] = Math.max(0, Math.min(255, l2 + db));
+        }
+        let canvas = document.createElement('canvas');
+        canvas.width = source.width;
+        canvas.height = source.height;
+        canvas.getContext('2d').putImageData(source, 0, 0);
+        result = canvas as unknown as ImageBitmap;
+      }
+      this.images[index] = result;
+      if (this.plainImages) this.plainImages[index] = result;
+    }
+    this.release();
   }
 
   // 境目の下の毛束の絵を、境目の上へ SEAM_PAD px 延ばす(すぐ下の不透明な行の色で、不透明に)。

@@ -299,7 +299,7 @@ export class PuppetRenderer {
   private coversBefore = new Map<PuppetLayer, PuppetLayer[]>(); // 補完を描く直前のレイヤー(追従先の腕の手前。胴の補完は、最初の上腕の手前)
   private coverLayers = new Map<PuppetLayer, PuppetLayer>(); // 回すときに下へ敷く補完(名前が 〜__cover)と、追従先
   // いまの体のひねりで使う回した絵。moves: 層ごとの、対応点での動き(段階 from の形から to の形へ、fraction の分) / draws: 描く回した絵とその濃さ / alpha: 元の絵の濃さ(入れ替わると 0)
-  private turnNow = { direction: 'R' as TurnDirection, pose: emptyBody(), covers: false, moves: new Map<PuppetLayer, { from: number, to: number, fraction: number }>(), draws: new Map<PuppetLayer, number>(), alpha: new Map<PuppetLayer, number>() };
+  private turnNow = { direction: 'R' as TurnDirection, pose: emptyBody(), covers: false, neck: 0, moves: new Map<PuppetLayer, { from: number, to: number, fraction: number }>(), draws: new Map<PuppetLayer, number>(), alpha: new Map<PuppetLayer, number>() };
   private handPhysics = new HandPhysics();
   private handSway = 0; // 袖の慣性の角度(E22)
   private armNow: { [side: string]: ArmAngles } = null; // いまの腕の角度。動いていなければ null
@@ -552,6 +552,7 @@ export class PuppetRenderer {
     now.draws.clear();
     now.alpha.clear();
     now.covers = false;
+    now.neck = 0;
     if (!field || !(0 < this.study.bodyArt) || !this.body.moving) return;
     let twist = this.body.now.twist, s = Math.abs(twist), direction: TurnDirection = 0 < twist ? 'R' : 'L';
     let stages = field.stagesOf(direction);
@@ -590,6 +591,17 @@ export class PuppetRenderer {
       if (a.layer !== base || 0 < strength) now.covers = s <= stages[0] + 1e-6; // 補完(〜__cover)は、最初の段階(12°)までの形に合わせて描かれているので、それより大きく回すときは敷かない
     }
     if (!now.moves.size) return;
+    // 首は、いちばん上にある体の絵(襟・胸)の上端が動く分だけ、横へついていく(E45)
+    if (0 < this.study.turnNeck) {
+      let top: PuppetLayer = null;
+      for (let layer of now.moves.keys()) if (this.turnChains.has(layer) && (!top || layer.y < top.y)) top = layer;
+      if (top) {
+        let move = now.moves.get(top), at = [this.neck.x + this.neck.w / 2, top.y + top.h * 0.1];
+        let out = [at[0], at[1]];
+        field.add(direction, move.from, move.to, at[0], at[1], move.fraction, out);
+        now.neck = (out[0] - at[0]) * this.study.turnNeck;
+      }
+    }
     // 絵が受け持つ分を引いた、残りのひねり(最後の段階を越えた分)だけを、いままでの変形で動かす
     Object.assign(now.pose, this.body.now);
     now.pose.twist = Math.sign(twist) * Math.max(0, s - last);
@@ -1232,6 +1244,7 @@ export class PuppetRenderer {
       let move = layer && (this.turnNow.moves.get(layer) || (this.coverLayers.has(layer) ? this.turnNow.moves.get(ref) : undefined));
       let turned = !!move || !!layer && this.turnNow.draws.has(layer); // 回した絵は、最後の段階を越えた分のひねりだけ、いままでの変形で動かす
       if (move) this.bodyTurn.add(this.turnNow.direction, move.from, move.to, x, y, move.fraction, out);
+      if (role === 'neck' && this.turnNow.neck) out[0] += this.turnNow.neck * smooth((y - this.neck.y) / Math.max(1, this.neck.h)); // 首の下ほど、胸についていく(E45)
       bendBody(this.bodyFrame, turned ? this.turnNow.pose : this.body.now, ref && (this.joints.has(ref) || this.hands.has(ref)) ? 0 : this.body.hem, x, y, front, out, this.study.spineFlow); // 腕は、裾の代わりに肩から揺れる
     }
   }

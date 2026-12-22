@@ -33,6 +33,11 @@
   #status { color: #ffd479; min-height: 1.4em; }
   .row { display: grid; grid-template-columns: 170px 1fr 44px; gap: 6px; align-items: center; min-width: 0; }
   .row input { width: 100%; }
+  .ctl { display: grid; grid-template-columns: 1fr 48px; gap: 2px 8px; align-items: center; padding: 6px 0; border-top: 1px solid #2b3340; min-width: 0; }
+  .ctl .ctltitle { grid-column: 1 / 3; color: #e6edf5; font-size: 13px; font-weight: 600; }
+  .ctl .ctlhelp { grid-column: 1 / 3; color: #9fb0c2; font-size: 12px; line-height: 1.5; }
+  .ctl input { width: 100%; }
+  .ctl output { text-align: right; font-variant-numeric: tabular-nums; color: #cfd8e3; }
   .row select { width: 100%; min-width: 0; }
   .row output { text-align: right; font-variant-numeric: tabular-nums; color: #aab; }
   #gestures, .exprow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }

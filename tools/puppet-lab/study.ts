@@ -169,6 +169,31 @@ interface Host {
   fileName(): string;
 }
 
+// 調整値の 1 行。ラベルが短ければ、名前・つまみ・値を横に並べる。長い説明文つきのラベルは、短い名前(太字)・説明(小さい字、折り返し)・つまみ+値、の 3 段にして、読みやすくする
+const SHORT_LABEL = 16;
+export function controlRow(label: string, input: HTMLInputElement, output: HTMLElement): HTMLLabelElement {
+  let row = document.createElement('label');
+  if (label.length <= SHORT_LABEL) {
+    row.className = 'row';
+    row.append(Object.assign(document.createElement('span'), { textContent: label }), input, output);
+    return row;
+  }
+  // 末尾の括弧(入れ子も数える)を、説明にする。無ければ、全体を名前にする
+  let title = label, detail = '';
+  if (label[label.length - 1] === ')') {
+    let depth = 0;
+    for (let i = label.length - 1; 0 <= i; i--) {
+      if (label[i] === ')') depth++;
+      else if (label[i] === '(' && --depth === 0) { if (0 < i) { title = label.slice(0, i); detail = label.slice(i + 1, -1); } break; }
+    }
+  }
+  row.className = 'ctl';
+  row.append(Object.assign(document.createElement('b'), { textContent: title, className: 'ctltitle' }));
+  if (detail) row.append(Object.assign(document.createElement('span'), { textContent: detail, className: 'ctlhelp' }));
+  row.append(input, output);
+  return row;
+}
+
 export class Study {
   private renderer: PuppetRenderer = null;
   private puppet: Puppet = null;
@@ -272,14 +297,10 @@ export class Study {
       box.append(Object.assign(document.createElement('summary'), { textContent: title }));
       box.open = title === '瞳';
       for (let [key, label, step] of items) {
-        let row = document.createElement('label');
-        row.className = 'row';
-        row.append(Object.assign(document.createElement('span'), { textContent: label }));
         let [min, max] = TUNING_RANGE[key];
         let input = Object.assign(document.createElement('input'), { id: 'tune-' + key, type: 'range', min: String(min), max: String(max), step: String(step) });
         input.oninput = () => this.setTuning({ ...this.tuning, [key]: Number(input.value) });
-        row.append(input, Object.assign(document.createElement('output'), { id: 'tunevalue-' + key }));
-        box.append(row);
+        box.append(controlRow(label, input, Object.assign(document.createElement('output'), { id: 'tunevalue-' + key })));
       }
       $('tuning').append(box);
     }
@@ -294,11 +315,10 @@ export class Study {
       $(box).append(button);
     }
     for (let [box, controls] of [['hopcontrols', HOP_CONTROLS], ['bodycontrols', BODY_CONTROLS], ['facecontrols', FACE_CONTROLS], ['gazecontrols', GAZE_CONTROLS]] as [string, [keyof PuppetTuning, string, number][]][]) for (let [key, label, step] of controls) {
-      let row = Object.assign(document.createElement('label'), { className: 'row' }), [min, max] = TUNING_RANGE[key];
+      let [min, max] = TUNING_RANGE[key];
       let input = Object.assign(document.createElement('input'), { id: 'tune-' + key, type: 'range', min: String(min), max: String(max), step: String(step) });
       input.oninput = () => this.patchTuning({ [key]: Number(input.value) });
-      row.append(Object.assign(document.createElement('span'), { textContent: label }), input, Object.assign(document.createElement('output'), { id: 'tunevalue-' + key }));
-      $(box).append(row);
+      $(box).append(controlRow(label, input, Object.assign(document.createElement('output'), { id: 'tunevalue-' + key })));
     }
     $('hopnow').onclick = () => {
       if (!this.tuning.hopReact) return this.host.message('「ひかえめ」などを選ぶか、はねる大きさを上げてから押してください');

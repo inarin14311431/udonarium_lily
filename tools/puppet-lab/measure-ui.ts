@@ -4,7 +4,7 @@ import { HEAD_GESTURES, withGesture } from '../../src/app/class/model/head-gestu
 import { FaceMotion } from '../../src/app/class/model/face-motion';
 import { PuppetRenderer } from '../../src/app/class/model/puppet-renderer';
 import { PuppetTuning } from '../../src/app/class/model/puppet-tuning';
-import { MoveStat, relative, summarize, Tracks } from '../../src/app/class/model/puppet-measure';
+import { followOf, MoveStat, relative, summarize, Tracks } from '../../src/app/class/model/puppet-measure';
 
 export interface MeasureHost {
   renderer: () => PuppetRenderer;
@@ -87,6 +87,7 @@ async function net(renderer: PuppetRenderer, id: string, noBody: boolean, progre
 const LABEL: { [name: string]: string } = {
   neck: '首の付け根', chestU: '芯: 胸の上', chestC: '胸の中心', chestM: '芯: 腹', chestL: '胸の左端(輪郭。画面の左)', chestR: '胸の右端(輪郭)', shoulderL: '左肩(画面の左)', shoulderR: '右肩',
   waist: '腰', hemL: '裾の左', hemR: '裾の右', head: '顔の中心',
+  hairFrontTip: '揺れもの: 前髪の毛先', hairSideTipL: '揺れもの: 横髪の毛先(画面の左)', hairSideTipR: '揺れもの: 横髪の毛先(画面の右)', hairBackTip: '揺れもの: 後ろ髪の毛先', earTipL: '揺れもの: 耳の先(画面の左)', earTipR: '揺れもの: 耳の先(画面の右)',
 };
 const fixed = (value: number) => (Math.round(value * 100) / 100).toFixed(2);
 const swayText = (stat: MoveStat) => stat.center < 0.05 ? '体の中心がほとんど動いていません' :
@@ -153,6 +154,21 @@ export function initMeasure(host: MeasureHost) {
         table.append(tr);
       }
       out.append(table);
+      // 揺れもの(毛先・耳の先)が、頭に対して、どれだけ振れ、どれだけ遅れ、どれだけで収まるか(実際の動き)。目標の目安は、動画の研究メモ(揺れもの研究_pino_live2d.md)
+      let followers = Object.keys(result.moved.x).filter(name => /Tip/.test(name));
+      if (followers.length && result.moved.x.head) {
+        let follow = document.createElement('table');
+        follow.style.cssText = 'border-collapse:collapse;margin-top:6px;font-size:12px';
+        let top = document.createElement('tr');
+        for (let title of ['揺れもの(頭に対して)', '振れ幅の倍率', '頭からのずれ(倍率)', '遅れ(秒)', '止まってから収まる(秒)']) top.append(cell(title, true));
+        follow.append(top);
+        for (let name of followers) {
+          let stat = followOf(result.moved.x.head, result.moved.x[name], result.from, result.to), tr = document.createElement('tr');
+          tr.append(cell(LABEL[name] || name, true), cell(fixed(stat.ratio) + ' 倍'), cell(fixed(stat.swing) + ' 倍'), cell(fixed(stat.lag)), cell(0.79 < stat.settle ? '0.8 以上' : fixed(stat.settle)));
+          follow.append(tr);
+        }
+        out.append(follow, Object.assign(document.createElement('div'), { className: 'hint', textContent: '目標の目安(動画): 先のほうは、頭の約 3 倍(頭からのずれは、約 2 倍)、遅れ 約 0.1〜0.2 秒、止めてから 約 0.5〜1 秒で収まる(1〜2 往復)。前髪の根元に近い所は、もっと小さい' }));
+      }
       graph($('measuregraph') as HTMLCanvasElement, last, point.value);
     } finally { busy = false; measuring = false; }
   };

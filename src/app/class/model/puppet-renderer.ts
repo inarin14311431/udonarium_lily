@@ -1437,6 +1437,18 @@ export class PuppetRenderer {
     let points: { [name: string]: number[] } = {};
     for (let [name, dx, k] of spots) points[name] = at(cx + dx, top + k * long, 'body', body);
     points.head = at(head.x + head.w / 2, head.y + head.h / 2, 'face', this.layers.find(layer => layer.role === 'face') || null);
+    // 揺れもの(髪の毛先・耳の先)の目印(E38)。同じ役割・同じ側の絵をまとめた箱の、下(耳は上)の中央。いちばん大きい絵の揺れ方で動かす
+    let tips: [string, PuppetRole[], string | null, boolean][] = [
+      ['hairFrontTip', ['hairFront'], null, false], ['hairSideTipL', ['hairSide'], 'L', false], ['hairSideTipR', ['hairSide'], 'R', false],
+      ['hairBackTip', ['hairBack'], null, false], ['earTipL', ['ear'], 'L', true], ['earTipR', ['ear'], 'R', true],
+    ];
+    for (let [name, roles, side, upper] of tips) {
+      let list = this.layers.filter(layer => roles.includes(layer.role) && !layer.hidden && !layer.turn && layer.w && layer.h && (side === null || layer.side === side));
+      if (!list.length) continue;
+      let x0 = Math.min(...list.map(layer => layer.x)), x1 = Math.max(...list.map(layer => layer.x + layer.w)), y0 = Math.min(...list.map(layer => layer.y)), y1 = Math.max(...list.map(layer => layer.y + layer.h));
+      let main = list.reduce((a, b) => a.w * a.h < b.w * b.h ? b : a);
+      points[name] = at((x0 + x1) / 2, upper ? y0 + 0.05 * (y1 - y0) : y1 - 0.03 * (y1 - y0), main.role, main);
+    }
     return { unit: wide, points: points };
   }
 

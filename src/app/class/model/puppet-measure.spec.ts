@@ -1,4 +1,4 @@
-import { rangeOf, relative, summarize, tremorOf, Tracks } from './puppet-measure';
+import { rangeOf, relative, summarize, tremorOf, Tracks, followOf } from './puppet-measure';
 
 describe('動きの測定(E25)', () => {
   let times = Array.from({ length: 240 }, (_, i) => i / 60);
@@ -33,5 +33,23 @@ describe('動きの測定(E25)', () => {
     let stat = summarize(tracks);
     expect(stat.shoulder).toBeCloseTo(2, 1);
     expect(summarize(tracks, 120).points.length).toBe(2);
+  });
+});
+
+describe('揺れものの付き方 followOf', () => {
+  it('3 倍の振れで 0.1 秒遅れ、頭が止まったあと、0.3 秒ほどで収まる', () => {
+    let step = 1 / 60, move = 120, total = 120 + 48;
+    let head = Array.from({ length: total }, (_, i) => i < move ? Math.sin(2 * Math.PI * i * step) : 0);
+    let tip = Array.from({ length: total }, (_, i) => {
+      let t = (i - 6) * step; // 6 コマ = 0.1 秒の遅れ
+      return t < 0 ? 0 : t < move * step ? 3 * Math.sin(2 * Math.PI * t) : 3 * Math.sin(2 * Math.PI * (move * step - 0)) * Math.exp(-(t - move * step) / 0.12);
+    });
+    let stat = followOf(head, tip, 0, move);
+    expect(stat.ratio).toBeCloseTo(3, 0);
+    expect(stat.lag).toBeCloseTo(0.1, 1);
+    expect(0 <= stat.settle && stat.settle <= 0.8).toBeTrue();
+  });
+  it('頭が動かなければ、倍率は 0', () => {
+    expect(followOf(Array(60).fill(0), Array(60).fill(1), 0, 60).ratio).toBe(0);
   });
 });

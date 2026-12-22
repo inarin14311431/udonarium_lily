@@ -239,6 +239,7 @@ interface Seam { upper: PuppetLayer; y: number; x0: number; x1: number; } // 水
 interface Strand { x: number; y: number; dx: number; dy: number; length: number; phase: number; root: Swing; tip: Swing; chain?: Chain; }
 // 節のある骨(layer.bone)。xs・ys は節の位置(上から下へ)、auto は絵の中心線から決めた位置。th・px・py は、いまの節ごとの曲がり(累積の角度)と位置
 interface Chain { layer: PuppetLayer; xs: number[]; ys: number[]; auto: number[][]; swings: Swing[]; stiff: number; contact: number; joints: number; th: number[]; px: number[]; py: number[]; }
+const BODY_CELL = 20; // 体・首の網目の粗さ(基準の長さ ×単位)。14 → 20 で頂点が約半分、絵の差は縁の 0.1〜0.2% の画素(E39)
 export interface Swing { angle: number; speed: number; }
 interface Part { layer: PuppetLayer; mesh: Mesh; texture: WebGLTexture; window?: PuppetWindow; }
 // 視点別素材の1枚。states は、補正の有無ごとに用意した網目(upload の後、使うときに作る)
@@ -2665,7 +2666,7 @@ export class PuppetRenderer {
     });
     for (let side of this.sides) side.texture = null; // 文脈が作り直されたら、使うときに入れ直す
     this.parts = this.layers.map((layer, index) => {
-      let cell = (ON_FACE.has(layer.role) ? 9 : 14) * this.unit; // 顔の面は、丸みが滑らかに出るよう細かく分ける
+      let cell = (ON_FACE.has(layer.role) ? 9 : layer.role === 'body' || layer.role === 'neck' ? BODY_CELL : 14) * this.unit; // 体・首は、ゆるやかに曲がるだけなので粗く分ける(回転中の描画を軽くする) // 顔の面は、丸みが滑らかに出るよう細かく分ける
       let columns = Math.min(40, Math.max(4, Math.round(layer.w / cell)));
       let rows = Math.min(40, Math.max(4, Math.round(layer.h / cell)));
       // 瞳は開口部の中を大きく動くので、目の幅と同じだけ外まで、マスクを持っておく

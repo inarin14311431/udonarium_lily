@@ -576,7 +576,7 @@ export class PuppetRenderer {
       let top = high ?? last;
       now.moves.set(base, { from: 0, to: top, fraction: warp * Math.min(1, s / top) });
       if (b && 0 < strength) {
-        now.draws.set(b.layer, strength);
+        now.draws.set(b.layer, b.full ? Math.min(1, strength / 0.75) : strength); // 全体を入れ替える絵は、下の絵が消え始める(0.75)までに、不透明にする。さもないと、混ざり終わりに、一瞬、透けて細く見える(E42)
         now.moves.set(b.layer, { from: b.degrees, to: a.degrees, fraction: warp * (1 - (s - a.degrees) / (b.degrees - a.degrees)) });
       }
       if (a.layer !== base || 0 < strength) now.covers = s <= stages[0] + 1e-6; // 補完(〜__cover)は、最初の段階(12°)までの形に合わせて描かれているので、それより大きく回すときは敷かない

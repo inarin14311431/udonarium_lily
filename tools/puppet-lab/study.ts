@@ -171,6 +171,8 @@ const GAZE_CONTROLS: [keyof PuppetTuning, string, number][] = [
 // 変えた項目として .p2d にも書き出される。「なし」を選べば止められる
 export const LAB_DEFAULT: Partial<PuppetTuning> = {
   ...BREATH_PRESETS['自然'], ...BODY_PRESETS['自然'], ...GAZE_PRESETS['自然'], ...FACE_PRESETS['自然'], ...HOP_PRESETS['ひかえめ'],
+  // 正面1枚から体を回すとき、首の向きについてくる量が大きいと、襟が斜めにずれて傾く(測定: 1 で襟が顔の幅の約7%ずれ、約4.5%傾く。0.25 なら約2%、約0.8%)
+  bodyTurn: 0.25, spineFlow: 0.25,
 };
 const HOP_CONTROLS: [keyof PuppetTuning, string, number][] = [
   ['hopBeat', '拍で沈む深さ', 0.5], ['hopPace', '弾む速さ(1秒に何回)', 0.05], ['hopReact', '話し始め・表情の変化ではねる大きさ', 1],

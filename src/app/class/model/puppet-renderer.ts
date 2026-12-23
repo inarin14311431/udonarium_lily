@@ -1668,6 +1668,7 @@ export class PuppetRenderer {
     if (kind) this.shapeMove(kind, x, y, follow, m, out);
     else {
       let z = (depth.z * this.relief + depth.bulge * surface) * parallax;
+      if (this.study.lowerDepth !== 1 && (PATCH[role] === 'nose' || PATCH[role] === 'mouth')) z *= this.study.lowerDepth;
       this.moveHead(x, y, z, follow, m, out, restX, restY, this.keysFor(role, side, layer),
         hairing ? this.hairShift(restX, restY, follow, m, follow, onEar, z)
           : this.shaping && this.study.shapeHair && HAIR.has(role) ? this.hairShift(restX, restY, follow, m, this.study.shapeHair * follow, onEar, z) : null,

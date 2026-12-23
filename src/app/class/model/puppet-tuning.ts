@@ -89,6 +89,7 @@ export interface PuppetTuning {
   hairSway: number;        // 毛束の揺れの強さ
   hairCommon: number;      // 前髪全体が一緒に動く量
   hairLocal: number;       // 毛束ごとの動きの量
+  hairDrag: number;        // 首を振る速さで、髪が取り残される強さ(E47。1 が従来。大きいほど、髪が遅れて大きくなびく)
   hairRoot: number;        // 毛束ごとの動きが始まる所(根元 0 〜 毛先 1)。これより根元側は離れない
 }
 
@@ -101,7 +102,7 @@ export const TUNING: PuppetTuning = {
   highlightFollow: 0.8, highlightX: 0, highlightY: 0, highlightOpacity: 1, lidFollow: 1, halfGaze: 1,
   mouthMode: 1, mouthAttack: 0.02, mouthRelease: 0.035, mouthNoise: 0.04, mouthSmile: 1, mouthCorner: 1, mouthWidth: 1, jawFollow: 1,
   speechStyle: 0, cameraSmile: 0, faceOrder: 0,
-  hairTilt: 1, hairSway: 1, hairCommon: 0.6, hairLocal: 0.7, hairRoot: 0.25,
+  hairTilt: 1, hairSway: 1, hairCommon: 0.6, hairLocal: 0.7, hairDrag: 1, hairRoot: 0.25,
 };
 
 // 調整値を入れる前と同じ動き(首の範囲と影は、もとからの設定に従う)
@@ -121,7 +122,7 @@ export const TUNING_RANGE: { [key in keyof PuppetTuning]: [number, number] } = {
   highlightFollow: [0, 1.5], highlightX: [-1, 1], highlightY: [-1, 1], highlightOpacity: [0, 1], lidFollow: [0, 2], halfGaze: [0, 1],
   mouthMode: [0, 4], mouthAttack: [0, 0.3], mouthRelease: [0, 0.3], mouthNoise: [0, 0.2], mouthSmile: [0, 1], mouthCorner: [0, 2], mouthWidth: [0.6, 1.4], jawFollow: [0, 2],
   speechStyle: [0, 1], cameraSmile: [0, 1.5], faceOrder: [0, 2],
-  hairTilt: [0, 1], hairSway: [0, 3], hairCommon: [0, 2], hairLocal: [0, 2], hairRoot: [0, 0.9],
+  hairTilt: [0, 1], hairSway: [0, 3], hairCommon: [0, 2], hairLocal: [0, 2], hairDrag: [0, 6], hairRoot: [0, 0.9],
 };
 
 // 知っている項目の、有限な数だけを、範囲に収めて取り出す

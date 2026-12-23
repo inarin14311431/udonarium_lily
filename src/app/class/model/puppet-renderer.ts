@@ -2355,7 +2355,8 @@ export class PuppetRenderer {
     let speed = this.lastYaw === null || !Number.isFinite(m.yaw) ? 0 : (m.yaw - this.lastYaw) / dt;
     this.lastYaw = Number.isFinite(m.yaw) ? m.yaw : null;
     this.yawSpeed += (speed - this.yawSpeed) * Math.min(1, dt / 0.06);
-    let drag = Math.max(-0.12, Math.min(0.12, -this.yawSpeed * 0.009));
+    let pull = this.study.hairDrag, limit = 0.12 * Math.max(1, Math.sqrt(pull)); // 取り残される強さ(E47)。上限も、強さに合わせて広げる
+    let drag = Math.max(-limit, Math.min(limit, -this.yawSpeed * 0.009 * pull));
     let pitchSpeed = this.lastPitch === null || !Number.isFinite(m.pitch) ? 0 : (m.pitch - this.lastPitch) / dt;
     this.lastPitch = Number.isFinite(m.pitch) ? m.pitch : null;
     this.pitchSpeed += (pitchSpeed - this.pitchSpeed) * Math.min(1, dt / 0.06);

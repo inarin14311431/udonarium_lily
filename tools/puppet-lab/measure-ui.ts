@@ -27,7 +27,7 @@ const GROUPS: { label: string, keys: (keyof PuppetTuning)[], body?: boolean }[] 
   { label: '首や表情への体の追従', keys: ['bodyTurn', 'bodyMood', 'gazeTurn', 'gazeWander'] },
   { label: '腕の遅れ・袖・物理', keys: ['armSwing', 'armFollow', 'sleeveSway', 'armHair'] },
   { label: '体の芯の流れ・回した絵', keys: ['spineFlow', 'bodyArt', 'turnFade', 'turnWarp', 'turnColor', 'turnMix', 'turnNeck', 'bodyDepth', 'turnBreath', 'bodyHead', 'bodyEyes'] },
-  { label: '髪の揺れ', keys: ['hairSway', 'hairCommon', 'hairLocal'] },
+  { label: '髪の揺れ', keys: ['hairSway', 'hairCommon', 'hairLocal', 'hairDrag'] },
   { label: 'しぐさの体の動き', keys: [], body: true },
 ];
 

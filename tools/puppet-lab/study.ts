@@ -159,7 +159,7 @@ const CONTROLS: [string, [keyof PuppetTuning, string, number][]][] = [
     ['lidFollow', 'まぶたと視線の連動', 0.1], ['halfGaze', '半目でも視線を動かす', 1]]],
   ['口', [['mouthWidth', '口の幅', 0.05], ['mouthCorner', '表情による口角の強さ', 0.1], ['jawFollow', '顎の追従の強さ', 0.1], ['mouthSmile', '笑顔で黙ったら原画の口', 1],
     ['mouthAttack', '開くときの遅れ(秒)', 0.005], ['mouthRelease', '閉じるときの遅れ(秒)', 0.005], ['mouthNoise', '震えを抑える幅', 0.01]]],
-  ['髪', [['hairSway', '毛束の揺れの強さ', 0.1], ['hairCommon', '前髪全体の動き', 0.1], ['hairLocal', '毛束ごとの動き', 0.1], ['hairRoot', '毛束が分かれ始める所', 0.05], ['hairTilt', '首を傾けたとき、外側の髪をなだらかに', 0.1]]],
+  ['髪', [['hairSway', '毛束の揺れの強さ', 0.1], ['hairCommon', '前髪全体の動き', 0.1], ['hairLocal', '毛束ごとの動き', 0.1], ['hairDrag', '首を振ったとき、髪が取り残される強さ(1 が従来。大きいほど、髪が遅れて大きくなびく)', 0.5], ['hairRoot', '毛束が分かれ始める所', 0.05], ['hairTilt', '首を傾けたとき、外側の髪をなだらかに', 0.1]]],
 ];
 
 interface Host {

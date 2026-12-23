@@ -308,6 +308,8 @@ export class PuppetRenderer {
   private stitching = false;
   private featureCache: { key: string, value: { eyes: { x: number, excess: number[] }[], face: number[], ears: { [side: string]: number[] } } } = null; // 目に合わせる量(study.hairFeature・earNear)
   private earGrids: { side: string, x0: number, y0: number, step: number, w: number, h: number, weight: Float32Array }[] = null; // 耳に重なる重み(study.hairEar)
+  private shadeArt = new Map<PuppetLayer, { dark: WebGLTexture, light: WebGLTexture }>(); // 体のひねりの明暗(E46)。色を塗った同じ形の絵
+  private shadeRamp: { far: PuppetWindow, near: PuppetWindow, cx: number, wide: number } = null; // 明暗を横に滑らかに掛ける型
   private turnPlain = new Map<number, ImageBitmap>(); // 色を合わせる前の、回した絵(E43。study.turnColor を 0 にしたら戻す)
   private turnColorDone = 0;
   private plainImages: ImageBitmap[] = null; // 境目の下の毛束を上へ延ばす前の絵(study.seams を切ったら戻す)
@@ -965,12 +967,76 @@ export class PuppetRenderer {
         let alpha = this.turnNow.alpha.get(part.layer) ?? 1;
         if (0 < alpha) this.paint(gl, part, this.warpFor(part.layer, m, view), undefined, undefined, alpha);
       }
+      if (this.study.bodyDepth && (role === 'body' || role === 'neck') && !part.layer.hidden && !part.window) this.paintShade(gl, part, m, view);
       // 体を回した絵は、元の絵の次に、ひねりの量に合わせて重ねる
       if (partOf && this.turnNow.draws.size) this.paintTurnArts(gl, this.turnAfter.get(part.layer), partOf, m, view);
     }
     for (let symbol of [...onFace, ...onTop]) this.paintToon(gl, symbol, m, view);
     context.imageSmoothingQuality = 'high';
     context.drawImage(gl.canvas, 0, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  }
+
+  // ---- 体のひねりの奥行き(E46) ----
+
+  // ひねりで、前の面に乗る割合。後ろ髪は逆向きに動かす(奥の物は、手前と逆へずれる)。
+  // 襟・留め具など、体の面に付いた小物を、体より大きく動かすと、止め布から離れて見えるので、動かさない(試して、やめた)
+  private depthFront(layer: PuppetLayer, role: PuppetRole): number {
+    let depth = this.study.bodyDepth;
+    if (role === 'hairBack') return -0.4 * depth;
+    return role === 'ear' ? 0 : 1;
+  }
+
+  // 回る側を明るく、反対側を暗くする。部品と同じ形に色を塗った絵を、横に滑らかな型で重ねる
+  private paintShade(gl: PuppetGL, part: Part, m: Parameters, view: PuppetView) {
+    let twist = this.body.now.twist, frame = this.bodyFrame;
+    if (!twist || !frame) return;
+    let amount = this.study.bodyDepth * Math.min(1, Math.abs(twist) / 15);
+    if (amount < 0.01) return;
+    let index = this.layers.indexOf(part.layer), art = this.shadeArt.get(part.layer);
+    if (!art) {
+      let tint = (color: string) => {
+        let source = this.plainImages ? this.plainImages[index] : this.images[index];
+        let canvas = document.createElement('canvas');
+        canvas.width = (source as ImageBitmap).width;
+        canvas.height = (source as ImageBitmap).height;
+        let context = canvas.getContext('2d');
+        context.drawImage(source as CanvasImageSource, 0, 0);
+        context.globalCompositeOperation = 'source-in';
+        context.fillStyle = color;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        return gl.texture(canvas);
+      };
+      art = { dark: tint('#1b2140'), light: tint('#ffffff') };
+      this.shadeArt.set(part.layer, art);
+    }
+    if (!this.shadeRamp || this.shadeRamp.cx !== frame.cx || this.shadeRamp.wide !== frame.wide) {
+      this.freeRamp(gl);
+      let ramp = (far: boolean) => {
+        let canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 1;
+        let context = canvas.getContext('2d'), data = context.createImageData(64, 1);
+        for (let i = 0; i < 64; i++) {
+          let u = (i + 0.5) / 64, t = Math.min(1, Math.max(0, far ? 1 - 2 * u : 2 * u - 1));
+          data.data[i * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
+        }
+        context.putImageData(data, 0, 0);
+        return { texture: gl.texture(canvas), x: frame.cx - 1.3 * frame.wide, y: -20000, w: 2.6 * frame.wide, h: 40000 };
+      };
+      this.shadeRamp = { far: ramp(true), near: ramp(false), cx: frame.cx, wide: frame.wide };
+    }
+    // ひねりが正のとき、右側が近づく(筒の上で、右の点は外へ、左の点は中心へ動く)
+    let far = 0 < twist ? this.shadeRamp.far : this.shadeRamp.near, near = 0 < twist ? this.shadeRamp.near : this.shadeRamp.far; // far: 左が濃い型、near: 右が濃い型(ひねりが負なら入れ替える)
+    let warp = this.warpFor(part.layer, m, view);
+    this.paint(gl, { ...part, texture: art.dark, window: far }, warp, 'normal', far, 0.4 * amount);
+    this.paint(gl, { ...part, texture: art.light, window: near }, warp, 'normal', near, 0.12 * amount);
+  }
+
+  private freeRamp(gl: PuppetGL) {
+    if (!this.shadeRamp) return;
+    gl.gl.deleteTexture(this.shadeRamp.far.texture);
+    gl.gl.deleteTexture(this.shadeRamp.near.texture);
+    this.shadeRamp = null;
   }
 
   private paint(gl: PuppetGL, part: Part, warp: Warp, blend = part.layer?.blend, window = part.window, strength = 1) {
@@ -1239,7 +1305,7 @@ export class PuppetRenderer {
     if (this.breathing) this.carry(x, y, (layer?.group ?? defaultGroup(role)) === 'body', out);
     if (view.time && this.bounce.moving) this.lift(x, y, role, layer, out);
     if ((view.time || this.heldBody) && this.body.moving) {
-      let front = role === 'hairBack' || role === 'ear' ? 0 : 1;
+      let front = this.depthFront(ref || layer, role);
       // 回した絵がある所は、対応点で動かす(絵の角度から、次の角度の形へ。補完は、追従先と同じ)
       let move = layer && (this.turnNow.moves.get(layer) || (this.coverLayers.has(layer) ? this.turnNow.moves.get(ref) : undefined));
       let turned = !!move || !!layer && this.turnNow.draws.has(layer); // 回した絵は、最後の段階を越えた分のひねりだけ、いままでの変形で動かす
@@ -2748,6 +2814,8 @@ export class PuppetRenderer {
   // 絵を WebGL に入れ、網目を作る
   private upload(gl: PuppetGL) {
     this.mix?.textures.clear();
+    this.shadeArt.clear();
+    this.shadeRamp = null;
     this.toonParts.clear();
     this.toonIndex = -1;
     this.layers.forEach((layer, index) => {
@@ -2788,6 +2856,9 @@ export class PuppetRenderer {
       if (part.window) gl.gl.deleteTexture(part.window.texture);
     }
     if (this.shadow) gl.gl.deleteTexture(this.shadow.texture);
+    for (let art of this.shadeArt.values()) { gl.gl.deleteTexture(art.dark); gl.gl.deleteTexture(art.light); }
+    this.shadeArt.clear();
+    this.freeRamp(gl);
     for (let part of this.toonParts.values()) gl.gl.deleteTexture(part.texture);
     this.toonParts.clear();
     for (let [key, texture] of this.mix?.textures || []) if (key.name === ORIGINAL_KEY) gl.gl.deleteTexture(texture);

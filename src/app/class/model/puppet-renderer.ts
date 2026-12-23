@@ -1675,6 +1675,8 @@ export class PuppetRenderer {
     }
     if (this.shaping && this.study.seams && layer && !this.stitching && HAIR.has(role)) this.stitch(layer, restX, restY, m, view, out);
     this.headArc(m, follow * (ARC[role] ?? 0.35), out);
+    // 耳は頭の横の面にあり、顔の前の面より奥にあるので、上を向くと下がり、下を向くと上がる(うなずきの下げ上げを、耳だけ打ち消す)
+    if (role === 'ear' && this.study.earPitch) out[1] -= this.study.earPitch * m.pitch * follow * 8 * this.unit;
     out[1] += breath * this.headBob * 1.2 * u;
   }
 

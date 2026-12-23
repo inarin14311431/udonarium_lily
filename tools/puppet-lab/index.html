@@ -107,6 +107,7 @@
   <div id="tabs">
     <button data-tab="start" class="on">はじめに</button>
     <button data-tab="move">動かす</button>
+    <button data-tab="strength">動きの強さ</button>
     <button data-tab="head">頭の向き</button>
     <button data-tab="layer">レイヤー</button>
     <button data-tab="marks">目印</button>
@@ -139,27 +140,6 @@
     <div class="bar"><button id="autoall" class="main">ぜんぶ自動で見る</button><button id="autostop">止める</button></div>
     <div id="autonow" class="hint" style="min-height:1.4em"></div>
     <div class="bar" id="autotests"></div>
-    <details id="measurebox">
-      <summary>動きの測定(違和感の原因を、数字で探す)</summary>
-      <div class="help">実際の時間を使わず、1/60 秒ずつ決まった刻みで動かして、体の目印(肩・胸・裾など)の動きを測ります。録画のコマ落ちに左右されません。数字は顔の幅に対する % です</div>
-      <label class="row"><span>測る動作</span><select id="measuregesture"></select><span></span></label>
-      <div class="bar"><button id="measurego" class="main">測る</button><button id="measurecause">原因を探す(動かす要素を一つずつ切って、測り直す)</button></div>
-      <div id="measurenow" class="hint" style="min-height:1.4em"></div>
-      <div id="measureout"></div>
-      <label class="row"><span>グラフにする目印</span><select id="measurepoint"></select><span></span></label>
-      <canvas id="measuregraph" width="440" height="120" style="width:100%;background:#fff;border:1px solid #ddd"></canvas>
-    </details>
-    <details id="scanbox">
-      <summary>体の回転を 1 度ずつ調べる(止めた絵で、急に変わる角度を探す)</summary>
-      <div class="help">時間も揺れも使わず、体を決まった角度に止めた絵を描きます。同じ角度は、いつ見ても同じ絵です。◀ ▶ で 1 度ずつ見られます。「1 度ずつ調べる」は、0° から順に描いて、前の角度からの変化・緑と赤の面積・輪郭の幅を、グラフにします(山になった角度が、急に変わる所。グラフを押すと、その角度の絵が見られます)</div>
-      <div class="bar"><button id="scanprev">◀ 1°</button><input id="scandeg" type="range" min="0" max="60" step="1" value="0" style="flex:1"><button id="scannext">1° ▶</button><b id="scanlabel" style="min-width:3em">0°</b></div>
-      <div class="bar"><label>調べる範囲(0〜 度) <input id="scanto" type="number" min="12" max="60" value="48" style="width:4em"></label><button id="scanrun" class="main">1 度ずつ調べる</button></div>
-      <div id="scaninfo" class="hint" style="min-height:1.4em"></div>
-      <canvas id="scanview" width="576" height="631" style="width:100%;background:#fff;border:1px solid #ddd"></canvas>
-      <canvas id="scangraph1" width="440" height="110" style="width:100%;background:#fff;border:1px solid #ddd;margin-top:4px"></canvas>
-      <canvas id="scangraph2" width="440" height="110" style="width:100%;background:#fff;border:1px solid #ddd;margin-top:4px"></canvas>
-      <canvas id="scangraph3" width="440" height="110" style="width:100%;background:#fff;border:1px solid #ddd;margin-top:4px"></canvas>
-    </details>
     <h2>見た目</h2>
     <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
     <label class="row"><span>背景</span><select id="background"><option value="">白</option><option value="#222">黒</option><option value="#8fa6c4">青灰</option><option value="#00b140">緑</option><option value="#ff00ff">マゼンタ(すき間が目立つ)</option><option value="checker">市松(透明が分かる)</option></select><span></span></label>
@@ -170,8 +150,25 @@
     <div class="bar" id="bodygestures"></div>
     <div class="hint" style="margin-top:4px">首だけのしぐさ</div>
     <div id="gestures"></div>
+    <div class="hint">呼吸・弾み・体・髪・視線・表情の「強さ」の設定は、「動きの強さ」タブに移しました</div>
+    <h2>手で動かす</h2>
+    <details>
+      <summary>首・目・口のつまみ</summary>
+      <div id="sliders"></div>
+      <div class="bar" style="margin-top:6px"><button id="reset">全部もとに戻す</button></div>
+    </details>
+    <details>
+      <summary>表情ボタン</summary>
+      <div class="help">ボタンで表情を選びます。目・眉・口は一つずつ選べ、同じ場所のものは入れ替わります。もう一度押すと外れます。「組み合わせ」はユドナリウムの顔ウィンドウと同じです</div>
+      <label class="row"><span>強さ</span><input id="strength" type="range" min="0" max="100" value="100"><span></span></label>
+      <div id="expressions"></div>
+    </details>
+  </section>
+
+  <!-- 動きの強さ -->
+  <section class="pane" data-pane="strength">
     <h2>動きの強さ</h2>
-    <div class="hint">開くと「なし・ひかえめ・自然…」を選べます。初めは呼吸・体・視線・表情・弾みが「自然」「ひかえめ」で動いています</div>
+    <div class="hint">開くと「なし・ひかえめ・自然…」を選べます。初めは呼吸・体・視線・表情・弾みが「自然」「ひかえめ」で動いています。ここで決めた値は「.p2d を書き出す」と一緒に保存されます</div>
     <details>
       <summary>呼吸</summary>
       <div class="help">息に合わせて肩と胸がゆっくり上下します。細かい数は「上級」タブの「体の呼吸」にあります</div>
@@ -186,10 +183,16 @@
       <div class="hint">「.p2d を書き出す」と一緒に保存され、ユドナリウムでも同じように弾みます。しょんぼりした表情では、自動で控えめになります</div>
     </details>
     <details>
-      <summary>体の動き</summary>
+      <summary>体の動き(首についてくる・姿勢・腕)</summary>
       <div class="help">首を振ると体が少し遅れて同じ方へ向き、表情に合わせて姿勢が変わります。まず「自然」を選んでください</div>
       <div class="bar" id="bodypresets"></div>
       <div id="bodycontrols"></div>
+    </details>
+    <details>
+      <summary>髪の揺れ</summary>
+      <div class="help">首を振る・うなずく・弾むとき、毛束が遅れてなびく量です。「なびく」は、首振りで横髪・後ろ髪が頭の約 1.4 倍、遅れて動きます(シュユでの測定)。数字で確かめるときは「確認」タブの「動きの測定」で「首を振る」を測ります</div>
+      <div class="bar" id="hairpresets"></div>
+      <div id="haircontrols"></div>
     </details>
     <details>
       <summary>視線についてくる動き</summary>
@@ -203,17 +206,22 @@
       <div class="bar" id="facepresets"></div>
       <div id="facecontrols"></div>
     </details>
-    <h2>手で動かす</h2>
+    <h2>凍結中</h2>
     <details>
-      <summary>首・目・口のつまみ</summary>
-      <div id="sliders"></div>
-      <div class="bar" style="margin-top:6px"><button id="reset">全部もとに戻す</button></div>
+      <summary>体の回転(研究を凍結中。通常は触らない)</summary>
+      <div class="help">体を回す動き(回した絵 〜__turn_R / 〜__turn_L を使う)は、絵の精度が出るまで使いません。既定はすべて切です(体のひねりの上限 15°、回した絵を使わない)。差分画像で回すと、約 20° までは立体感が出ますが、絵の切り替えがコマ落ちに見えます</div>
+      <div id="turncontrols"></div>
+    <details id="scanbox">
+      <summary>体の回転を 1 度ずつ調べる(止めた絵で、急に変わる角度を探す)</summary>
+      <div class="help">時間も揺れも使わず、体を決まった角度に止めた絵を描きます。同じ角度は、いつ見ても同じ絵です。◀ ▶ で 1 度ずつ見られます。「1 度ずつ調べる」は、0° から順に描いて、前の角度からの変化・緑と赤の面積・輪郭の幅を、グラフにします(山になった角度が、急に変わる所。グラフを押すと、その角度の絵が見られます)</div>
+      <div class="bar"><button id="scanprev">◀ 1°</button><input id="scandeg" type="range" min="0" max="60" step="1" value="0" style="flex:1"><button id="scannext">1° ▶</button><b id="scanlabel" style="min-width:3em">0°</b></div>
+      <div class="bar"><label>調べる範囲(0〜 度) <input id="scanto" type="number" min="12" max="60" value="48" style="width:4em"></label><button id="scanrun" class="main">1 度ずつ調べる</button></div>
+      <div id="scaninfo" class="hint" style="min-height:1.4em"></div>
+      <canvas id="scanview" width="576" height="631" style="width:100%;background:#fff;border:1px solid #ddd"></canvas>
+      <canvas id="scangraph1" width="440" height="110" style="width:100%;background:#fff;border:1px solid #ddd;margin-top:4px"></canvas>
+      <canvas id="scangraph2" width="440" height="110" style="width:100%;background:#fff;border:1px solid #ddd;margin-top:4px"></canvas>
+      <canvas id="scangraph3" width="440" height="110" style="width:100%;background:#fff;border:1px solid #ddd;margin-top:4px"></canvas>
     </details>
-    <details>
-      <summary>表情ボタン</summary>
-      <div class="help">ボタンで表情を選びます。目・眉・口は一つずつ選べ、同じ場所のものは入れ替わります。もう一度押すと外れます。「組み合わせ」はユドナリウムの顔ウィンドウと同じです</div>
-      <label class="row"><span>強さ</span><input id="strength" type="range" min="0" max="100" value="100"><span></span></label>
-      <div id="expressions"></div>
     </details>
   </section>
 
@@ -356,6 +364,17 @@
   </section>
 
   <section class="pane" data-pane="check">
+    <h2>動きの測定</h2>
+    <details id="measurebox">
+      <summary>動きの測定(違和感の原因を、数字で探す)</summary>
+      <div class="help">実際の時間を使わず、1/60 秒ずつ決まった刻みで動かして、体の目印(肩・胸・裾など)の動きを測ります。録画のコマ落ちに左右されません。数字は顔の幅に対する % です</div>
+      <label class="row"><span>測る動作</span><select id="measuregesture"></select><span></span></label>
+      <div class="bar"><button id="measurego" class="main">測る</button><button id="measurecause">原因を探す(動かす要素を一つずつ切って、測り直す)</button></div>
+      <div id="measurenow" class="hint" style="min-height:1.4em"></div>
+      <div id="measureout"></div>
+      <label class="row"><span>グラフにする目印</span><select id="measurepoint"></select><span></span></label>
+      <canvas id="measuregraph" width="440" height="120" style="width:100%;background:#fff;border:1px solid #ddd"></canvas>
+    </details>
     <h2>角度の格子</h2>
     <div class="help">9 つの角度(左右 ±20°・上下 ±10°)の絵を並べ、網目が折れて裏返った所の数も出します。いまの設定と表情で作ります</div>
     <button id="gridmake" class="main">角度の格子を作る</button>

@@ -112,14 +112,45 @@ const BREATH_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
 };
 // 体の芯の動き(E13)
 const BODY_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
-  'なし': { bodyTurn: 0, bodyMood: 0, armFollow: 0, sleeveSway: 0, armHair: 0, spineFlow: 0, bodyArt: 0, turnFade: 0.33, turnWarp: 1, turnBreath: 0, bodyHead: 0, bodyEyes: 0, bodyTwistMax: 100 },
-  'ひかえめ': { bodyTurn: 0.5, bodyMood: 0.5, bodyLag: 1.2, armFollow: 0.5, sleeveSway: 0.5, armHair: 0.5, spineFlow: 0.5, bodyArt: 1, turnFade: 0.66, turnWarp: 1, turnBreath: 0.7, bodyHead: 0.5, bodyEyes: 0.5, bodyTwistMax: 100 },
-  '自然': { bodyTurn: 1, bodyMood: 1, bodyLag: 1, armFollow: 1, sleeveSway: 1, armHair: 1, spineFlow: 1, bodyArt: 1, turnFade: 0.66, turnWarp: 1, turnBreath: 1, bodyHead: 0.8, bodyEyes: 0.6, bodyTwistMax: 100 },
-  '大げさ': { bodyTurn: 1.5, bodyMood: 1.6, bodyLag: 0.8, armFollow: 1.6, sleeveSway: 1.6, armHair: 1.6, spineFlow: 1.6, bodyArt: 1, turnFade: 0.66, turnWarp: 1, turnBreath: 1, bodyHead: 1, bodyEyes: 0.6, bodyTwistMax: 100 },
+  'なし': { bodyTurn: 0, bodyMood: 0, armFollow: 0, sleeveSway: 0, armHair: 0, spineFlow: 0, bodyArt: 0, turnFade: 0.33, turnWarp: 1, turnBreath: 0, bodyHead: 0, bodyEyes: 0, bodyTwistMax: 15 },
+  'ひかえめ': { bodyTurn: 0.5, bodyMood: 0.5, bodyLag: 1.2, armFollow: 0.5, sleeveSway: 0.5, armHair: 0.5, spineFlow: 0.5, bodyArt: 0, turnFade: 0.66, turnWarp: 1, turnBreath: 0, bodyHead: 0, bodyEyes: 0, bodyTwistMax: 15 },
+  '自然': { bodyTurn: 1, bodyMood: 1, bodyLag: 1, armFollow: 1, sleeveSway: 1, armHair: 1, spineFlow: 1, bodyArt: 0, turnFade: 0.66, turnWarp: 1, turnBreath: 0, bodyHead: 0, bodyEyes: 0, bodyTwistMax: 15 },
+  '大げさ': { bodyTurn: 1.5, bodyMood: 1.6, bodyLag: 0.8, armFollow: 1.6, sleeveSway: 1.6, armHair: 1.6, spineFlow: 1.6, bodyArt: 0, turnFade: 0.66, turnWarp: 1, turnBreath: 0, bodyHead: 0, bodyEyes: 0, bodyTwistMax: 15 },
 };
 const BODY_CONTROLS: [keyof PuppetTuning, string, number][] = [
-  ['bodyTurn', '首の向きについてくる', 0.1], ['bodyMood', '表情に合わせた姿勢', 0.1], ['bodyGesture', 'しぐさの大きさ', 0.1], ['bodyLag', '体の遅れ', 0.1],
-  ['armSwing', '腕の揺れ(腕を分けた絵だけ)', 0.1], ['armFollow', '手振りで、腕と手首が少し遅れてついてくる', 0.1], ['sleeveSway', '手振りで、袖が遅れて振れる', 0.1], ['armHair', '腕を上げる勢いに、髪が反応する', 0.1], ['spineFlow', '体の芯(背骨)の流れ。ひねりが腰から肩へなだらかに増え、下が遅れて流れる', 0.1], ['bodyTwistMax', '体のひねりの上限(度。「体を回す(24°〜90°)」を見るとき、上げておく)', 5], ['turnFade', '回した絵の、切り替えの幅(段階の間のどれだけで混ぜるか。0.33 が標準。小さいほど、二重像は短くなり、そのかわり切り替わりが急になる)', 0.01], ['turnWarp', '回した絵を、次の段階の形へ寄せる割合(1 で、対応点で絵を引き伸ばしながら混ぜる。0 で、寄せずに、絵そのものを混ぜるだけ。絵の形が段階で大きく違うとき、寄せると、胸が伸びたりゆがんだりする)', 0.1], ['bodyDepth', '体のひねりの奥行き(正面1枚から回すとき。奥の髪は逆へ動く。回る側が少し明るく、反対側が少し暗くなる。0 で何もしない)', 0.1], ['turnNeck', '体が回ると、首が、胸の上端(襟の付け根)と同じだけ、横へついていく割合(0 で、首は動かない。胸だけが、ねじれて見えるとき、上げる)', 0.1], ['turnMix', '回した絵を、正面の絵の補正に、重ねる割合(1 で、回した絵だけ。0 で、正面の補正だけ。0.5 前後で、立体感を残しつつ、質感のずれを薄める)', 0.1], ['turnColor', '回した絵の色・明るさを、置き換わる元の絵に合わせる割合(1 で、平均の色と、明暗の幅を、そろえる。AI 画像生成で段階ごとに描いた絵の、色味のずれ用)', 0.1], ['turnBreath', '体を大きく回している間、胸の呼吸(膨らみ・揺れ)を弱める割合(1 で、約36°回ると止まる。回した絵では、呼吸でずれた所が膨らんで見えるため)', 0.1], ['bodyHead', '体が回ると、顔も同じ向きへついていく割合(顔の向きの上限の中で止まる。0.4 で、体が48°回ると顔が約19°)', 0.05], ['bodyEyes', '顔がついていった分、目をカメラ側へ戻す割合(1 で、顔が向いた分だけ戻す。振り返って見ている感じ)', 0.1], ['bodyArt', '体を回した絵(〜__turn_R / 〜__turn_L)と対応点があるとき、それを使う(無ければ何も変わらない)', 1]];
+  ['bodyTurn', '首の向きについてくる', 0.1],
+  ['bodyMood', '表情に合わせた姿勢', 0.1],
+  ['bodyGesture', 'しぐさの大きさ', 0.1],
+  ['bodyLag', '体の遅れ', 0.1],
+  ['armSwing', '腕の揺れ(腕を分けた絵だけ)', 0.1],
+  ['armFollow', '手振りで、腕と手首が少し遅れてついてくる', 0.1],
+  ['sleeveSway', '手振りで、袖が遅れて振れる', 0.1],
+  ['armHair', '腕を上げる勢いに、髪が反応する', 0.1],
+  ['spineFlow', '体の芯(背骨)の流れ。ひねりが腰から肩へなだらかに増え、下が遅れて流れる', 0.1]];
+// 体の回転(研究を凍結中。2026-12-23)。既定は、すべて切(bodyArt 0・上限 15°)。差分画像で回すのが本命だが、絵の精度が出るまで使わない
+const TURN_CONTROLS: [keyof PuppetTuning, string, number][] = [
+  ['bodyTwistMax', '体のひねりの上限(度。「体を回す(24°〜90°)」を見るとき、上げておく)', 5],
+  ['bodyArt', '体を回した絵(〜__turn_R / 〜__turn_L)と対応点があるとき、それを使う(無ければ何も変わらない)', 1],
+  ['turnFade', '回した絵の、切り替えの幅(段階の間のどれだけで混ぜるか。0.33 が標準。小さいほど、二重像は短くなり、そのかわり切り替わりが急になる)', 0.01],
+  ['turnWarp', '回した絵を、次の段階の形へ寄せる割合(1 で、対応点で絵を引き伸ばしながら混ぜる。0 で、寄せずに、絵そのものを混ぜるだけ。絵の形が段階で大きく違うとき、寄せると、胸が伸びたりゆがんだりする)', 0.1],
+  ['turnMix', '回した絵を、正面の絵の補正に、重ねる割合(1 で、回した絵だけ。0 で、正面の補正だけ。0.5 前後で、立体感を残しつつ、質感のずれを薄める)', 0.1],
+  ['turnColor', '回した絵の色・明るさを、置き換わる元の絵に合わせる割合(1 で、平均の色と、明暗の幅を、そろえる。AI 画像生成で段階ごとに描いた絵の、色味のずれ用)', 0.1],
+  ['bodyDepth', '体のひねりの奥行き(正面1枚から回すとき。奥の髪は逆へ動く。回る側が少し明るく、反対側が少し暗くなる。0 で何もしない)', 0.1],
+  ['turnNeck', '体が回ると、首が、胸の上端(襟の付け根)と同じだけ、横へついていく割合(0 で、首は動かない。胸だけが、ねじれて見えるとき、上げる)', 0.1],
+  ['turnBreath', '体を大きく回している間、胸の呼吸(膨らみ・揺れ)を弱める割合(1 で、約36°回ると止まる。回した絵では、呼吸でずれた所が膨らんで見えるため)', 0.1],
+  ['bodyHead', '体が回ると、顔も同じ向きへついていく割合(顔の向きの上限の中で止まる。0.4 で、体が48°回ると顔が約19°)', 0.05],
+  ['bodyEyes', '顔がついていった分、目をカメラ側へ戻す割合(1 で、顔が向いた分だけ戻す。振り返って見ている感じ)', 0.1]];
+// 髪の揺れ。首を振る・うなずく・弾むとき、毛束がどれだけ遅れ、なびくか
+const HAIR_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
+  'なし': { hairSway: 0, hairCommon: 0, hairLocal: 0 },
+  '従来': { hairSway: 1, hairCommon: 0.6, hairLocal: 0.7, hairDrag: 1, hairRoot: 0.25 },
+  'ひかえめ': { hairSway: 1.5, hairCommon: 0.6, hairLocal: 1, hairDrag: 2, hairRoot: 0.25 },
+  'なびく': { hairSway: 2.5, hairCommon: 0.6, hairLocal: 1.2, hairDrag: 3, hairRoot: 0.25 },
+};
+const HAIR_CONTROLS: [keyof PuppetTuning, string, number][] = [
+  ['hairSway', '毛束の揺れの強さ', 0.1], ['hairLocal', '毛束ごとの動き', 0.1], ['hairCommon', '前髪全体の動き', 0.1],
+  ['hairDrag', '首を振ったとき、髪が取り残される強さ(1 が従来。大きいほど、髪が遅れて大きくなびく)', 0.5],
+  ['hairRoot', '毛束が分かれ始める所(根元 0 〜 毛先 1)', 0.05], ['hairTilt', '首を傾けたとき、外側の髪をなだらかに', 0.1]];
 // 表情と口、視線についてくる動き(E14)
 const FACE_PRESETS: { [label: string]: Partial<PuppetTuning> } = {
   'なし': { speechStyle: 0, cameraSmile: 0, faceOrder: 0 },
@@ -159,7 +190,6 @@ const CONTROLS: [string, [keyof PuppetTuning, string, number][]][] = [
     ['lidFollow', 'まぶたと視線の連動', 0.1], ['halfGaze', '半目でも視線を動かす', 1]]],
   ['口', [['mouthWidth', '口の幅', 0.05], ['mouthCorner', '表情による口角の強さ', 0.1], ['jawFollow', '顎の追従の強さ', 0.1], ['mouthSmile', '笑顔で黙ったら原画の口', 1],
     ['mouthAttack', '開くときの遅れ(秒)', 0.005], ['mouthRelease', '閉じるときの遅れ(秒)', 0.005], ['mouthNoise', '震えを抑える幅', 0.01]]],
-  ['髪', [['hairSway', '毛束の揺れの強さ', 0.1], ['hairCommon', '前髪全体の動き', 0.1], ['hairLocal', '毛束ごとの動き', 0.1], ['hairDrag', '首を振ったとき、髪が取り残される強さ(1 が従来。大きいほど、髪が遅れて大きくなびく)', 0.5], ['hairRoot', '毛束が分かれ始める所', 0.05], ['hairTilt', '首を傾けたとき、外側の髪をなだらかに', 0.1]]],
 ];
 
 interface Host {
@@ -309,12 +339,12 @@ export class Study {
   }
 
   private buildHop() {
-    for (let [box, presets] of [['breathpresets', BREATH_PRESETS], ['hoppresets', HOP_PRESETS], ['bodypresets', BODY_PRESETS], ['facepresets', FACE_PRESETS], ['gazepresets', GAZE_PRESETS]] as [string, { [label: string]: Partial<PuppetTuning> }][]) for (let [label, values] of Object.entries(presets)) {
+    for (let [box, presets] of [['breathpresets', BREATH_PRESETS], ['hoppresets', HOP_PRESETS], ['bodypresets', BODY_PRESETS], ['hairpresets', HAIR_PRESETS], ['facepresets', FACE_PRESETS], ['gazepresets', GAZE_PRESETS]] as [string, { [label: string]: Partial<PuppetTuning> }][]) for (let [label, values] of Object.entries(presets)) {
       let button = Object.assign(document.createElement('button'), { textContent: label });
       button.onclick = () => this.patchTuning(values);
       $(box).append(button);
     }
-    for (let [box, controls] of [['hopcontrols', HOP_CONTROLS], ['bodycontrols', BODY_CONTROLS], ['facecontrols', FACE_CONTROLS], ['gazecontrols', GAZE_CONTROLS]] as [string, [keyof PuppetTuning, string, number][]][]) for (let [key, label, step] of controls) {
+    for (let [box, controls] of [['hopcontrols', HOP_CONTROLS], ['bodycontrols', BODY_CONTROLS], ['turncontrols', TURN_CONTROLS], ['haircontrols', HAIR_CONTROLS], ['facecontrols', FACE_CONTROLS], ['gazecontrols', GAZE_CONTROLS]] as [string, [keyof PuppetTuning, string, number][]][]) for (let [key, label, step] of controls) {
       let [min, max] = TUNING_RANGE[key];
       let input = Object.assign(document.createElement('input'), { id: 'tune-' + key, type: 'range', min: String(min), max: String(max), step: String(step) });
       input.oninput = () => this.patchTuning({ [key]: Number(input.value) });

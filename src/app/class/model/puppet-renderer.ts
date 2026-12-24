@@ -310,6 +310,7 @@ export class PuppetRenderer {
   private earGrids: { side: string, x0: number, y0: number, step: number, w: number, h: number, weight: Float32Array }[] = null; // 耳に重なる重み(study.hairEar)
   private shadeArt = new Map<PuppetLayer, { dark: WebGLTexture, light: WebGLTexture }>(); // 体のひねりの明暗(E46)。色を塗った同じ形の絵
   private shadeRamp: { far: PuppetWindow, near: PuppetWindow, cx: number, wide: number } = null; // 明暗を横に滑らかに掛ける型
+  private jawMasks = new Map<PuppetLayer, { band: PuppetWindow, keep: PuppetWindow }>(); // 顎の下の縁(輪郭線)を、斜め上で首へなじませる型(E50)
   private turnPlain = new Map<number, ImageBitmap>(); // 色を合わせる前の、回した絵(E43。study.turnColor を 0 にしたら戻す)
   private turnColorDone = 0;
   private plainImages: ImageBitmap[] = null; // 境目の下の毛束を上へ延ばす前の絵(study.seams を切ったら戻す)
@@ -964,8 +965,13 @@ export class PuppetRenderer {
         if (0 < strength) this.paint(gl, part, this.warpFor(part.layer, m, view), undefined, undefined, strength);
       } else if (!this.paintSide(gl, part, m, view)) {
         // 全体を入れ替える回した絵があるときは、元の絵を薄くしていく(入れ替わると描かない)
-        let alpha = this.turnNow.alpha.get(part.layer) ?? 1;
-        if (0 < alpha) this.paint(gl, part, this.warpFor(part.layer, m, view), undefined, undefined, alpha);
+        let alpha = this.turnNow.alpha.get(part.layer) ?? 1, fade = role === 'face' && !part.window ? this.jawFade(m) : 0;
+        if (0 < alpha && 0.005 < fade) {
+          // 顎の下の縁(輪郭線)だけを薄くして、後ろの首の肌が透けるようにする(E50)
+          let mask = this.jawMask(gl, part), warp = this.warpFor(part.layer, m, view);
+          this.paint(gl, part, warp, undefined, mask.keep, alpha);
+          this.paint(gl, part, warp, undefined, mask.band, alpha * (1 - fade));
+        } else if (0 < alpha) this.paint(gl, part, this.warpFor(part.layer, m, view), undefined, undefined, alpha);
       }
       if (this.study.bodyDepth && (role === 'body' || role === 'neck') && !part.layer.hidden && !part.window) this.paintShade(gl, part, m, view);
       // 体を回した絵は、元の絵の次に、ひねりの量に合わせて重ねる
@@ -974,6 +980,55 @@ export class PuppetRenderer {
     for (let symbol of [...onFace, ...onTop]) this.paintToon(gl, symbol, m, view);
     context.imageSmoothingQuality = 'high';
     context.drawImage(gl.canvas, 0, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  }
+
+  // ---- 顎から首へのなじみ(E50) ----
+
+  // 斜め上を向くほど、顎の下の縁を薄くする割合(0〜1)。上を向く(m.pitch が負)ほど強く、横も向いていればさらに強い
+  private jawFade(m: Parameters): number {
+    let amount = this.study.jawBlend;
+    if (!(0 < amount)) return 0;
+    let up = Math.min(1, Math.max(0, -m.pitch) / 0.7);
+    return Math.min(1, amount * smooth(up) * (0.55 + 0.45 * Math.min(1, Math.abs(m.yaw))));
+  }
+
+  // 顔の絵の、顎に近い下の縁(輪郭線)だけの型と、その残り。首の幅のあたりだけを対象にする
+  private jawMask(gl: PuppetGL, part: Part): { band: PuppetWindow, keep: PuppetWindow } {
+    let found = this.jawMasks.get(part.layer);
+    if (found) return found;
+    let layer = part.layer, index = this.layers.indexOf(layer), source = (this.plainImages ? this.plainImages[index] : this.images[index]) as ImageBitmap;
+    let w = source.width, h = source.height, scale = w / layer.w;
+    let sharp = document.createElement('canvas'), soft = document.createElement('canvas');
+    sharp.width = soft.width = w;
+    sharp.height = soft.height = h;
+    let a = sharp.getContext('2d'), b = soft.getContext('2d');
+    a.drawImage(source, 0, 0);
+    b.filter = `blur(${Math.max(1, 0.007 * this.headBounds.w * scale)}px)`;
+    b.drawImage(source, 0, 0);
+    let from = a.getImageData(0, 0, w, h).data, blurred = b.getImageData(0, 0, w, h).data;
+    let centre = this.neck.x + this.neck.w / 2, half = this.neck.w / 2, head = this.headBounds;
+    let start = this.jaw - 0.32 * head.h, ramp = 0.12 * head.h;
+    let band = document.createElement('canvas'), keep = document.createElement('canvas');
+    band.width = keep.width = w;
+    band.height = keep.height = h;
+    let bandData = band.getContext('2d').createImageData(w, h), keepData = keep.getContext('2d').createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      let vertical = smooth((layer.y + y / scale - start) / ramp);
+      for (let x = 0; x < w; x++) {
+        let at = (y * w + x) * 4 + 3;
+        let edge = from[at] ? Math.min(1, Math.max(0, (1 - blurred[at] / 255) * 2.2)) : 0;
+        let across = 1 - smooth((Math.abs(layer.x + x / scale - centre) - half * 1.0) / (half * 1.2));
+        let value = edge * vertical * across;
+        bandData.data[at] = Math.round(255 * value);
+        keepData.data[at] = Math.round(255 * (1 - value));
+      }
+    }
+    band.getContext('2d').putImageData(bandData, 0, 0);
+    keep.getContext('2d').putImageData(keepData, 0, 0);
+    let make = (canvas: HTMLCanvasElement): PuppetWindow => ({ texture: gl.texture(canvas), x: layer.x, y: layer.y, w: layer.w, h: layer.h });
+    found = { band: make(band), keep: make(keep) };
+    this.jawMasks.set(layer, found);
+    return found;
   }
 
   // ---- 体のひねりの奥行き(E46) ----
@@ -2819,6 +2874,7 @@ export class PuppetRenderer {
   private upload(gl: PuppetGL) {
     this.mix?.textures.clear();
     this.shadeArt.clear();
+    this.jawMasks.clear();
     this.shadeRamp = null;
     this.toonParts.clear();
     this.toonIndex = -1;
@@ -2862,6 +2918,8 @@ export class PuppetRenderer {
     if (this.shadow) gl.gl.deleteTexture(this.shadow.texture);
     for (let art of this.shadeArt.values()) { gl.gl.deleteTexture(art.dark); gl.gl.deleteTexture(art.light); }
     this.shadeArt.clear();
+    for (let mask of this.jawMasks.values()) { gl.gl.deleteTexture(mask.band.texture); gl.gl.deleteTexture(mask.keep.texture); }
+    this.jawMasks.clear();
     this.freeRamp(gl);
     for (let part of this.toonParts.values()) gl.gl.deleteTexture(part.texture);
     this.toonParts.clear();

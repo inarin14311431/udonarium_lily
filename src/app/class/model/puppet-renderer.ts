@@ -1011,9 +1011,11 @@ export class PuppetRenderer {
   private jawFade(m: Parameters): { core: number, left: number, right: number } {
     let amount = this.study.jawBlend;
     if (!(0 < amount)) return null;
-    let up = Math.max(0, -m.pitch) / 0.7;
-    let core = amount * smooth(up / 0.6), outer = amount * smooth((up - 0.25) / 0.75);
-    let side = (towards: number) => outer * (1 - 0.6 * smooth(towards)); // 向きとは反対の側は、4 割だけ
+    // 1 を超えた分は、浅い角度から効かせる(横を向くだけでも少し効く)。反対側に残す線も減らす
+    let more = Math.max(1, amount), strength = Math.min(1, amount);
+    let up = Math.min(1.5, Math.max(0, -m.pitch) / 0.7 * more + 0.5 * (more - 1) * Math.abs(m.yaw));
+    let core = strength * smooth(up / 0.6), outer = strength * smooth((up - 0.25) / 0.75);
+    let side = (towards: number) => outer * (1 - 0.6 / more * smooth(towards)); // 向きとは反対の側は、4 割だけ(1 を超えると減る)
     return { core: Math.min(1, core), left: Math.min(1, side(m.yaw)), right: Math.min(1, side(-m.yaw)) };
   }
 

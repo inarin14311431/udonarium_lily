@@ -140,6 +140,12 @@
     <div class="bar"><button id="autoall" class="main">ぜんぶ自動で見る</button><button id="autostop">止める</button></div>
     <div id="autonow" class="hint" style="min-height:1.4em"></div>
     <div class="bar" id="autotests"></div>
+    <h2>録画用: 顔を9方向へ回す</h2>
+    <div class="help">鼻で大きな円を描くように、上 → 右上 → 右 → 右下 → 下 → 左下 → 左 → 左上 → 上 → 正面、と一定の速さで一回りします。画面を録画して、参考動画と見比べるときに使います。体は動かしません</div>
+    <label class="row"><span>範囲</span><select id="orbitrange"><option value="now">いまの範囲(「頭部・胴体」の左右・上下の範囲)</option><option value="wide">ひろげる(左右30°・上下20°。終わると元に戻す)</option></select><span></span></label>
+    <label class="row"><span>かかる時間</span><select id="orbitsec"><option value="10">10秒</option><option value="6">6秒</option><option value="15">15秒</option><option value="20">20秒</option></select><span></span></label>
+    <label class="row"><span>待機の動き(まばたき・呼吸)を止める</span><input id="orbitquiet" type="checkbox" checked><span></span></label>
+    <div class="bar"><button id="orbitgo" class="main">顔を回す</button><button id="orbitstop">止める</button></div>
     <h2>見た目</h2>
     <label class="row"><span>ズーム(全身〜顔)</span><input id="zoom" type="range" min="0" max="100" value="55"><span></span></label>
     <label class="row"><span>背景</span><select id="background"><option value="">白</option><option value="#222">黒</option><option value="#8fa6c4">青灰</option><option value="#00b140">緑</option><option value="#ff00ff">マゼンタ(すき間が目立つ)</option><option value="checker">市松(透明が分かる)</option></select><span></span></label>

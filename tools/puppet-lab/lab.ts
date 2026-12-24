@@ -70,6 +70,8 @@ const manual: { [name: string]: number } = {};
 const available = puppetExpressions();
 const poseBlend = new PoseBlend();
 let gesture: { id: string, startedAt: number } = null;
+// 録画用に、顔を9方向へ回す動き(鼻で円を描く)。終わると、範囲と待機の動きを元に戻す
+let orbit: { startedAt: number, seconds: number, yaw: number, pitch: number, restore: { yawLimit: number, pitchLimit: number } | null, idle: boolean } = null;
 let chooseNow: (names: string[]) => void = () => {}; // 表情ボタンと同じ選び方(自動の試験から使う)
 
 // ---- 動作の試験(押すと自動で動く) ----
@@ -144,6 +146,32 @@ function runAuto(ids: string[]) {
   }
   steps.sort((a, b) => a.at - b.at);
   auto = { steps, end: offset, startedAt: performance.now(), next: 0 };
+}
+function startOrbit() {
+  if (!renderer) { $('autonow').textContent = '先に PSD か .p2d を開いてください'; return; }
+  stopOrbit();
+  let tuning = study.tuningNow, wide = ($('orbitrange') as HTMLSelectElement).value === 'wide';
+  let restore = wide ? { yawLimit: tuning.yawLimit, pitchLimit: tuning.pitchLimit } : null;
+  if (wide) study.patchTuning({ yawLimit: 30, pitchLimit: 20 });
+  let now = study.tuningNow, idle = ($('idle') as HTMLInputElement).checked;
+  if (($('orbitquiet') as HTMLInputElement).checked) ($('idle') as HTMLInputElement).checked = false;
+  orbit = { startedAt: performance.now(), seconds: Number(($('orbitsec') as HTMLSelectElement).value), yaw: now.yawLimit * 1.1, pitch: now.pitchLimit * 1.1, restore: restore, idle: idle };
+  $('autonow').textContent = `顔を回しています(約 ${orbit.seconds} 秒。左右 ${now.yawLimit}°・上下 ${now.pitchLimit}°)`;
+}
+function stopOrbit(text = '') {
+  if (!orbit) return;
+  if (orbit.restore) study.patchTuning(orbit.restore);
+  ($('idle') as HTMLInputElement).checked = orbit.idle;
+  orbit = null;
+  if (text) $('autonow').textContent = text;
+}
+// 鼻の通り道: 正面 → 上 → (右上・右・右下・下・左下・左・左上) → 上 → 正面。一回りは一定の速さ
+function orbitPath(u: number, yaw: number, pitch: number): { yaw: number, pitch: number } {
+  let ease = (t: number) => t * t * (3 - 2 * t);
+  if (u < 0.1) return { yaw: 0, pitch: -pitch * ease(u / 0.1) };
+  if (0.9 <= u) return { yaw: 0, pitch: -pitch * (1 - ease((u - 0.9) / 0.1)) };
+  let angle = 2 * Math.PI * (u - 0.1) / 0.8;
+  return { yaw: yaw * Math.sin(angle), pitch: -pitch * Math.cos(angle) };
 }
 function stopAuto(text: string) {
   if (!auto) return;
@@ -259,6 +287,8 @@ function buildControls() {
   }
   $('autoall').onclick = () => runAuto(tests.map(test => test.id));
   $('autostop').onclick = () => stopAuto('止めました');
+  $('orbitgo').onclick = startOrbit;
+  $('orbitstop').onclick = () => stopOrbit('止めました');
   $('reset').onclick = () => {
     for (let [id, , , , start] of SLIDERS) {
       values[id] = start;
@@ -492,6 +522,14 @@ function frame(now: number) {
   if (!still && ($('wander') as HTMLInputElement).checked) {
     motion.eyeYaw = 25 * Math.sin(time * 1.7); motion.eyePitch = 18 * Math.sin(time * 1.1);
     motion.headYaw = 22 * Math.sin(time * 0.9 + 1); motion.headPitch = 10 * Math.sin(time * 0.7); motion.headRoll = 10 * Math.sin(time * 0.6);
+  }
+  if (orbit) {
+    let u = (now - orbit.startedAt) / 1000 / orbit.seconds;
+    if (1 <= u) stopOrbit('終わりました');
+    else {
+      let at = orbitPath(u, orbit.yaw, orbit.pitch);
+      motion.headYaw = at.yaw; motion.headPitch = at.pitch; motion.headRoll = 0;
+    }
   }
   if (gesture) {
     let t = (now - gesture.startedAt) / 1000;

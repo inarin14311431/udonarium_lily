@@ -223,7 +223,7 @@ const PITCH = 14; // 上下(度)。PuppetConfig.pitch
 const FACE_KEYS = ['face', 'head'];
 const DEGREE = 180 / Math.PI;
 const ON_FACE = new Set<PuppetRole>(['face', 'blush', 'hairShadow', ...Object.keys(PATCH) as PuppetRole[]]);
-const MASK_EYE = 1, MASK_LID = 2, MASK_MOUTH = 4;
+const MASK_EYE = 1, MASK_LID = 2, MASK_MOUTH = 4, MASK_NECK = 8;
 const STRIP = 32; // 切り抜き用の形の分割数
 
 export interface PuppetView {
@@ -355,6 +355,7 @@ export class PuppetRenderer {
   private mouth: Mouth = null;
   private parts: Part[] = [];
   private shadow: Part = null;                    // 顎が首に落とす影(自動)
+  private cast: Part = null;                      // 顎が首に落とす影(顎の形と一緒に動く版。E52)
   private shapes: { [key: string]: Mesh } = {};   // 切り抜き用の形
   private fill: WebGLTexture = null;              // 口の中の地の色
   private generation = 0;
@@ -951,7 +952,9 @@ export class PuppetRenderer {
         done.shadow = true;
         // 顎が下がった分だけ、影も下げる(首の下端では動かさない)
         let sink = (mixing ? m.jaw * 5 * this.unit : 0) + this.jawShadowDrop(m), { y: top, h: long } = this.neck;
-        this.paint(gl, this.shadow, (x, y, out) => this.warp(x, y + sink * (1 - smooth((y - top) / long)), 'neck', m, view, out, null), 'multiply', undefined, Math.min(1, this.study.chinShadow));
+        let strength = Math.min(1, this.study.chinShadow), castShare = this.cast ? Math.min(1, this.study.chinCast) : 0;
+        if (castShare < 1) this.paint(gl, this.shadow, (x, y, out) => this.warp(x, y + sink * (1 - smooth((y - top) / long)), 'neck', m, view, out, null), 'multiply', undefined, strength * (1 - castShare));
+        if (0 < castShare) this.paintCast(gl, part, m, view, strength * castShare);
       }
       if (EYE.has(role) && this.eyes[side]) {
         if (!done[side]) this.drawEye(gl, side, m, view);
@@ -982,6 +985,23 @@ export class PuppetRenderer {
     for (let symbol of [...onFace, ...onTop]) this.paintToon(gl, symbol, m, view);
     context.imageSmoothingQuality = 'high';
     context.drawImage(gl.canvas, 0, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  }
+
+  // ---- 顎が首に落とす影(E52) ----
+
+  // 顎の形を下へずらしてぼかした影を、顔と同じ変形で動かし、首の形の内側だけに描く。
+  // 横を向けば顎と一緒に横へ、上を向けば顎と一緒に上へ動き、下の縁は首と同じ動きへ移っていく
+  private paintCast(gl: PuppetGL, face: Part, m: Parameters, view: PuppetView, strength: number) {
+    let neck = this.parts.find(part => part.layer.role === 'neck' && part.layer.blend === 'normal' && !part.layer.hidden);
+    if (!neck) return;
+    let drop = this.jawShadowDrop(m), { y: top, h: long } = this.neck, faceWarp = this.warpFor(face.layer, m, view);
+    neck.mesh.deform(this.warpFor(neck.layer, m, view));
+    gl.clearMasks();
+    gl.mask(MASK_NECK, 0, () => gl.draw(neck.mesh, neck.texture, 'normal', 1, 0.5, neck.window));
+    gl.clipped(MASK_NECK, () => this.paint(gl, this.cast, (x, y, out) => {
+      faceWarp(x, y, out);
+      out[1] += drop * (1 - smooth((y - top) / long));
+    }, 'multiply', undefined, strength));
   }
 
   // ---- 顎から首へのなじみ(E50) ----
@@ -2906,6 +2926,8 @@ export class PuppetRenderer {
         window: window && { texture: gl.texture(window.canvas), x: window.x, y: window.y, w: window.canvas.width, h: window.canvas.height },
       };
     });
+    let cast = this.makeChinCast();
+    this.cast = cast && { layer: null, mesh: new Mesh(cast.x, cast.y, cast.canvas.width, cast.canvas.height, 12, 12), texture: gl.texture(cast.canvas) };
     let shadow = this.makeChinShadow();
     this.shadow = shadow && {
       layer: null, mesh: new Mesh(shadow.x, shadow.y, shadow.canvas.width, shadow.canvas.height, 8, 8), texture: gl.texture(shadow.canvas),
@@ -2928,6 +2950,7 @@ export class PuppetRenderer {
       if (part.window) gl.gl.deleteTexture(part.window.texture);
     }
     if (this.shadow) gl.gl.deleteTexture(this.shadow.texture);
+    if (this.cast) gl.gl.deleteTexture(this.cast.texture);
     for (let art of this.shadeArt.values()) { gl.gl.deleteTexture(art.dark); gl.gl.deleteTexture(art.light); }
     this.shadeArt.clear();
     for (let mask of this.jawMasks.values()) for (let window of [mask.core, mask.left, mask.right, mask.keep]) gl.gl.deleteTexture(window.texture);
@@ -2941,6 +2964,31 @@ export class PuppetRenderer {
     gl.gl.deleteTexture(this.fill);
     this.parts = [];
     this.generation = 0;
+  }
+
+  // 顔の形を少し下にずらしてぼかした影の絵(首の形では切り抜かない。描くときに、首の形の型で切る)
+  private makeChinCast(): { canvas: HTMLCanvasElement, x: number, y: number } {
+    let faceIndex = this.layers.findIndex(layer => layer.role === 'face');
+    if (faceIndex < 0) return null;
+    let face = this.layers[faceIndex], drop = face.h * 0.035, soft = face.h * 0.05, margin = face.h * 0.16;
+    let canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(face.w);
+    canvas.height = Math.ceil(face.h + margin);
+    let context = canvas.getContext('2d');
+    let small = document.createElement('canvas'), ratio = Math.min(1, 4 / Math.max(1, soft));
+    small.width = Math.max(1, Math.ceil(canvas.width * ratio));
+    small.height = Math.max(1, Math.ceil(canvas.height * ratio));
+    let smallContext = small.getContext('2d');
+    smallContext.imageSmoothingQuality = 'high';
+    smallContext.drawImage(this.images[faceIndex], 0, drop * ratio, face.w * ratio, face.h * ratio);
+    smallContext.globalCompositeOperation = 'source-in';
+    smallContext.fillStyle = 'rgb(196, 128, 124)';
+    smallContext.fillRect(0, 0, small.width, small.height);
+    context.imageSmoothingQuality = 'high';
+    let drawn = this.layers.some(layer => layer.role === 'neck' && layer.blend === 'multiply');
+    context.globalAlpha = drawn ? 0.35 : 0.75;
+    context.drawImage(small, 0, 0, small.width, small.height, 0, 0, canvas.width, canvas.height);
+    return { canvas: canvas, x: face.x, y: face.y };
   }
 
   // 顔の形を少し下にずらしてぼかし、首の形で切り抜いた影。描いた影が薄くても、顎と首の境目が分かるようにする

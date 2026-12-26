@@ -1,0 +1,6 @@
+source/Meimei_M54_lab.html -diff -text
+public/lab/research/art/* -text
+*.js text eol=lf
+*.cjs text eol=lf
+*.css text eol=lf
+/public/lab/research/index.html text eol=lf

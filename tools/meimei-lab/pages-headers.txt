@@ -1,0 +1,14 @@
+# BEGIN MEIMEI LAB
+/lab/
+  Content-Security-Policy: default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' blob:; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+  Permissions-Policy: camera=(self), microphone=()
+  Referrer-Policy: same-origin
+  X-Content-Type-Options: nosniff
+  Cache-Control: no-cache
+/lab/research/
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+  Permissions-Policy: camera=(), microphone=()
+  Referrer-Policy: same-origin
+  X-Content-Type-Options: nosniff
+  Cache-Control: no-cache
+# END MEIMEI LAB

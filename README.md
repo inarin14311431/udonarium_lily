@@ -1,5 +1,7 @@
 # ユドナリウムリリィ
 
+[メイメイ 2Dラボ](https://udonarium-lily-gl5.pages.dev/lab/)　·　[研究記録](https://udonarium-lily-gl5.pages.dev/lab/research/)　·　[ラボの制作資料](tools/meimei-lab/README.md)
+
 このプロジェクトはユドナリウムをカスタマイズするために分岐し作成しました
 
 ユドナリウム（Udonarium）はWebブラウザで動作するボードゲームオンラインセッション支援ツールです。

@@ -64,10 +64,9 @@ git fetch -q origin && git status -sb | head -1        # 手元が最新か確�
 git push -q origin master                               # 先に push
 export CI=true && npx ng build                          # dist/udonarium_lily を作る
 node tools/puppet-lab/build.mjs                         # 試験ページをビルド
-mkdir -p dist/udonarium_lily/lab
-cp tools/puppet-lab/out/index.html tools/puppet-lab/out/lab.js dist/udonarium_lily/lab/
 sed -i 's#http://localhost:3000#https://udonarium-backend.inarin1431.workers.dev#g; s#http://localhost:8787#https://udonarium-models.inarin1431.workers.dev#g' dist/udonarium_lily/assets/config.yaml
 grep -c localhost dist/udonarium_lily/assets/config.yaml   # 0 であること
+node tools/meimei-lab/scripts/install.cjs
 wrangler pages deploy dist/udonarium_lily --project-name udonarium-lily --branch master
 ```
 
@@ -83,6 +82,8 @@ wrangler pages deploy dist/udonarium_lily --project-name udonarium-lily --branch
 | `main.*.js` | `/main.<ハッシュ>.js` |
 | `lab/lab.js` | `/lab/lab.js` |
 | `lab/index.html` | `/lab/` |
+| `lab/research/index.html` | `/lab/research/` |
+| `lab/classic/index.html` | `/lab/classic/` |
 | `assets/config.yaml` | `/assets/config.yaml` |
 
 さらに、`git ls-remote origin refs/heads/master` と、`git rev-parse HEAD` の先頭 8 文字が、同じことを確認する。

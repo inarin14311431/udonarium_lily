@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f8f8fd">
+<title>メイメイが振り向くまで。｜リリィ 2Dラボ 研究記録</title>
+<meta name="description" content="正面の絵を動かすところから、5方向の原稿を使った補間とWebカメラ連動まで。メイメイの瞳、毛束、口、顎の変化を見比べながら読める制作記録です。">
+<link rel="canonical" href="https://udonarium-lily-gl5.pages.dev/lab/research/">
+<meta property="og:title" content="メイメイが振り向くまで。｜リリィ 2Dラボ">
+<meta property="og:description" content="5方向のイラストをつないで、ひとつの表情に。実際の動きと比較図でたどるメイメイの制作記録。">
+<meta property="og:type" content="article"><meta property="og:locale" content="ja_JP">
+<meta property="og:image" content="https://udonarium-lily-gl5.pages.dev/lab/research/art/demo.jpg">
+<link rel="icon" href="/lab/favicon.svg">
+<link rel="stylesheet" href="style.css">
+<script src="research.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#story">研究記録へ移動</a>
+<header id="top"><div class="limit head">
+  <a class="brand" href="/lab/"><img src="/lab/favicon.svg" width="34" height="34" alt="">リリィ 2Dラボ</a>
+  <nav aria-label="ページ内の案内"><a href="#angles">顔の向き</a><a href="#expression">表情</a><a href="#movement">動き</a><a href="#camera">カメラ</a></nav>
+  <a class="launch" href="/lab/">ラボを開く <b aria-hidden="true">↗</b></a>
+</div></header>
+<main>
+  <section class="hero" aria-labelledby="headline"><div class="limit cover">
+    <div class="intro">
+      <div class="eyebrow"><i></i> MEIMEI　/　MOTION STUDY</div>
+      <h1 id="headline">メイメイが<br>振り向くまで<span>。</span></h1>
+      <p>顔を横に向けても、同じ子に見えるだろうか。<br>一枚の立ち絵から始まった、メイメイの<br class="wide">表情と動きの研究記録です。</p>
+      <div class="actions"><a class="primary" href="/lab/"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3 17 10 5 17Z"/></svg>メイメイを動かす</a><a href="#story" class="read">研究記録を読む <span aria-hidden="true">↓</span></a></div>
+    </div>
+    <figure class="portrait">
+      <div class="orbit" aria-hidden="true"><i>✦</i><i>✦</i><i>✧</i></div>
+      <img id="hero" src="art/hero.webp" width="480" height="640" alt="白銀の髪に青と赤のメッシュ、星のイヤリングが揺れるメイメイ" fetchpriority="high">
+      <figcaption><small>MODEL</small><strong>M54</strong></figcaption>
+      <button id="motion" type="button" aria-label="動きを再生" aria-pressed="false" hidden><span aria-hidden="true"></span></button>
+    </figure>
+  </div></section>
+  <article id="story" class="limit">
+    <section class="spread block" id="angles">
+      <div><div class="chapter">01 <span>ANGLE</span></div>
+        <h2>横顔を、先に描く。</h2>
+        <p>最初は、正面の顔に目印を置き、目や頬をずらして横顔を作りました。目印を増やしても、斜めを向くと奥の頬が広がり、頭の丸みがつぶれて見えます。髪だけが正面に残ることもありました。</p>
+        <p>そこで一度作り直しました。まず、本人の左45°の絵を85のレイヤーに分け、重ね直して見た目が変わらないことを確認。そこから正面と左右22.5°、左右45°の計5枚に広げました。</p>
+        <p>中間の角度では、両方の原稿の目や髪をそれぞれ同じ位置に動かしてから、色を混ぜます。上下の動きには、鼻や頬などに割り当てた奥行きも使います。VRMの3Dモデルを別の角度から眺め、奥の目の隠れ方や顎と首のつながりを見直しました。</p>
+        <details><summary>最初の検証で何を測った？</summary><p>M24の左45°では、分けたパーツを標準表情で再合成し、原画の色と透明度を全画素で比較しました。440 × 332 pxの146,080画素で差は0でした。これは一方向の再現性の検査です。中間角度の自然さは、別に動かして確かめました。</p></details>
+      </div>
+      <figure class="scrubber">
+        <div class="spec"><span>M54　/　水平回転</span><output id="angle" for="turn">本人の左 22.5°</output></div>
+        <div id="drawing" role="img" aria-label="メイメイが本人の左22.5度を向く"></div>
+        <div class="track"><button type="button" id="prev" aria-label="本人の右へ一段階">←</button><input id="turn" type="range" aria-label="顔の左右角度" min="0" max="8" value="6" step="1"><button type="button" id="next" aria-label="本人の左へ一段階">→</button></div>
+        <div class="scale"><span>本人の右</span><button id="center" type="button">正面</button><span>本人の左</span></div>
+        <figcaption>スライダーで9方向を比較。角度は原稿に割り当てた目安です。</figcaption>
+      </figure>
+    </section>
+    <section class="block" id="expression">
+      <div class="chapter">02 <span>EXPRESSION</span></div>
+      <h2>目が輝いて、口元がほころぶ。</h2>
+      <div class="pair">
+        <figure><img loading="lazy" src="art/details-eye.webp" width="840" height="420" alt="金色の虹彩と四芒星の反射を拡大した瞳">
+          <h3>金色の瞳に、七つの層</h3><p>明るい性格が一番よく表れるのが目。虹彩、金色の透過光、瞳孔、青紫の映り込み、白い反射、四芒星、光の粒を分けました。視線を変えても、瞳孔の形と光の重なりが残ります。</p></figure>
+        <figure><img loading="lazy" src="art/details-mouth.webp" width="840" height="420" alt="上の歯と舌がのぞく笑顔の口元">
+          <h3>上唇も動かして笑う</h3><p>半月のように下へ開くだけだった口に、上唇の丸みを加えました。口の中、上の歯、舌を別々に描き、舌先が下唇を越える「べーっ」では、舌が唇に落とす影も動かします。</p></figure>
+      </div>
+      <details class="extra"><summary>「あいうえお」で顎の動きはどう違う？</summary>
+        <p>唇を丸める「お」では開き80%で顎が2.5 px下がり、横に広げる「え」では開き65%で3.4 px下がりました。母音ごとに唇と顎の動きを別に調整しています。</p>
+        <a href="art/vowels.jpg"><img loading="lazy" src="art/vowels.jpg" alt="五つの母音と顎の移動を比べた検証図"></a>
+        <small>M38の正面、笑顔0%、顎の連動100%。肌の下端の中央9列について、閉じた口との差を平均しました。</small>
+      </details>
+    </section>
+    <section class="block" id="movement">
+      <div class="chapter">03 <span>IN MOTION</span></div>
+      <h2>一瞬の違和感を追う。</h2>
+      <div class="spread case"><div>
+        <h3>耳にかかる白い毛束</h3>
+        <p>振り向く途中で髪がふくらみ、絵が切り替わる瞬間が見える。そこで、5枚の原稿で同じ毛束に根元から毛先まで対応する点を打ち、隣り合う角度の間でもその点を追うようにしました。</p>
+        <div class="number" aria-label="20ピクセルから3ピクセルに改善">20 <em>px</em><span>→</span>3 <em>px</em></div>
+        <p class="note">本人の左11.25°で、2枚の原稿を同じ向きに変形したときの毛先の高さの差。上段がM40、下段がM41です。</p>
+      </div>
+      <figure><a class="plate" href="art/hair.jpg"><img loading="lazy" src="art/hair.jpg" alt="耳のそばの白い毛束を5角度で比較。11.25度の毛先の差が20pxから3pxへ" width="1120" height="1004"></a><figcaption>画像を開いて拡大</figcaption></figure></div>
+      <div class="spread case"><div>
+        <h3>右顎が少しふくらむ角度</h3>
+        <p>本人の左22.65°、上15°。耳の下を通る顎の線が途中で平らになり、首には後ろ髪が四角く入り込んでいました。上を向くほど輪郭を少し持ち上げ、首の上端を同じ高さの肌の影でつなぎました。</p>
+        <div class="number" aria-label="1.50ピクセルから0.49ピクセルに改善">1.50 <em>px</em><span>→</span>0.49 <em>px</em></div>
+        <p class="note">画面左の耳を基準に、右へ10〜50 pxの顎の下縁を測定。区間の両端を結ぶ直線から下にはみ出す最大量です。</p>
+      </div>
+      <figure><a class="plate" href="art/jaw.jpg"><img loading="lazy" src="art/jaw.jpg" width="912" height="1028" alt="本人右の顎を左19.5度、22.65度、25.5度で修正前後比較"></a>
+        <figcaption>左がM52、右がM53。中央が該当の角度です。<a href="art/moving.webp">動きで比較 ↗</a></figcaption></figure></div>
+      <details class="extra"><summary>肩と髪はどれくらい顔に追従する？</summary>
+        <p>上半身を加えたM42では、顔が45°を向いたとき、肩と胴は最大で約11°だけ向きを変えるようにしました。顔を止めてからも髪や星の飾りには少し揺れが残ります。頭頂部は頭とともに動き、毛先は遅れてついてくるように調整しました。</p>
+        <p>ラボの「上半身の動き」で肩の連動を0%と100%に変えて、同じ向きで比べてみてください。自動再生で「往復」と「表情」を外すと、4秒周期の呼吸だけを観察できます。</p>
+      </details>
+    </section>
+    <section class="block spread" id="camera"><div>
+      <div class="chapter">04 <span>FACE TRACKING</span></div>
+      <h2>自分の顔で動かす。</h2>
+      <p>改造版ユドナリウムリリィの顔認識をもとに、Webカメラの動きを受け取れるようにしました。左右45°、上下15°までの顔の向きと、まばたき、水平の視線、眉、笑顔、唇の動きに追従します。</p>
+      <ol><li>「カメラを開始」で使用を許可します。</li><li>口を閉じ、自然な姿勢で「今を正面に」を押します。</li><li>少し横を向いたり、笑ったりしてみてください。</li></ol>
+      <a class="primary" href="/lab/#camera">カメラの設定を開く <b aria-hidden="true">↗</b></a>
+      <p class="note">リンクを開くだけではカメラは起動しません。</p>
+    </div>
+    <figure><img src="art/demo.jpg" loading="lazy" width="968" height="734" alt="正面、上向き、笑顔、まばたき、丸い口、下向きの連動例"><figcaption>動作見本には模擬入力を使っています。</figcaption></figure>
+    </section>
+    <aside class="policy" aria-label="利用案内">
+      <details><summary>カメラ映像とPSDの取り扱い</summary><p>カメラを許可し、映像が始まった後に、顔認識用のプログラムとモデルをこのサイトから読み込みます。映像、顔の認識結果、選んだPSDをサーバーへ送信・保存する処理はありません。マイクも使用しません。カメラを停止するか、別のタブに移ると映像入力が止まります。</p></details>
+      <details><summary>ラボで試せる範囲と従来の機能</summary><p>メイメイ専用のブラウザ描画エンジンです。カメラなしでも、ドラッグやスライダーでポーズを作れます。修正PSDはメイメイ用の水平5方向の原稿に対応しています。汎用の2D試験ページは<a href="/lab/classic/">旧ラボ</a>に残しています。</p><p>カメラの認識結果はこのラボ内で使います。リリィの部屋への共有、首を横に傾ける動作、左右別々のまばたきは未対応です。</p></details>
+      <details><summary>使用した技術と制作資料</summary><p>Canvas 2D、ag-psd、MediaPipe Tasks Vision 0.10.35 と Face Landmarker を使用しています。ブラウザ上で動く独自の2D表現の研究です。Live2D Cubism用のモデルデータは配布していません。</p><p><a href="https://github.com/inarin14311431/udonarium_lily/tree/master/tools/meimei-lab">GitHubで制作資料を読む ↗</a></p></details>
+    </aside>
+  </article>
+</main>
+<footer><div class="limit"><a class="brand" href="/lab/"><img src="/lab/favicon.svg" width="30" height="30" alt="">リリィ 2Dラボ</a><a href="/">ユドナリウムリリィ</a><a href="#top">ページの先頭 ↑</a></div></footer>
+</body></html>

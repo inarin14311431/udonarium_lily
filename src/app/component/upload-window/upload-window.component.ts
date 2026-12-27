@@ -22,7 +22,7 @@ const ACCEPT = { model: '.vrm', prop: '.glb', effect: '.png,.webp,.gif,image/png
 export class UploadWindowComponent implements OnInit, OnDestroy {
   catalog = ModelCatalog.instance;
   readonly blank = { modelIdentifier: '' };
-  kind: UploadKind = 'model';
+  kind: UploadKind | 'polyhaven' = 'model';
   file: File = null;
   previewUrl = '';
   previewSize = '';
@@ -77,8 +77,8 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
     this.clearPreview();
   }
 
-  get accept(): string { return ACCEPT[this.kind]; }
-  get limit(): number { return LIMIT_MB[this.kind]; }
+  get accept(): string { return ACCEPT[this.kind as UploadKind]; }
+  get limit(): number { return LIMIT_MB[this.kind as UploadKind]; }
   get psdLimit(): number { return PSD_LIMIT_MB; }
   get busy(): boolean { return 0 <= this.progress || this.converting; }
   get named(): boolean { return this.kind === 'effect' || this.kind === 'action'; } // 「@名前」で呼ぶ種類
@@ -90,7 +90,7 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
 
   get postedActions() { return ActionCatalog.instance.entries.filter(entry => entry.uploaded); }
 
-  setKind(kind: UploadKind) {
+  setKind(kind: UploadKind | 'polyhaven') {
     this.kind = kind;
     this.reset();
   }
@@ -168,7 +168,7 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
     } : this.kind === 'action' ? { label: this.name, end: this.end, view: this.view }
       : this.kind === 'prop' ? { name: this.name, height: this.height, turn: this.turn } : { name: this.name };
     try {
-      await this.catalog.upload(this.kind, this.file, meta, ratio => {
+      await this.catalog.upload(this.kind as UploadKind, this.file, meta, ratio => {
         this.progress = ratio;
         this.changeDetector.markForCheck();
       });

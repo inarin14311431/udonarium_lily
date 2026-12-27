@@ -18,7 +18,18 @@ export class PropCatalogComponent implements OnInit, OnDestroy {
   readonly blank = { modelIdentifier: '' };
   source: 'polyhaven' | 'polypizza' | 'simready' | 'texture' = 'polyhaven';
 
+  private wasConnected = false;
+
   constructor(private changeDetector: ChangeDetectorRef) { }
+
+  // 登録のたびに一覧を読み直すので、その間も接続済みとして扱う。
+  // 画面を作り直すと、検索語・選択・登録結果の表示が消えてしまうため
+  get connected(): boolean {
+    if (this.catalog.state !== 'loading') {
+      this.wasConnected = this.catalog.state === 'ready' && !this.catalog.guest;
+    }
+    return this.wasConnected && !this.catalog.guest;
+  }
 
   ngOnInit() {
     EventSystem.register(this)

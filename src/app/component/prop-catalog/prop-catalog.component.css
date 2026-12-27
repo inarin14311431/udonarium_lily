@@ -1,0 +1,4 @@
+.catalog { font-size: 13px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tabs button.on { background: #4a7bd0; color: #fff; }
+.hint { font-size: 0.85em; color: #666; }

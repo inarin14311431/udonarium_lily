@@ -50,6 +50,8 @@ import { ModelSelectorComponent } from 'component/model-selector/model-selector.
 import { UploadWindowComponent } from 'component/upload-window/upload-window.component';
 import { PolyHavenBrowserComponent } from 'component/polyhaven-browser/polyhaven-browser.component';
 import { PolyPizzaBrowserComponent } from 'component/polypizza-browser/polypizza-browser.component';
+import { SimReadyBrowserComponent } from 'component/simready-browser/simready-browser.component';
+import { PropCatalogComponent } from 'component/prop-catalog/prop-catalog.component';
 import { VrmFigureComponent } from 'component/vrm-figure/vrm-figure.component';
 import { PropPickerComponent } from 'component/prop-picker/prop-picker.component';
 import { EffectViewComponent } from 'component/effect-view/effect-view.component';
@@ -176,6 +178,8 @@ import { AppComponent } from './app.component';
     UploadWindowComponent,
     PolyHavenBrowserComponent,
     PolyPizzaBrowserComponent,
+    SimReadyBrowserComponent,
+    PropCatalogComponent,
     VrmFigureComponent,
     PropPickerComponent,
     EffectViewComponent,

@@ -11,16 +11,7 @@
         <button type="button" [class.on]="kind === 'effect'" (click)="setKind('effect')">エフェクト(画像)</button>
         <button type="button" [class.on]="kind === 'action'" (click)="setKind('action')">アクション(VRMA)</button>
         <button type="button" [class.on]="kind === 'face2d'" (click)="setKind('face2d')">2Dの顔(PSD)</button>
-        <button type="button" [class.on]="kind === 'polyhaven'" (click)="setKind('polyhaven')">Poly Haven</button>
-        <button type="button" [class.on]="kind === 'polypizza'" (click)="setKind('polypizza')">Poly Pizza</button>
       </div>
-      @if (kind === 'polyhaven') {
-        <polyhaven-browser></polyhaven-browser>
-      }
-      @if (kind === 'polypizza') {
-        <polypizza-browser></polypizza-browser>
-      }
-      @if (kind !== 'polyhaven' && kind !== 'polypizza') {
       <div class="row">
         <label class="pick">ファイルを選ぶ
           <input type="file" [accept]="accept" (change)="choose($event)" [disabled]="busy" style="display: none;">
@@ -145,7 +136,6 @@
       }
       @if (message) {
         <p class="message" [class.error]="failed">{{ message }}</p>
-      }
       }
       <h3>投稿されたもの</h3>
       <ul class="posted">

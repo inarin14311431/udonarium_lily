@@ -1,0 +1,27 @@
+@if (catalog.isEnabled) {
+  <div class="catalog">
+    @if (catalog.state !== 'ready' || catalog.guest) {
+      <p class="hint">合言葉を入力して接続すると使えます。</p>
+      <model-selector [character]="blank" [keyOnly]="true"></model-selector>
+    }
+    @if (catalog.state === 'ready' && !catalog.guest) {
+      <div class="tabs">
+        <button type="button" [class.on]="source === 'polyhaven'" (click)="source = 'polyhaven'">Poly Haven</button>
+        <button type="button" [class.on]="source === 'polypizza'" (click)="source = 'polypizza'">Poly Pizza</button>
+        <button type="button" [class.on]="source === 'simready'" (click)="source = 'simready'">SimReady</button>
+      </div>
+      @if (source === 'polyhaven') {
+        <polyhaven-browser></polyhaven-browser>
+      }
+      @if (source === 'polypizza') {
+        <polypizza-browser></polypizza-browser>
+      }
+      @if (source === 'simready') {
+        <simready-browser></simready-browser>
+      }
+    }
+  </div>
+}
+@if (!catalog.isEnabled) {
+  <p>モデル配信サーバー(models.url)が設定されていません。</p>
+}

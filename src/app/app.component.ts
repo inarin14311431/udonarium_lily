@@ -35,6 +35,7 @@ import { ChatWindowComponent } from 'component/chat-window/chat-window.component
 import { ContextMenuComponent } from 'component/context-menu/context-menu.component';
 import { FileStorageComponent } from 'component/file-storage/file-storage.component';
 import { UploadWindowComponent } from 'component/upload-window/upload-window.component';
+import { PropCatalogComponent } from 'component/prop-catalog/prop-catalog.component';
 import { GameCharacterGeneratorComponent } from 'component/game-character-generator/game-character-generator.component';
 import { GameCharacterSheetComponent } from 'component/game-character-sheet/game-character-sheet.component';
 import { GameObjectInventoryComponent } from 'component/game-object-inventory/game-object-inventory.component';
@@ -421,6 +422,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       case 'UploadWindowComponent':
         component = UploadWindowComponent;
         option = { title: '素材のアップロード', width: 520, height: 560, left: 100 };
+        break;
+      case 'PropCatalogComponent':
+        component = PropCatalogComponent;
+        option = { title: '置物カタログ', width: 560, height: 640, left: 100 };
         break;
     }
     if (component) {

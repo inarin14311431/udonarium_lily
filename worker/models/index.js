@@ -12,8 +12,32 @@ const ACTION_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.vrma$/;
 const EFFECT_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.(webp|png|gif|apng)$/i;
 const EFFECT_TYPES = { webp: 'image/webp', png: 'image/png', apng: 'image/png', gif: 'image/gif' };
 
+// 投稿されたもの(VRM・置物GLB・エフェクト・アクション・2Dの顔)は72時間で自動削除する。
+// 基本の一覧(models.json等)に載っている運営側のものは対象外。
+// 登録時刻(created)が無い・読めない既存データは安全側で削除しない。
+const EXPIRY_MS = 72 * 60 * 60 * 1000;
+
+async function cleanupExpired(env, now = Date.now()) {
+  const items = await listUploads(env);
+  let removed = 0;
+  for (const item of items) {
+    if (!item.created || now - item.created < EXPIRY_MS) continue;
+    const file = item.entry && item.entry.file;
+    if (file && /^(props\/|effects\/|actions\/|faces\/)?u-[a-z0-9]+\.[a-z0-9]+$/.test(file)) {
+      await env.MODELS.delete(file);
+    }
+    await env.MODELS.delete(`user/${item.id}`);
+    removed++;
+  }
+  return removed;
+}
+
 export default {
-  async fetch(request, env) {
+  // wrangler.toml の [triggers] crons で定期実行される
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(cleanupExpired(env));
+  },
+  async fetch(request, env, ctx) {
     const cors = corsHeaders(request, env);
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
@@ -158,10 +182,11 @@ async function ownerHash(request) {
 
 // R2 の基本の一覧に、投稿された分を足して返す。投稿は customMetadata に1件分を持つので、一覧の取得は1回で済む
 async function withUploads(env, baseKey, kinds, cors, owner) {
+  await cleanupExpired(env); // 一覧取得のついでに期限切れを掃除する
   const base = await readList(env, baseKey);
   const posted = (await listUploads(env)).filter(item => kinds.includes(item.kind));
   posted.sort((a, b) => a.created - b.created);
-  const entries = posted.map(item => ({ ...item.entry, uploaded: true, mine: !!owner && item.owner === owner }));
+  const entries = posted.map(item => ({ ...item.entry, uploaded: true, mine: !!owner && item.owner === owner, created: item.created || undefined, expiresAt: item.created ? item.created + EXPIRY_MS : undefined }));
   return new Response(JSON.stringify([...base, ...entries]), {
     headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
   });
@@ -211,6 +236,7 @@ async function upload(request, env, cors, owner) {
   if (!body.byteLength) return reply(400, 'empty', cors);
   if (LIMITS[kind] < body.byteLength) return reply(413, `too large (max ${Math.floor(LIMITS[kind] / 1024 / 1024)}MB)`, cors);
 
+  await cleanupExpired(env);
   const existing = await listUploads(env);
   if (MAX_TOTAL <= existing.length) return reply(507, 'upload limit reached', cors);
   if (MAX_PER_OWNER <= existing.filter(item => item.owner === owner).length) {

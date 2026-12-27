@@ -4,10 +4,10 @@
     <select [(ngModel)]="category" [disabled]="loading">
       <option value="">すべてのカテゴリ</option>
       @for (c of categories; track c) {
-        <option [value]="c">{{ c }}</option>
+        <option [value]="c">{{ categoryLabel(c) }}</option>
       }
     </select>
-    <input type="text" [(ngModel)]="query" placeholder="検索(英語名・タグ)" [disabled]="loading">
+    <input type="text" [(ngModel)]="query" placeholder="検索(日本語・英語名・タグ)" [disabled]="loading">
     @if (loading) {
       <span class="hint">一覧を読み込み中…</span>
     }
@@ -19,13 +19,13 @@
     @for (asset of filtered; track asset.id) {
       <button type="button" class="card" [class.on]="selected?.id === asset.id" (click)="select(asset)" [title]="asset.name">
         <img [src]="asset.thumb" [alt]="asset.name" loading="lazy">
-        <span>{{ asset.name }}</span>
+        <span>{{ asset.jaName }}</span>
       </button>
     }
   </div>
   @if (selected) {
     <div class="row">
-      <span class="label">{{ selected.name }}</span>
+      <span class="label">{{ selected.jaName }}</span>
       <span class="label">高さ</span>
       <input type="number" min="0.1" max="10" step="0.1" [(ngModel)]="height" [disabled]="busy"><span class="hint">マス(台座1のとき)</span>
       <span class="label">向きの補正</span>

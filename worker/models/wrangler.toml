@@ -10,3 +10,7 @@ ALLOW_ORIGINS = "https://udonarium-lily-gl5.pages.dev,https://localhost:4200"
 [[r2_buckets]]
 binding = "MODELS"
 bucket_name = "udonarium-models"
+
+# 投稿物の72時間自動削除を1時間ごとに実行する
+[triggers]
+crons = ["0 * * * *"]

@@ -49,6 +49,7 @@ import { FaceWindowComponent } from 'component/face-window/face-window.component
 import { ModelSelectorComponent } from 'component/model-selector/model-selector.component';
 import { UploadWindowComponent } from 'component/upload-window/upload-window.component';
 import { PolyHavenBrowserComponent } from 'component/polyhaven-browser/polyhaven-browser.component';
+import { PolyPizzaBrowserComponent } from 'component/polypizza-browser/polypizza-browser.component';
 import { VrmFigureComponent } from 'component/vrm-figure/vrm-figure.component';
 import { PropPickerComponent } from 'component/prop-picker/prop-picker.component';
 import { EffectViewComponent } from 'component/effect-view/effect-view.component';
@@ -174,6 +175,7 @@ import { AppComponent } from './app.component';
     ModelSelectorComponent,
     UploadWindowComponent,
     PolyHavenBrowserComponent,
+    PolyPizzaBrowserComponent,
     VrmFigureComponent,
     PropPickerComponent,
     EffectViewComponent,

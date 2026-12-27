@@ -20,7 +20,7 @@ const CATEGORY_JA: { [key: string]: string } = {
   'collection: pine_forest': 'コレクション：松林', 'collection: moon': 'コレクション：月',
 };
 // オブジェクト名の単語辞書(訳せる単語だけ置き換え、残りは英語のまま)
-const WORD_JA: { [key: string]: string } = {
+export const WORD_JA: { [key: string]: string } = {
   wooden: '木製', wood: '木', table: 'テーブル', vintage: 'ヴィンテージ', chair: '椅子',
   metal: '金属', tree: '木', plastic: 'プラスチック', rock: '岩', brass: '真鍮',
   frame: '額縁', industrial: '工業用', painted: '塗装', box: '箱', vase: '花瓶',
@@ -79,7 +79,7 @@ const WORD_JA: { [key: string]: string } = {
   gas: 'ガス', oil: '油', water: '水', wine: 'ワイン', beer: 'ビール',
   milk: '牛乳', tea: 'お茶', soup: 'スープ', cake: 'ケーキ', egg: '卵',
 };
-function jaName(name: string): string {
+export function jaName(name: string): string {
   return name.split(/(\s+|-)/).map(part => WORD_JA[part.toLowerCase()] || part).join('');
 }
 

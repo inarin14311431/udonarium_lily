@@ -22,7 +22,7 @@ const ACCEPT = { model: '.vrm', prop: '.glb', effect: '.png,.webp,.gif,image/png
 export class UploadWindowComponent implements OnInit, OnDestroy {
   catalog = ModelCatalog.instance;
   readonly blank = { modelIdentifier: '' };
-  kind: UploadKind | 'polyhaven' = 'model';
+  kind: UploadKind | 'polyhaven' | 'polypizza' = 'model';
   file: File = null;
   previewUrl = '';
   previewSize = '';
@@ -90,7 +90,7 @@ export class UploadWindowComponent implements OnInit, OnDestroy {
 
   get postedActions() { return ActionCatalog.instance.entries.filter(entry => entry.uploaded); }
 
-  setKind(kind: UploadKind | 'polyhaven') {
+  setKind(kind: UploadKind | 'polyhaven' | 'polypizza') {
     this.kind = kind;
     this.reset();
   }

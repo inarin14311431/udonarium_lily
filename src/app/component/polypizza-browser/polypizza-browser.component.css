@@ -1,0 +1,12 @@
+.polypizza { font-size: 13px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.label { color: #444; }
+.hint { font-size: 0.85em; color: #666; }
+input[type=number] { width: 5em; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; max-height: 320px; overflow-y: auto; margin: 6px 0; }
+.card { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border: 1px solid #bbb; border-radius: 4px; background: #fff; cursor: pointer; font-size: 11px; }
+.card.on { border-color: #4a7bd0; background: #e3ecfa; }
+.card img { width: 80px; height: 80px; object-fit: contain; }
+.card span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message { margin: 6px 0; color: #2a6b2a; }
+.message.error { color: #b02020; }

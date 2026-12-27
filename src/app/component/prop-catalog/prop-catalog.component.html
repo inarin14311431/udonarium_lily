@@ -17,6 +17,7 @@
       <model-selector [character]="blank" [keyOnly]="true"></model-selector>
     }
     @if (catalog.isEnabled && catalog.state === 'ready' && !catalog.guest) {
+      <p class="expiry">ここから登録した置物は、<strong>72時間で自動削除</strong>されます。また使うときは、もう一度取り込んでください。</p>
       @if (source === 'polyhaven') {
         <polyhaven-browser></polyhaven-browser>
       }

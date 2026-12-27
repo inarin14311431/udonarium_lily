@@ -3,7 +3,8 @@ import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrateg
 import { EventSystem } from '@udonarium/core/system';
 import { ModelCatalog } from '@udonarium/model/model-catalog';
 
-// 外部カタログ(Poly Haven / Poly Pizza / SimReady)から置物を選んで登録する画面。
+// 外部カタログ(Poly Haven / Poly Pizza / SimReady)から置物を、
+// Poly Havenテクスチャからマップマスク等に使える画像を選んで取り込む画面。
 // 登録は既存の置物登録の仕組み経由なので、投稿物と同じく72時間で自動削除される
 @Component({
     selector: 'prop-catalog',
@@ -15,7 +16,7 @@ import { ModelCatalog } from '@udonarium/model/model-catalog';
 export class PropCatalogComponent implements OnInit, OnDestroy {
   catalog = ModelCatalog.instance;
   readonly blank = { modelIdentifier: '' };
-  source: 'polyhaven' | 'polypizza' | 'simready' = 'polyhaven';
+  source: 'polyhaven' | 'polypizza' | 'simready' | 'texture' = 'polyhaven';
 
   constructor(private changeDetector: ChangeDetectorRef) { }
 

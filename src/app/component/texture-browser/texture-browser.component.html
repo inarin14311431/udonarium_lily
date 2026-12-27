@@ -1,0 +1,40 @@
+<div class="texture">
+  <p class="hint">Poly Havenのテクスチャ(CC0・自由に使えます)を選んで、画像として取り込めます。マップマスクやテーブル背景の画像選択から使えます。</p>
+  <div class="row">
+    <select [(ngModel)]="category" [disabled]="loading">
+      <option value="">すべてのカテゴリ</option>
+      @for (c of categories; track c) {
+        <option [value]="c">{{ categoryLabel(c) }}</option>
+      }
+    </select>
+    <input type="text" [(ngModel)]="query" placeholder="検索(日本語・英語名・タグ)" [disabled]="loading">
+    @if (loading) {
+      <span class="hint">一覧を読み込み中…</span>
+    }
+    @if (!loading) {
+      <span class="hint">{{ filtered.length }}件</span>
+    }
+  </div>
+  <div class="grid">
+    @for (asset of filtered; track asset.id) {
+      <button type="button" class="card" [class.on]="selected?.id === asset.id" (click)="select(asset)" [title]="asset.name">
+        <img [src]="asset.thumb" [alt]="asset.name" loading="lazy">
+        <span>{{ asset.jaName }}</span>
+      </button>
+    }
+  </div>
+  @if (selected) {
+    <div class="row">
+      <span class="label">{{ selected.jaName }}</span>
+      <span class="label">解像度</span>
+      <select [(ngModel)]="resolution" [disabled]="busy">
+        <option value="1k">1k</option>
+        <option value="2k">2k</option>
+      </select>
+      <button type="button" (click)="importSelected()" [disabled]="busy">画像として取り込む</button>
+    </div>
+  }
+  @if (message) {
+    <p class="message" [class.error]="failed">{{ message }}</p>
+  }
+</div>

@@ -1,0 +1,25 @@
+// シラモの姿。手動の体型と衣装を独立させ、変化中は頂点で１回だけ着替える。
+function shift25(from,to,seconds,initialTie=from===1){
+  const sm=x=>x<=0?0:x>=1?1:x*x*(3-2*x)
+  const shapeTime=2.34*Math.sqrt(Math.abs(to-from))
+  const t=seconds-shapeTime
+  const form=t>=0?to:from+(to-from)*sm(seconds/shapeTime)
+  const landing=.58
+  // 踏み切り前に膝を曲げ、空中は重力に沿った放物線。接地後に小さく反発。
+  const crouch=sm(t/.16)
+  const flight=Math.min(1,Math.max(0,(t-.16)/.42))
+  const arc=4*flight*(1-flight)
+  const spring=Math.max(0,t-landing)
+  const rest=sm(spring/.23)
+  const impact=Math.sin(26*spring)*Math.exp(-10*spring)*(1-sm((spring-.27)/.24))
+  const lean=crouch*(1-rest)
+  const dip=6.6*lean+6.3*impact
+  const pitch=-3.4*lean+5.2*arc-4*impact
+  const bounce=2.4*lean-5.2*arc+6.1*impact
+  const lift=19*arc
+  const smile=.32*sm((t+.42)/.71)*(1-sm((t-.61)/.52))
+  const blink=sm((t-.19)/.12)*(1-sm((t-.393)/.135))
+  return {form,tie:t>=.37?!!to:initialTie,dip,lift,bounce,nod:pitch,joy:smile,squint:blink,
+    done:t>=1.13, duration:shapeTime+1.13}
+}
+if(typeof module!=='undefined'&&module.exports)module.exports=shift25

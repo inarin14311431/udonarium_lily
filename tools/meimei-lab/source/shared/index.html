@@ -1,0 +1,106 @@
+<!doctype html><html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>シラモとメイメイを動かす｜リリィ 2Dラボ</title>
+<meta name="description" content="シラモとメイメイをブラウザで動かせる2Dラボ。振り向きや笑顔、髪の揺れを見比べたり、シラモの変身を試したりできます。">
+<meta property="og:title" content="シラモとメイメイ｜リリィ 2Dラボ">
+<meta property="og:locale" content="ja_JP">
+<link rel="icon" href="/lab/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="__LAB_CSS__">
+</head><body>
+<div class="wrap">
+<header><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#182e53"/><path fill="#fbd275" d="M17 4q1 15 14 17Q19 23 17 36Q15 23 3 21Q16 19 17 4"/><path fill="white" d="M30 3q1 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8"/></svg>
+<h1>リリィ 2Dラボ</h1><span class="version">S26 · M54</span>
+<nav class="labLinks" aria-label="関連ページ"><a href="/">← リリィ</a><a href="/lab/research/">研究記録</a><a href="/lab/meimei/">メイメイ専用</a><a href="/lab/classic/">旧ラボ</a></nav><span class="local">端末内で動作</span>
+<button id="add" class="outlined"><span aria-hidden="true">＋</span> 読み込む</button>
+<input type="file" id="files" hidden multiple accept=".p2d,.psd,.json"></header>
+<main>
+<section class="stage">
+<div class="bar"><div id="models" role="group" aria-label="キャラクターを選択"></div><button id="compare" aria-pressed="false" title="同じ動作で2人を見比べます">見比べる</button></div>
+<div id="view">
+<figure id="left"><canvas width="480" height="640" id="a" aria-label="選択中のキャラクター"></canvas><figcaption id="nameA"></figcaption></figure>
+<figure id="right" hidden><canvas width="480" height="640" id="b" aria-label="比較相手"></canvas><figcaption><select id="other" aria-label="比較する相手"></select></figcaption></figure>
+<div id="loading" role="status">キャラクターを準備中…</div>
+<div class="swatches" role="group" aria-label="背景"><button data-bg="white" aria-label="白" title="白"></button><button data-bg="blue" aria-label="水色" title="水色"></button><button data-bg="ink" aria-label="紺" title="紺"></button><button data-bg="clear" aria-label="透明" title="透明"></button></div>
+</div>
+<div class="player"><button id="auto" class="primary">▶ 動かす</button><button id="half41" aria-pressed="false">0.5倍</button><button id="cameraStop" hidden>■ 停止</button>
+<select id="scene" aria-label="試す動き"><option value="all">振り向きと笑顔</option><option value="rightLock" hidden>右向きで頭頂と耳前を確認</option><option value="strands">毛束の揺れを確認</option><option value="lids">まぶたと横髪を確認</option><option value="eyes">瞳・視線・瞬きを確認</option><option value="body">上半身の連動を確認</option><option value="turn">左右に振る</option><option value="sideburn">もみあげを確認</option><option value="temples">耳上の毛流れを確認</option><option value="edges">後ろ髪と輪郭を確認</option><option value="roots">髪の根元を確認</option><option value="nine">9方向を巡る</option><option value="lift">見上げて戻る</option><option value="high">上向きで左右に振る</option><option value="low">下向きで左右に振る</option><option value="profile">横顔でうなずく</option><option value="hair">髪をゆっくり確認</option><option value="nod">うなずく</option><option value="talk">あいうえお</option><option value="idle">呼吸と瞬き</option></select>
+<button id="png" class="outlined" title="背景が透明のPNGで保存">PNG保存</button></div>
+</section>
+<aside>
+<div class="tabs"><button data-pane="pose" aria-pressed="true">動き・表情</button><button data-pane="hairLab" hidden>髪</button><button data-pane="webcam">カメラ</button><button data-pane="assets">素材</button></div>
+<section id="pose">
+<div id="shiftPanel" hidden>
+<div class="row"><h2>姿の変化</h2><button id="hop" class="outlined" title="今の姿で小さく跳ねます" hidden>ジャンプ</button><button id="shiftPlay" class="primary" aria-pressed="false">▶ 女性に変化</button></div>
+<div id="shiftSliders" class="range"></div>
+<div class="shiftOptions"><div role="group" aria-label="シラモの姿"><button data-form="0">通常</button><button data-form="50">中間</button><button data-form="100">女性</button></div>
+<select id="costume" aria-label="衣装の切り替え"><option value="auto">最後に着替え</option><option value="bow">蝶ネクタイ固定</option><option value="tie">ネクタイ固定</option></select></div>
+<div id="chestControl" class="range" hidden><label>胸の揺れ<input type="range" id="chestGain" value="100" min="0" max="150" step="5"><output id="chestOut" for="chestGain">100%</output></label></div>
+</div>
+<div class="row"><h2>顔の向き</h2><button id="nine" class="outlined" aria-haspopup="dialog" aria-controls="contact">9面図</button><button id="center" class="text">正面へ</button></div>
+<div class="range" id="headSliders"></div>
+<div id="angles"></div>
+<p class="hint">左右は本人基準。絵をドラッグしても動きます。</p>
+<div class="row second"><h2>表情</h2><button class="text" id="reset">標準に戻す</button></div>
+<div id="presets"><button data-look="soft">微笑み</button><button data-look="bright">笑顔</button><button data-look="closed">にっこり</button><button data-look="blink">瞬き</button><button data-look="tease" hidden>べーっ</button></div>
+<div id="faceSliders" class="range"></div>
+<div id="vowels"></div>
+<div class="checks" id="irisChoice" hidden><label><input type="checkbox" id="sourceEyes">原画の目を使う</label></div>
+<div class="row second"><h2>表示と揺れ</h2><button id="playBody" class="outlined" hidden>上半身を試す</button></div>
+<div class="range" id="otherSliders"></div>
+<p id="bodyHint" class="hint" hidden></p>
+</section>
+<section id="hairLab" hidden>
+<div class="row"><h2>髪の揺れ方</h2><button id="playHair" class="primary">振り向きを試す</button></div>
+<div class="hairModes" role="group" aria-label="髪の計算方法"><button id="chains" aria-pressed="true">毛束ごと</button><button id="classic" aria-pressed="false">従来の揺れ</button></div>
+<p class="hint">再生中でも切り替えられます。顔が止まった直後の毛先に注目してください。</p>
+<div id="chainPanel">
+<div class="checks" id="nodCheck" hidden><button id="playNod" class="outlined">左右でうなずく</button><label><input id="oldNod" type="checkbox">S23の動きと比較</label></div>
+<div class="checks" id="earCheck" hidden><button id="playEar">右向きを試す</button><label><input id="oldEar" type="checkbox">S19の髪と比較</label></div>
+<div class="row second"><h2>毛束の調整</h2><button class="text" id="resetHair">標準に戻す</button></div>
+<div class="range" id="hairSliders"></div>
+<p class="hint">やわらかくすると大きくしなり、減衰を上げると早く止まります。</p>
+<div class="row second"><h2>毛先の動き</h2><span id="strandName"></span></div>
+<div class="chainScope">
+<canvas width="560" height="210" id="trail" role="img" aria-label="毛先の左右の変位を直近2秒分表示"></canvas>
+<div><span>前髪</span><span>横髪</span><span>後ろ髪</span></div>
+</div>
+<p class="hint">シラモの横髪は画面左の束を表示します。中央が静止位置で、上が画面右への動きです。</p>
+</div>
+</section>
+<section id="webcam" hidden>
+<div id="cameraPanel" data-state="off">
+<div class="row"><h2>カメラ連動</h2><button class="primary" id="cameraToggle">カメラを開始</button></div>
+<p id="cameraStatus" role="status">映像は端末内で処理します。録画・送信なし。</p>
+<button id="cameraCalibrate" class="outlined" disabled>今を正面に</button>
+<p class="hint">普段の姿勢で口を閉じ、正面の基準を合わせます。見比べるときは同じ入力で2人が動きます。</p>
+<div class="checks"><label><input type="checkbox" id="cameraFace" checked>表情も連動</label><label><input type="checkbox" id="cameraMirror">左右を反転</label></div>
+<div class="range"><label>感度<input type="range" min="50" max="150" value="100" step="5" id="cameraGain"><output id="cameraGainOut"></output></label></div>
+<label>カメラ<select id="cameraDevice"><option value="">既定のカメラ</option></select></label>
+<label>顔認識の処理<select id="cameraDelegate"><option value="CPU">CPU 優先</option><option value="GPU">GPU 優先</option></select></label>
+<label><input type="checkbox" id="cameraPreview"> 自分の映像を確認</label>
+<video id="cameraVideo" muted playsinline hidden></video>
+</div>
+</section>
+<section id="assets" hidden>
+<h2 id="profileTitle"></h2><p id="profile"></p><div id="inventory"></div>
+<div id="suitControls" hidden><div class="checks"><label><input type="checkbox" id="bust">胸元までの原稿で確認する</label></div>
+<p class="hint">通常は正面と左右の衣装を使います。各方向のPSDで胸元を手直ししたら、この表示で確認できます。</p></div>
+<div class="second"><h2>別のキャラを試す</h2>
+<p>レイヤー分けしたPSD、リリィのP2D、またはこのラボ用のキャラクターJSONを選んでください。</p>
+<button class="primary" id="import">＋ ファイルを選ぶ</button>
+<p class="hint">PSDに対応するパーツ定義や体の回転用JSONがあれば一緒に選んでください。立ち絵1枚だけのPNGは、パーツ分けと動きの設定が必要です。</p>
+<button id="export" class="outlined" hidden>保存</button><button id="forget" class="text" hidden>このキャラを外す</button>
+<p class="hint">追加した素材はブラウザを閉じると消えます。元ファイルは変更しません。</p></div>
+</section>
+</aside></main>
+<div id="notice" role="alert" hidden></div>
+<footer>リリィ 2Dラボ　／　シラモ S26・メイメイ M54<span id="stats"></span></footer>
+</div>
+<dialog id="contact" aria-labelledby="nineTitle">
+<div class="row"><h2 id="nineTitle">9面図</h2><button id="dismiss" class="text" autofocus>閉じる</button></div>
+<div id="tiles"></div>
+<div class="row"><p>左右は本人基準。絵を押すとその角度で確認できます。</p><button id="saveNine" class="primary">PNG保存</button></div>
+</dialog>
+<noscript>ラボを使うにはJavaScriptを有効にしてください。</noscript>
+<script src="__LAB_JS__" defer></script></body></html>

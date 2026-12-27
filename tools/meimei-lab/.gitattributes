@@ -4,3 +4,7 @@ public/lab/research/art/* -text
 *.cjs text eol=lf
 *.css text eol=lf
 /public/lab/research/index.html text eol=lf
+source/shared/*.png -text
+source/shared/*.json -diff -text
+source/shared/*.html text eol=lf
+source/shared/*.ts text eol=lf

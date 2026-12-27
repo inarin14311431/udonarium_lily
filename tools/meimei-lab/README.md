@@ -1,10 +1,18 @@
-# リリィ 2Dラボ　メイメイ M54
+# リリィ 2Dラボ　シラモ S26 とメイメイ M54
 
-[メイメイを動かす](https://udonarium-lily-gl5.pages.dev/lab/)　·　[図版付き研究記録](https://udonarium-lily-gl5.pages.dev/lab/research/)　·　[従来の汎用2D試験ページ](https://udonarium-lily-gl5.pages.dev/lab/classic/)
+[共通ラボ](https://udonarium-lily-gl5.pages.dev/lab/)　·　[メイメイから開く](https://udonarium-lily-gl5.pages.dev/lab/#meimei)　·　[メイメイ専用ラボ](https://udonarium-lily-gl5.pages.dev/lab/meimei/)　·　[研究記録](https://udonarium-lily-gl5.pages.dev/lab/research/)　·　[従来の試験ページ](https://udonarium-lily-gl5.pages.dev/lab/classic/)
 
-上半身の絵をドラッグすると左右と上下の向きが変わります。動き・表情で笑顔、まばたき、母音、舌や揺れを調整できます。カメラは任意です。「今を正面に」で姿勢と表情を合わせます。方向はメイメイ本人を基準にしています。
+キャラクターを選び、絵をドラッグして上下左右に動かします。「見比べる」で同じ角度や表情を並べられます。左右はキャラクター本人の向きです。カメラは任意です。映像と追加したファイルはブラウザ内で処理します。
 
-## 制作と検証の記録
+### シラモの変化
+
+「動き・表情」の「女性に変化」で、体型や頬、瞳が変わり、ジャンプの頂点で衣装が替わります。女性化100％で胸の揺れとジャンプが有効になります。衣装を固定して、スライダーで途中の姿を確認することもできます。[女性の姿から開く](https://udonarium-lily-gl5.pages.dev/lab/#female) こともできます。
+
+### メイメイの操作
+
+共通ラボでは表情、口形、舌、髪やカメラの動きを試せます。レイヤーや細かな調整は専用ラボで操作してください。メイメイ用の水平5方向の修正PSDは専用ラボで開きます。
+
+## メイメイの制作と検証の記録
 
 | 段階 | 観察と変更 |
 | --- | --- |
@@ -20,19 +28,19 @@
 
 ## 公開用ビルド
 
-Node.js 24 で、リポジトリ直下から実行します。リリィ本体のビルドと接続先の設定は [公開手順](../../docs/INFRA_CLOUDFLARE_DEPLOY.md) に従います。
+Node.js 24 とリリィの依存パッケージを用意し、リポジトリ直下から実行します。リリィ本体のビルドと接続先の設定は [公開手順](../../docs/INFRA_CLOUDFLARE_DEPLOY.md) に従います。
 
 ```sh
 node tools/puppet-lab/build.mjs
 node tools/meimei-lab/scripts/install.cjs
 ```
 
-- `source/Meimei_M54_lab.html` は自己完結版。直接開くとオフラインで利用できます。公開用の分割は `scripts/build-lab.cjs` が行います。HTML、スタイル、描画、顔認識が分かれ、顔認識だけはカメラ許可と映像開始後に同じオリジンから読み込みます。
-- `public/lab/research/` は記事と公開用の図版です。9方向の見本は左から本人右45°〜本人左45°を11.25°間隔で配置しています。
+- source/shared/ は共通ラボの操作画面、シラモの原稿、描画と物理演算のコードです。scripts/build-shared.cjs がシラモ、メイメイ、PSDなどの変換器を個別のファイルに分けます。追加のキャラクターや変換器は選んだときに読み込みます。
+- source/Meimei_M54_lab.html は専用ラボと共通ラボで共用するメイメイの原本です。カメラを開始して映像を取得してから、顔認識用のファイルを読み込みます。
 - `scripts/install.cjs [配布用ディレクトリ] [従来ラボのビルド先]` は、指定がなければ `dist/udonarium_lily` と `tools/puppet-lab/out` を使用します。従来ラボの JS は以前の URL にも残します。設定に localhost を含む場合は中止します。
-- `pages-headers.txt` の範囲は新ラボと研究記録のみです。実映像、顔の認識結果、追加した PSD は外部へ送りません。部屋の参加者とも同期しません。Web版のカメラは HTTPS で試してください。
+- `pages-headers.txt` の範囲は共通ラボ、専用ラボ、研究記録のみです。実映像、顔の認識結果、追加した PSD は外部へ送りません。部屋の参加者とも同期しません。Web版のカメラは HTTPS で試してください。
 - 手動確認では `/lab/` のドラッグ、笑顔、PSD取込、カメラの取消と停止、`/lab/#camera` で許可を要求しないこと、`/lab/research/` の方向スライダー、`/lab/classic/` の初期画面を確認します。メイメイの修正PSDは440×332 px・95レイヤーの水平5方向専用です。編集用PSDは同梱していません。
 
 ## 同梱ソフトウェア
 
-MediaPipe Tasks Vision はリリィと同じ0.10.35です。モデルの出典と版の理由は [MediaPipeの資料](../../src/assets/mediapipe/README.md) にあります。MediaPipeおよびag-psd等のライセンス表記は単体版と分割後の各スクリプト内に保持しています。メイメイと図版はこのラボのための制作素材です。
+MediaPipe Tasks Vision はリリィと同じ0.10.35です。モデルの出典と版の理由は [MediaPipeの資料](../../src/assets/mediapipe/README.md) にあります。MediaPipeおよびag-psd等のライセンス表記は単体版と分割後の各スクリプト内に保持しています。シラモ、メイメイ、図版はこのラボのための制作素材です。

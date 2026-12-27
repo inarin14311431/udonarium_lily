@@ -27,7 +27,7 @@ function extract(html, tag, end) {
 
 // メニューはブランド・描画状態から少し離し、タッチ時の間隔を確保する。
 const nav = `    <nav class="labLinks" aria-label="関連ページ">
-      <a href="/">← リリィ</a>
+      <a href="/lab/">← 共通ラボ</a>
       <a href="/lab/research/">研究記録</a>
       <a href="/lab/classic/">旧ラボ</a>
     </nav>`
@@ -123,15 +123,16 @@ function build() {
   html = replace(html, '  </header>', nav + '\n  </header>')
   assert.ok(!html.includes('vision54.js') && !html.includes('createVision54'))
   assert.doesNotMatch(html, /(?:src|href)=["'](?:https?:|\/\/)/i)
-  const parts = {'index.html':html, 'runtime54.js':runtime, 'lab54.css':style, 'vision54.js':engine.code}
+  const parts = {'meimei/index.html':html, 'runtime54.js':runtime, 'lab54.css':style, 'vision54.js':engine.code}
   for (const [name, content] of Object.entries(parts)) {
     assert.doesNotMatch(content, /file:\/\/|[a-z]:[\\/]+(?:users|documents|temp|ai)(?:[\\/]+)|localhost|127\.0\.0\.1|\/home\/|\/Users\//i, name)
     if (name.endsWith('.js')) new vm.Script(content, {filename:name})
   }
-  fs.mkdirSync(destination, {recursive:true})
+  fs.mkdirSync(path.join(destination,'meimei'), {recursive:true})
   for (const [name, content] of Object.entries(parts)) {
     fs.writeFileSync(path.join(destination, name), content)
     console.log('lab/' + name, Buffer.byteLength(content), version(content))
   }
+  require('./build-shared.cjs')({root,destination,source:fs.readFileSync(source,'utf8').replaceAll('\r',''),vision:asset('vision54.js',engine.code)})
 }
 build()

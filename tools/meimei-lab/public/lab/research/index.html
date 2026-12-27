@@ -28,7 +28,7 @@
       <div class="eyebrow"><i></i> MEIMEI　/　MOTION STUDY</div>
       <h1 id="headline">メイメイが<br>振り向くまで<span>。</span></h1>
       <p>顔を横に向けても、同じ子に見えるだろうか。<br>一枚の立ち絵から始まった、メイメイの<br class="wide">表情と動きの研究記録です。</p>
-      <div class="actions"><a class="primary" href="/lab/"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3 17 10 5 17Z"/></svg>メイメイを動かす</a><a href="#story" class="read">研究記録を読む <span aria-hidden="true">↓</span></a></div>
+      <div class="actions"><a class="primary" href="/lab/#meimei"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3 17 10 5 17Z"/></svg>メイメイを動かす</a><a href="#story" class="read">研究記録を読む <span aria-hidden="true">↓</span></a></div>
     </div>
     <figure class="portrait">
       <div class="orbit" aria-hidden="true"><i>✦</i><i>✦</i><i>✧</i></div>
@@ -97,14 +97,14 @@
       <h2>自分の顔で動かす。</h2>
       <p>改造版ユドナリウムリリィの顔認識をもとに、Webカメラの動きを受け取れるようにしました。左右45°、上下15°までの顔の向きと、まばたき、水平の視線、眉、笑顔、唇の動きに追従します。</p>
       <ol><li>「カメラを開始」で使用を許可します。</li><li>口を閉じ、自然な姿勢で「今を正面に」を押します。</li><li>少し横を向いたり、笑ったりしてみてください。</li></ol>
-      <a class="primary" href="/lab/#camera">カメラの設定を開く <b aria-hidden="true">↗</b></a>
+      <a class="primary" href="/lab/meimei/#camera">カメラの設定を開く <b aria-hidden="true">↗</b></a>
       <p class="note">リンクを開くだけではカメラは起動しません。</p>
     </div>
     <figure><img src="art/demo.jpg" loading="lazy" width="968" height="734" alt="正面、上向き、笑顔、まばたき、丸い口、下向きの連動例"><figcaption>動作見本には模擬入力を使っています。</figcaption></figure>
     </section>
     <aside class="policy" aria-label="利用案内">
       <details><summary>カメラ映像とPSDの取り扱い</summary><p>カメラを許可し、映像が始まった後に、顔認識用のプログラムとモデルをこのサイトから読み込みます。映像、顔の認識結果、選んだPSDをサーバーへ送信・保存する処理はありません。マイクも使用しません。カメラを停止するか、別のタブに移ると映像入力が止まります。</p></details>
-      <details><summary>ラボで試せる範囲と従来の機能</summary><p>メイメイ専用のブラウザ描画エンジンです。カメラなしでも、ドラッグやスライダーでポーズを作れます。修正PSDはメイメイ用の水平5方向の原稿に対応しています。汎用の2D試験ページは<a href="/lab/classic/">旧ラボ</a>に残しています。</p><p>カメラの認識結果はこのラボ内で使います。リリィの部屋への共有、首を横に傾ける動作、左右別々のまばたきは未対応です。</p></details>
+      <details><summary>ラボで試せる範囲と従来の機能</summary><p><a href="/lab/">共通ラボ</a>ではシラモとメイメイを切り替えて動かせます。<a href="/lab/meimei/">メイメイ専用ラボ</a>では各パーツも確認できます。カメラなしでも、ドラッグやスライダーでポーズを作れます。修正PSDはメイメイ用の水平5方向の原稿に対応しています。汎用の2D試験ページは<a href="/lab/classic/">旧ラボ</a>に残しています。</p><p>カメラの認識結果はこのラボ内で使います。リリィの部屋への共有、首を横に傾ける動作、左右別々のまばたきは未対応です。</p></details>
       <details><summary>使用した技術と制作資料</summary><p>Canvas 2D、ag-psd、MediaPipe Tasks Vision 0.10.35 と Face Landmarker を使用しています。ブラウザ上で動く独自の2D表現の研究です。Live2D Cubism用のモデルデータは配布していません。</p><p><a href="https://github.com/inarin14311431/udonarium_lily/tree/master/tools/meimei-lab">GitHubで制作資料を読む ↗</a></p></details>
     </aside>
   </article>

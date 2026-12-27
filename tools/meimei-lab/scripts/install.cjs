@@ -13,10 +13,10 @@ const oldJs=fs.readFileSync(path.join(legacy,'lab.js'))
 require('./build-lab.cjs')
 const pub=path.join(root,'public/lab')
 const assets=['hero.webp','hero-motion.webp','details-eye.webp','details-mouth.webp','demo.jpg','vowels.jpg','hair.jpg','jaw.jpg','moving.webp','turns.webp']
-const files=['index.html','runtime54.js','vision54.js','lab54.css','favicon.svg','research/index.html','research/research.js','research/style.css',...assets.map(a=>'research/art/'+a)]
+const files=['index.html','meimei/index.html',...fs.readdirSync(path.join(pub,'shared')).filter(f=>/^(app|meimei|siramo|puppet)\.js$|^lab\.css$/.test(f)).map(f=>'shared/'+f),'runtime54.js','vision54.js','lab54.css','favicon.svg','research/index.html','research/research.js','research/style.css',...assets.map(a=>'research/art/'+a)]
 for(const f of files)assert(fs.statSync(path.join(pub,f)).size>0,f)
 fs.mkdirSync(classic,{recursive:true})
-fs.writeFileSync(path.join(classic,'index.html'),old.replace('</h1>','</h1><a href="/lab/" style="font-size:13px;color:inherit;">メイメイのラボへ ↗</a>'))
+fs.writeFileSync(path.join(classic,'index.html'),old.replace('</h1>','</h1><a href="/lab/" style="font-size:13px;color:inherit;">共通ラボへ ↗</a>'))
 fs.writeFileSync(path.join(classic,'lab.js'),oldJs)
 // 古い HTML がまだキャッシュにある場合も壊さない。
 fs.writeFileSync(path.join(lab,'lab.js'),oldJs)

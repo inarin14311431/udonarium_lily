@@ -81,7 +81,8 @@ wrangler pages deploy dist/udonarium_lily --project-name udonarium-lily --branch
 | `index.html` | `/` |
 | `main.*.js` | `/main.<ハッシュ>.js` |
 | `lab/lab.js` | `/lab/lab.js` |
-| `lab/index.html` | `/lab/` |
+| `lab/index.html` | `/lab/` （シラモ・メイメイ共通） |
+| `lab/meimei/index.html` | `/lab/meimei/` （メイメイ専用） |
 | `lab/research/index.html` | `/lab/research/` |
 | `lab/classic/index.html` | `/lab/classic/` |
 | `assets/config.yaml` | `/assets/config.yaml` |
